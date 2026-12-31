@@ -128,7 +128,8 @@ Avoid reentering libpq from native hooks while it is processing input.
    -> const PGnotify*;
 ```
 
-`notification::channel()` and `payload()` return borrowed `const char*`. `underlying_raw_ptr()` returns a borrowed `const PGnotify*`. Use `n.underlying_raw_ptr()->be_pid` to identify the sending backend.
+`notification::channel()` and `payload()` return borrowed, NUL-terminated strings as `const char*`.
+`underlying_raw_ptr()` returns a borrowed `const PGnotify*`. Use `n.underlying_raw_ptr()->be_pid` to identify the sending backend.
 These accessors are `noexcept`. Copy the text during delivery if you need it later. The notification object cannot be copied or moved.
 
 PostgreSQL provides a simple [interprocess communication mechanism➚](https://www.postgresql.org/docs/current/sql-notify.html) for a collection of applications accessing the same database.
@@ -155,7 +156,8 @@ const auto channel = "report_" + std::to_string( pid );
 listener->set_notification_handler(
    channel,
    [ &ready ]( const tao::pq::notification& n ) {
-      if( std::string_view( n.payload() ) == "ready" ) {
+      const std::string_view payload = n.payload();
+      if( payload == "ready" ) {
          ready = true;
       }
    } );
@@ -267,7 +269,7 @@ Use `reset_notification_handler(channel)` to release the registration when you n
 A connection owns one optional global handler and one optional handler per channel.
 Both receive the same `const tao::pq::notification&`. Use `n.channel()` to identify the channel and `n.payload()` to read the message.
 See the declarations for the [global handler](#global-handler) and [per-channel handlers](#per-channel-handlers).
-Both setters take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
+Both setters take the handler by value.
 Passing an empty function removes the registration, just like calling the corresponding reset method.
 Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
 
@@ -276,7 +278,7 @@ They are `noexcept` and share the callable without copying it. Calling a snapsho
 A snapshot keeps the callable alive after replacement, reset, return to a pool or connection destruction.
 It does not itself keep the connection alive or extend the lifetime of objects captured by reference.
 
-Check the pointer before dereferencing it. For example, wrap the current handler to forward only notifications with a nonempty payload.
+This example wraps the current handler to forward only notifications with a nonempty payload.
 
 ```c++
 if( const auto previous =
@@ -291,7 +293,7 @@ if( const auto previous =
 }
 ```
 
-Direct invocation propagates exceptions to the caller. Use `handler->target<T>()` to inspect the target or copy `*handler` if you need a separate function object. Copying can throw.
+Direct invocation propagates exceptions to the caller.
 
 ### Global handler
 

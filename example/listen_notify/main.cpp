@@ -30,7 +30,8 @@ auto main() -> int
       listener->set_notification_handler(
          channel,
          [ &ready ]( const tao::pq::notification& n ) {
-            if( std::string_view( n.payload() ) == "ready" ) {
+            const std::string_view payload = n.payload();
+            if( payload == "ready" ) {
                ready = true;
             }
          } );
