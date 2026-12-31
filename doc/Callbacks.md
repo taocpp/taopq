@@ -47,6 +47,9 @@ Keep [borrowed statement data](Statement.md#statement-types), [input parameter l
 Move, replace or destroy an [attempt](Event-Loop.md#attempt-lifetime) only between calls, after any callbacks have returned.
 Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of [borrowed rows or fields](Bulk-Transfer.md#ownership-and-lifetimes) have returned.
 
+Move or replace a [large object](Large-Object.md#opening-an-existing-large-object) only between calls, after any callbacks have returned.
+During move assignment, this restriction applies to both the source and the destination.
+
 ## Callback failures
 
 A rejected operation sends no command. Whether the outer call continues depends on the [callback's exception policy](Error-Handling.md#application-exceptions).

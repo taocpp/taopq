@@ -228,6 +228,9 @@ The initial position is zero. Opening with `out` preserves existing data and Pos
 A read-only descriptor uses the transaction snapshot active when the object was opened. A writable descriptor sees subsequent writes by the current transaction and committed writes by other transactions.
 Use `lo.resize( 0 )` to truncate explicitly or `lo.seek( 0, std::ios_base::end )` to position the next write at the current end. Seeking and writing are separate operations and do not provide atomic append.
 
+Move or replace a large object [only between calls](Callbacks.md#lifetime-during-calls), after any callbacks have returned.
+During move assignment, this restriction applies to both the source and the destination.
+
 Moving a large object transfers its descriptor and current file position. The source behaves like a closed object.
 Move assignment first closes the destination. If closing throws, both objects retain their original ownership.
 After a server error, the transaction may need a rollback before you can retry. Self-move assignment has no effect.
