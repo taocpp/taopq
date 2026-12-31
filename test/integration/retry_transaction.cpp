@@ -88,6 +88,7 @@ namespace
       const auto pid = c.backend_pid();
       std::size_t attempts = 0;
       std::size_t retries = 0;
+      constexpr transaction_options settings{ .isolation = isolation_level::serializable, .access = access_mode::read_only, .deferrable = true };
       const auto value = c.retry_transaction(
          [ &, counter = std::make_unique< int >( 0 ) ]( const handle& tr ) mutable {
             ++attempts;
@@ -95,6 +96,7 @@ namespace
             TEST_ASSERT( tr->connection()->backend_pid() == pid );
             TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );
             TEST_ASSERT( tr->execute( "SHOW transaction_read_only" ).as< std::string >() == "on" );
+            TEST_ASSERT( tr->execute( "SHOW transaction_deferrable" ).as< std::string >() == "on" );
             if( attempts == 1 ) {
                tr->execute( fail );
             }
@@ -103,8 +105,7 @@ namespace
             }
             return std::move( counter );
          },
-         { .isolation = isolation_level::serializable,
-           .access = access_mode::read_only,
+         { .transaction = settings,
            .on_retry = [ & ]( std::size_t attempt, const sql_error& e ) {
               ++retries;
               check_count( "attempts", attempts, attempt );
@@ -387,7 +388,7 @@ namespace
             }
             return tr->execute( "UPDATE tao_retry_test SET n = $1 RETURNING n", n + 1 );
          },
-         { .isolation = isolation_level::serializable } );
+         { .transaction = { .isolation = isolation_level::serializable } } );
       check_count( "attempts", attempts, 2 );
       TEST_ASSERT( r.as< int >() == 21 );
       TEST_ASSERT( other.execute( "SELECT n FROM tao_retry_test" ).as< int >() == 21 );
@@ -421,12 +422,12 @@ namespace
 
       const bool removed = conn->retry_transaction(
          leave_shift,
-         { .isolation = tao::pq::isolation_level::serializable } );
+         { .transaction = { .isolation = tao::pq::isolation_level::serializable } } );
 
       TEST_ASSERT( removed );
       TEST_ASSERT( conn->execute( "SELECT member_id FROM on_call" ).as< int >() == 43 );
       conn->execute( "UPDATE on_call SET member_id = $1 WHERE member_id = $2", 42, 43 );
-      TEST_ASSERT( !conn->retry_transaction( leave_shift, { .isolation = isolation_level::serializable } ) );
+      TEST_ASSERT( !conn->retry_transaction( leave_shift, { .transaction = { .isolation = isolation_level::serializable } } ) );
       TEST_ASSERT( conn->execute( "SELECT member_id FROM on_call" ).as< int >() == 42 );
    }
 
@@ -447,6 +448,7 @@ namespace
       TEST_ASSERT( pool->statistics().total() == 0 );
       {
          const auto checkout = pool->connection();
+         checkout->execute( "SET default_transaction_deferrable = on" );
          expect< pool_exhausted >( [ & ] { pool->retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
       }
       const std::weak_ptr weak = pool;
@@ -456,6 +458,7 @@ namespace
          [ & ]( const handle& tr ) {
             TEST_ASSERT( !weak.expired() && checkout.expired() );
             checkout = tr->connection();
+            TEST_ASSERT( tr->execute( "SHOW transaction_deferrable" ).as< std::string >() == "off" );
             if( ++attempts == 1 ) {
                pool.reset();
                tr->execute( fail );
@@ -464,10 +467,11 @@ namespace
             child->execute( "SELECT 42" );
             child->commit();
          },
-         { .on_retry = [ & ]( auto, const auto& ) {
-            TEST_ASSERT( checkout.expired() && ( weak.lock()->statistics().borrowed == 0 ) );
-            TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
-         } } );
+         { .transaction = { .deferrable = false },
+           .on_retry = [ & ]( auto, const auto& ) {
+              TEST_ASSERT( checkout.expired() && ( weak.lock()->statistics().borrowed == 0 ) );
+              TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
+           } } );
       check_count( "attempts", attempts, 2 );
       TEST_ASSERT( weak.expired() && checkout.expired() );
    }

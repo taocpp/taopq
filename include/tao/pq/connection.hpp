@@ -24,7 +24,6 @@
 
 #include <libpq-fe.h>
 
-#include <tao/pq/access_mode.hpp>
 #include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
@@ -39,7 +38,6 @@
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/query_state.hpp>
 #include <tao/pq/internal/statement.hpp>
-#include <tao/pq/isolation_level.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/notice.hpp>
 #include <tao/pq/notification.hpp>
@@ -55,6 +53,7 @@
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
+#include <tao/pq/transaction_options.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
 #include <tao/pq/transaction_status.hpp>
 
@@ -187,7 +186,7 @@ namespace tao::pq
 #endif
       static auto retry_transaction_impl( const std::shared_ptr< Source >& source, F& f, transaction_retry_options&& options )
       {
-         const auto [ max_attempts, isolation, access, on_retry, deadline ] = std::move( options );
+         const auto [ max_attempts, settings, on_retry, deadline ] = std::move( options );
          if( max_attempts == 0 ) {
             throw std::invalid_argument( "max_attempts must be positive" );
          }
@@ -212,7 +211,7 @@ namespace tao::pq
             if( limit ) {
                guard.emplace( *c, *limit );
             }
-            const auto tr = c->transaction( isolation, access );
+            const auto tr = c->transaction( settings );
             tr->m_managed = true;
             const auto commit = [ & ] {
                if( tr.use_count() != 1 ) {
@@ -627,13 +626,8 @@ namespace tao::pq
 
       [[nodiscard]] auto direct() -> std::shared_ptr< pq::transaction >;
 
-      [[nodiscard]] auto transaction() -> std::shared_ptr< pq::transaction >;
-      [[nodiscard]] auto transaction( const access_mode am, const isolation_level il = isolation_level::default_isolation_level ) -> std::shared_ptr< pq::transaction >;
-      [[nodiscard]] auto transaction( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> std::shared_ptr< pq::transaction >;
-
-      [[nodiscard]] auto transaction_start() -> transaction_attempt;
-      [[nodiscard]] auto transaction_start( const access_mode am, const isolation_level il = isolation_level::default_isolation_level ) -> transaction_attempt;
-      [[nodiscard]] auto transaction_start( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> transaction_attempt;
+      [[nodiscard]] auto transaction( transaction_options options = {} ) -> std::shared_ptr< pq::transaction >;
+      [[nodiscard]] auto transaction_start( transaction_options options = {} ) -> transaction_attempt;
 
       template< internal::retry_callable F >
       auto retry_transaction( F&& f, transaction_retry_options options = {} )

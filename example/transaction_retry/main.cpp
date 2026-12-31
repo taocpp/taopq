@@ -51,7 +51,7 @@ auto main() -> int
       const auto remaining = conn->retry_transaction(
          reserve,
          { .max_attempts = 3,
-           .isolation = tao::pq::isolation_level::serializable,
+           .transaction = { .isolation = tao::pq::isolation_level::serializable },
            .on_retry = []( const std::size_t attempt, const tao::pq::sql_error& e ) {
               std::cout << "Retry after attempt " << attempt << " (SQLSTATE " << e.sqlstate << ")\n";
            } } );

@@ -33,6 +33,7 @@
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_attempt.hpp>
+#include <tao/pq/transaction_options.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
 
 #include <tao/pq/parameter.hpp>

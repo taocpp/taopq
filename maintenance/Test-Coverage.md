@@ -246,6 +246,7 @@ settings from initializer overrides and the original pool logger.
 | Behavior | Tests |
 |---|---|
 | Transaction commands, savepoints and rollback with unread results | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
+| Session defaults, explicit deferrability and transaction settings on each attempt | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp), [`retry_transaction`](../test/integration/retry_transaction.cpp) |
 | Nonblocking child recovery, parent rollback and restart on the same connection | [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Confirmed commit followed by cleanup failure | [`commit`](../test/integration/commit.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | [Retry eligibility](Testing.md#testing-transaction-retries), savepoint recovery, fresh snapshots and pool capacity during backoff | [`retry_transaction`](../test/integration/retry_transaction.cpp) |

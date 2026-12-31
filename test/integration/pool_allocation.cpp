@@ -548,7 +548,7 @@ namespace
       construct( [ & ] { return direct->subtransaction(); }, tao::pq::transaction_status::idle )->rollback();
       complete_attempt( construct( [ & ] { return direct->subtransaction_start(); }, tao::pq::transaction_status::idle ) )->commit();
       direct->commit();
-      const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
+      const auto parent = construct( [ & ] { return c.transaction( { .isolation = tao::pq::isolation_level::serializable } ); }, tao::pq::transaction_status::idle );
       const std::string_view sql = "SELECT $1::integer AS a_long_column_name";
       const auto id = complete_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", sql ); }, tao::pq::transaction_status::in_transaction ) );
       TEST_ASSERT( complete_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );

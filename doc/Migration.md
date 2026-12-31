@@ -116,6 +116,25 @@ To store either kind of owner at runtime, consider a `std::variant` of the two c
 - [`shared_from_this()` and `weak_from_this()`](Transaction.md#shared-ownership) preserve the concrete type and constness. Check overload selection even where `auto` still compiles.
 - Take member pointers on the concrete class, for example `&tao::pq::transaction::get_result`. Both classes are now non-polymorphic. Replace downcasts from the old base with typed parameters or overloads.
 
+### Transaction options
+
+`transaction()` and `transaction_start()` still use session defaults when called without arguments.
+Replace individual enum arguments in either order with one [`transaction_options`](Connection.md#creating-a-database-transaction) aggregate.
+When using designated initializers, specify `.isolation` before `.access`. You can omit either field.
+
+```c++
+const tao::pq::transaction_options settings{
+   .isolation = tao::pq::isolation_level::serializable,
+   .access = tao::pq::access_mode::read_only
+};
+const auto tr = conn->transaction( settings );
+```
+
+If you take a pointer to either member function, its signature now takes `transaction_options` by value even when you normally omit the argument.
+
+For [`retry_transaction()`](Transaction.md#options-and-ownership) on a connection or pool, move the former `.isolation` and `.access` fields into `.transaction`.
+For example, pass `{ .max_attempts = 5, .transaction = settings }` as the second argument. The retry callback and deadline remain top-level fields.
+
 ### Migrating manual pipelines
 
 Keep one [pipeline handle](Pipeline.md#pipeline-ownership) from submission through recovery and completion.

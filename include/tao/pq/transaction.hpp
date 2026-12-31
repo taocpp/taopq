@@ -11,16 +11,15 @@
 #include <string>
 #include <utility>
 
-#include <tao/pq/access_mode.hpp>
 #include <tao/pq/internal/query_state.hpp>
 #include <tao/pq/internal/statement.hpp>
-#include <tao/pq/isolation_level.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_attempt.hpp>
+#include <tao/pq/transaction_options.hpp>
 #include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
@@ -77,7 +76,7 @@ namespace tao::pq
       static void check_start( const pq::connection& c, transaction_status expected );
       [[nodiscard]] static auto make_local_direct( pq::connection& c ) -> transaction;
       [[nodiscard]] static auto make_direct( const std::shared_ptr< pq::connection >& c ) -> std::shared_ptr< transaction >;
-      [[nodiscard]] static auto make_top_level( const std::shared_ptr< pq::connection >& c, isolation_level il, access_mode am, std::string& statement ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] static auto make_top_level( const std::shared_ptr< pq::connection >& c, transaction_options options, std::string& statement ) -> std::shared_ptr< transaction >;
       [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
 

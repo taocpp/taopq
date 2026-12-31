@@ -31,6 +31,7 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 |---|---|
 | Complete API | `<tao/pq.hpp>` |
 | Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
+| [Transaction settings](Connection.md#creating-a-database-transaction) and [retry options](Transaction.md#options-and-ownership) | `<tao/pq/transaction_options.hpp>`, `<tao/pq/transaction_retry_options.hpp>` |
 | Nonblocking queries | `<tao/pq/query_attempt.hpp>`, `<tao/pq/query_stream.hpp>` |
 | Results, rows and fields | `<tao/pq/result.hpp>`, `<tao/pq/row.hpp>`, `<tao/pq/field.hpp>` |
 | [Exception types](Error-Handling.md#choosing-an-exception-handler) and their diagnostic members | `<tao/pq/exception.hpp>` |

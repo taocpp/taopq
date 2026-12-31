@@ -54,7 +54,7 @@ namespace
          expect( [ & ] { return tr->rollback_start(); } );
       } );
 
-      auto start = c.transaction_start( access_mode::read_only, isolation_level::serializable );
+      auto start = c.transaction_start( { .isolation = isolation_level::serializable, .access = access_mode::read_only, .deferrable = true } );
       TEST_ASSERT( ( start.interest().socket == c.socket() ) && start.interest().read );
       expect( [ & ] { return c.direct(); } );
       expect( [ & ] { return c.transaction_start(); } );
@@ -69,6 +69,7 @@ namespace
       inactive( moved );
       TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );
       TEST_ASSERT( tr->execute( "SHOW transaction_read_only" ).as< std::string >() == "on" );
+      TEST_ASSERT( tr->execute( "SHOW transaction_deferrable" ).as< std::string >() == "on" );
       const auto pl = tr->pipeline();
       expect( [ & ] { return tr->commit_start(); } );
       expect( [ & ] { return tr->rollback_start(); } );
@@ -102,7 +103,7 @@ namespace
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       TEST_ASSERT( c.is_idle() );
       TEST_ASSERT( !tr->connection() );
-      const auto parent = complete_attempt( c.transaction_start( isolation_level::read_committed ) );
+      const auto parent = complete_attempt( c.transaction_start( { .isolation = isolation_level::read_committed } ) );
       const auto nested = complete_attempt( parent->subtransaction_start() );
       nested->send( "SELECT 1 / 0" );
       TEST_ASSERT( complete_attempt( nested->rollback_start() ) );

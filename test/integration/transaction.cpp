@@ -153,6 +153,10 @@ namespace
          TEST_ASSERT( c.is_idle() );
          TEST_ASSERT( commands == std::vector< std::string >{ "START TRANSACTION", "COMMIT TRANSACTION", "START TRANSACTION", "ROLLBACK TRANSACTION", "START TRANSACTION", "ROLLBACK TRANSACTION" } );
       }
+      commands.clear();
+      c.transaction( { .isolation = tao::pq::isolation_level::serializable, .access = tao::pq::access_mode::read_only, .deferrable = true } )->commit();
+      c.transaction( { .deferrable = false } )->commit();
+      TEST_ASSERT( commands == std::vector< std::string >{ "START TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE", "COMMIT TRANSACTION", "START TRANSACTION NOT DEFERRABLE", "COMMIT TRANSACTION" } );
       c.reset_log_handler();
    }
 
@@ -369,6 +373,34 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   void check_transaction_options( tao::pq::connection& c )
+   {
+      using namespace tao::pq;
+      const auto check_isolation = [ & ]( const isolation_level level, const std::string_view expected ) {
+         const auto tr = c.transaction( { .isolation = level } );
+         TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == expected );
+         tr->commit();
+      };
+      check_isolation( isolation_level::serializable, "serializable" );
+      check_isolation( isolation_level::repeatable_read, "repeatable read" );
+      check_isolation( isolation_level::read_committed, "read committed" );
+      check_isolation( isolation_level::read_uncommitted, "read uncommitted" );
+
+      const auto check = [ & ]( const transaction_options options, const std::string_view expected ) {
+         const auto tr = c.transaction( options );
+         TEST_ASSERT( tr->execute( "SHOW transaction_deferrable" ).as< std::string >() == expected );
+         tr->commit();
+      };
+      c.execute( "SET default_transaction_deferrable = on" );
+      check( {}, "on" );
+      check( { .deferrable = false }, "off" );
+      check( { .access = access_mode::read_write }, "on" );
+      c.execute( "SET default_transaction_deferrable = off" );
+      check( {}, "off" );
+      check( { .deferrable = true }, "on" );
+      c.execute( "RESET default_transaction_deferrable" );
+   }
+
    void check_invalid_options( tao::pq::connection& c )
    {
       const auto log = std::make_shared< tao::pq::log >();
@@ -386,11 +418,11 @@ namespace
       };
       constexpr auto isolation = static_cast< tao::pq::isolation_level >( 255 );
       constexpr auto access = static_cast< tao::pq::access_mode >( 255 );
-      reject( [ & ] { std::ignore = c.transaction( isolation ); } );
-      reject( [ & ] { std::ignore = c.transaction( access ); } );
-      reject( [ & ] { std::ignore = c.transaction_start( isolation ); } );
-      reject( [ & ] { std::ignore = c.transaction_start( access ); } );
-      reject( [ & ] { c.retry_transaction( []( const auto& ) { TEST_FAILED; }, { .access = access } ); } );
+      reject( [ & ] { std::ignore = c.transaction( { .isolation = isolation } ); } );
+      reject( [ & ] { std::ignore = c.transaction( { .access = access } ); } );
+      reject( [ & ] { std::ignore = c.transaction_start( { .isolation = isolation } ); } );
+      reject( [ & ] { std::ignore = c.transaction_start( { .access = access } ); } );
+      reject( [ & ] { c.retry_transaction( []( const auto& ) { TEST_FAILED; }, { .transaction = { .access = access } } ); } );
       c.reset_log_handler();
       c.transaction()->commit();
    }
@@ -625,6 +657,7 @@ namespace
       check_savepoint_lifetime( connection );
       check_savepoint_failures( connection_string );
       check_control_preconditions( *connection );
+      check_transaction_options( *connection );
       check_invalid_options( *connection );
       check_control_failures( connection_string );
       check_control_response( connection_string );
@@ -685,8 +718,8 @@ namespace
       TEST_EXECUTE( connection->transaction()->subtransaction()->execute( "INSERT INTO tao_transaction_test VALUES ( 3 )" ) );  // not committed
       TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).size() == 2 );
 
-      TEST_THROWS( connection->transaction( tao::pq::access_mode::read_only )->execute( "INSERT INTO tao_transaction_test VALUES ( 3 )" ) );
-      TEST_ASSERT( connection->transaction( tao::pq::access_mode::read_only )->execute( "SELECT * FROM tao_transaction_test" ).size() == 2 );
+      TEST_THROWS( connection->transaction( { .access = tao::pq::access_mode::read_only } )->execute( "INSERT INTO tao_transaction_test VALUES ( 3 )" ) );
+      TEST_ASSERT( connection->transaction( { .access = tao::pq::access_mode::read_only } )->execute( "SELECT * FROM tao_transaction_test" ).size() == 2 );
 
       TEST_THROWS_MESSAGE( "THROWS connection->transaction()", const auto tr = connection->transaction(); std::ignore = connection->transaction() );
       TEST_THROWS_MESSAGE( "THROWS connection->direct()", const auto tr = connection->transaction(); std::ignore = connection->direct() );
@@ -719,14 +752,6 @@ namespace
       TEST_EXECUTE( std::ignore = connection->transaction()->subtransaction()->subtransaction() );
       TEST_EXECUTE( connection->transaction()->subtransaction()->subtransaction()->commit() );
       TEST_EXECUTE( connection->transaction()->subtransaction()->subtransaction()->rollback() );
-
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::isolation_level::serializable ) );
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::isolation_level::repeatable_read ) );
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::isolation_level::read_committed ) );
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::isolation_level::read_uncommitted ) );
-
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::access_mode::read_write ) );
-      TEST_EXECUTE( std::ignore = connection->transaction( tao::pq::access_mode::read_only ) );
 
       TEST_EXECUTE( check_nested( connection, connection->direct() ) );
       TEST_EXECUTE( check_nested( connection, connection->transaction() ) );

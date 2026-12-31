@@ -97,7 +97,7 @@ Both calls below use the same [`leave_shift` callable](Transaction.md#replay-saf
 ```c++
 const bool removed = pool->retry_transaction(
    leave_shift,
-   { .isolation = tao::pq::isolation_level::serializable } );
+   { .transaction = { .isolation = tao::pq::isolation_level::serializable } } );
 ```
 
 **Keep one session.** Use this form when you need to set up session state on `conn` before the first attempt.
@@ -107,7 +107,7 @@ const auto conn = pool->connection();
 
 const bool removed = conn->retry_transaction(
    leave_shift,
-   { .isolation = tao::pq::isolation_level::serializable } );
+   { .transaction = { .isolation = tao::pq::isolation_level::serializable } } );
 ```
 
 ### Checkout and backoff

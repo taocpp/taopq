@@ -98,25 +98,33 @@ See [manual transaction handling](Transaction.md#manual-transaction-handling) if
 
 ### Creating a Database Transaction
 
-See [`connection::transaction()`](Transaction.md#creating-transactions) for the overloads and [start failures](Transaction.md#start-failures) for the connection state after an exception.
+[`transaction()`](Transaction.md#creating-transactions) waits for a [database transaction➚](https://www.postgresql.org/docs/current/tutorial-transactions.html) to start and returns a `std::shared_ptr<transaction>`.
+For [nonblocking transaction control](Transaction.md#nonblocking-control), `transaction_start()` returns a `transaction_attempt`.
+Both accept a `transaction_options` aggregate. Omit it to use the session defaults.
 
-`transaction()` waits for a [database transaction➚](https://www.postgresql.org/docs/current/tutorial-transactions.html) to start and returns a `std::shared_ptr<transaction>`.
-For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), `transaction_start()` returns a `transaction_attempt` and accepts the same arguments.
+```c++
+const auto tr = connection->transaction( {
+   .isolation = tao::pq::isolation_level::serializable,
+   .access = tao::pq::access_mode::read_only,
+   .deferrable = true
+} );
+```
 
-| Arguments | Effect |
-|---|---|
-| `()` | Use both session defaults |
-| `(il)` or `(il, am)` | Set the [isolation level➚](https://www.postgresql.org/docs/current/transaction-iso.html) and optionally the access mode |
-| `(am)` or `(am, il)` | Set the [access mode➚](https://www.postgresql.org/docs/current/sql-set-transaction.html) and optionally the isolation level |
+`<tao/pq/transaction_options.hpp>` defines these settings in declaration order. Each omitted field inherits its session default.
 
-Omitting `il` selects `isolation_level::default_isolation_level`. Omitting `am` selects `access_mode::default_access_mode`.
-On an idle connection, `transaction()` and `transaction_start()` reject an unknown isolation level or access mode with `std::invalid_argument` before sending `START TRANSACTION`.
-The connection remains usable.
+| Field | Type | Values |
+|---|---|---|
+| `isolation` | `isolation_level` | `default_isolation_level`, `serializable`, `repeatable_read`, `read_committed`, `read_uncommitted` |
+| `access` | `access_mode` | `default_access_mode`, `read_write`, `read_only` |
+| `deferrable` | `std::optional<bool>` | `std::nullopt` omits the clause, `true` sends `DEFERRABLE` and `false` sends `NOT DEFERRABLE`. |
 
-| Option | Accepted values |
-|---|---|
-| `isolation_level` | `serializable`, `repeatable_read`, `read_committed`, `read_uncommitted`, `default_isolation_level` |
-| `access_mode` | `read_write`, `read_only`, `default_access_mode` |
+taoPQ sends the selected settings in one `START TRANSACTION` command.
+On an idle connection, an unknown isolation level or access mode throws `std::invalid_argument` before submission and leaves the connection usable.
+See [start failures](Transaction.md#start-failures) for other errors.
+
+PostgreSQL uses [`DEFERRABLE`➚](https://www.postgresql.org/docs/current/sql-set-transaction.html) only for `SERIALIZABLE READ ONLY` transactions.
+This can help a long-running report avoid serialization failures. PostgreSQL may wait for a safe snapshot when the first query needs one, even after the transaction start has completed.
+You can set `deferrable` alone when the session already supplies the desired [isolation level➚](https://www.postgresql.org/docs/current/transaction-iso.html) and access mode.
 
 ### Retrying a transaction
 

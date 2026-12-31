@@ -24,6 +24,7 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/isolation_level.hpp>
+#include <tao/pq/transaction_options.hpp>
 
 #include "internal/exclusive_operation.hpp"
 
@@ -59,6 +60,14 @@ namespace tao::pq
                return " READ ONLY";
          }
          throw std::invalid_argument( "invalid transaction access mode" );
+      }
+
+      [[nodiscard]] inline auto deferrable_extension( const std::optional< bool > deferrable ) noexcept -> const char*
+      {
+         if( !deferrable.has_value() ) {
+            return "";
+         }
+         return *deferrable ? " DEFERRABLE" : " NOT DEFERRABLE";
       }
 
    }  // namespace
@@ -156,10 +165,10 @@ namespace tao::pq
       return std::make_shared< transaction >( private_key(), c, kind::direct, nullptr, nullptr );
    }
 
-   auto transaction::make_top_level( const std::shared_ptr< pq::connection >& c, const isolation_level il, const access_mode am, std::string& statement ) -> std::shared_ptr< transaction >
+   auto transaction::make_top_level( const std::shared_ptr< pq::connection >& c, const transaction_options options, std::string& statement ) -> std::shared_ptr< transaction >
    {
       check_start( *c, transaction_status::idle );
-      statement = std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) );
+      statement = std::format( "START TRANSACTION{}{}{}", isolation_level_extension( options.isolation ), access_mode_extension( options.access ), deferrable_extension( options.deferrable ) );
       return std::make_shared< transaction >( private_key(), c, kind::top_level, nullptr, nullptr );
    }
 
@@ -211,40 +220,20 @@ namespace tao::pq
       return pq::transaction::make_direct( shared_from_this() );
    }
 
-   auto connection::transaction() -> std::shared_ptr< pq::transaction >
-   {
-      return transaction( isolation_level::default_isolation_level );
-   }
-
-   auto connection::transaction( const access_mode am, const isolation_level il ) -> std::shared_ptr< pq::transaction >
-   {
-      return transaction( il, am );
-   }
-
-   auto connection::transaction( const isolation_level il, const access_mode am ) -> std::shared_ptr< pq::transaction >
+   auto connection::transaction( const transaction_options options ) -> std::shared_ptr< pq::transaction >
    {
       pq::transaction::check_root( *this );
       std::string statement;
-      auto tr = pq::transaction::make_top_level( shared_from_this(), il, am, statement );
+      auto tr = pq::transaction::make_top_level( shared_from_this(), options, statement );
       tr->start( statement.c_str() );
       return tr;
    }
 
-   auto connection::transaction_start() -> transaction_attempt
-   {
-      return transaction_start( isolation_level::default_isolation_level );
-   }
-
-   auto connection::transaction_start( const access_mode am, const isolation_level il ) -> transaction_attempt
-   {
-      return transaction_start( il, am );
-   }
-
-   auto connection::transaction_start( const isolation_level il, const access_mode am ) -> transaction_attempt
+   auto connection::transaction_start( const transaction_options options ) -> transaction_attempt
    {
       pq::transaction::check_root( *this );
       std::string statement;
-      const auto tr = pq::transaction::make_top_level( shared_from_this(), il, am, statement );
+      const auto tr = pq::transaction::make_top_level( shared_from_this(), options, statement );
       return { tr, statement.c_str() };
    }
 

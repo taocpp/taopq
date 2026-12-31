@@ -13,9 +13,8 @@
 #include <optional>
 #include <type_traits>
 
-#include <tao/pq/access_mode.hpp>
 #include <tao/pq/exception.hpp>
-#include <tao/pq/isolation_level.hpp>
+#include <tao/pq/transaction_options.hpp>
 
 namespace tao::pq
 {
@@ -24,8 +23,7 @@ namespace tao::pq
    struct transaction_retry_options
    {
       std::size_t max_attempts = 3;
-      isolation_level isolation = isolation_level::default_isolation_level;
-      access_mode access = access_mode::default_access_mode;
+      transaction_options transaction = {};
       std::function< void( std::size_t, const sql_error& ) > on_retry = {};
       std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt;
    };

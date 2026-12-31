@@ -34,7 +34,7 @@ Within a database transaction, use `subtransaction()` to isolate work you may ne
 | Run independent statements on the same session | Repeat [`connection->execute()`](Connection.md#executing-statements) | Each normally commits separately. You can reuse the connection without a persistent handle. |
 | Pass a transaction handle to a helper without starting a database transaction | [`connection->direct()`](#direct-transactions) | Sends no transaction control SQL. |
 | Commit several statements together | [`connection->transaction()`](#creating-transactions) | Run the statements through the returned handle and commit explicitly. |
-| Choose isolation or read-only access | [`connection->transaction(...)`](Connection.md#creating-a-database-transaction) | The settings apply to this database transaction. |
+| Choose isolation, access or deferrability | [`connection->transaction(options)`](Connection.md#creating-a-database-transaction) | The settings apply to this database transaction. |
 | Preserve earlier work if a statement fails | [`tr->subtransaction()`](#child-transactions) | Create the [savepoint](#using-savepoints) inside a database transaction before the statement. |
 | Start a database transaction from a direct handle | [`direct->subtransaction()`](#child-transactions) | Starts a top-level database transaction. |
 | Replay work after an eligible serialization failure or deadlock | [`retry_transaction()`](#retrying-transactions) | The whole operation must be safe to repeat. |
@@ -140,25 +140,16 @@ Call `connection->transaction()` on an idle connection. It sends `START TRANSACT
 The returned shared pointer owns the transaction, which keeps the connection alive.
 
 <details class="custom-block details">
-<summary><code>connection-&gt;transaction() → std::shared_ptr&lt;transaction&gt;</code></summary>
+<summary><code>connection-&gt;transaction(options) → std::shared_ptr&lt;transaction&gt;</code></summary>
 
 ```c++
-[[nodiscard]] auto transaction()
-   -> std::shared_ptr< pq::transaction >;
-[[nodiscard]] auto transaction(
-   const access_mode am,
-   const isolation_level il =
-      isolation_level::default_isolation_level )
-   -> std::shared_ptr< pq::transaction >;
-[[nodiscard]] auto transaction(
-   const isolation_level il,
-   const access_mode am = access_mode::default_access_mode )
+[[nodiscard]] auto transaction( transaction_options options = {} )
    -> std::shared_ptr< pq::transaction >;
 ```
 
 </details>
 
-Pass an [isolation level and access mode](Connection.md#creating-a-database-transaction) in either order, individually or together. Omitted settings use the session defaults.
+Pass [`transaction_options`](Connection.md#creating-a-database-transaction) to set the isolation level, access mode or deferrability. Omitted settings use the session defaults.
 On an idle connection an unknown mode or level throws `std::invalid_argument` before submission.
 For event loops, use [`transaction_start()`](#nonblocking-control).
 
@@ -855,7 +846,7 @@ const auto leave_shift =
 
 const bool removed = conn->retry_transaction(
    leave_shift,
-   { .isolation = tao::pq::isolation_level::serializable } );
+   { .transaction = { .isolation = tao::pq::isolation_level::serializable } } );
 ```
 
 If two members try to leave a two-person shift concurrently, PostgreSQL can reject one transaction.
@@ -891,14 +882,13 @@ Pass `transaction_retry_options` as the second argument or omit it to use all de
 | Option | Type | Default |
 |---|---|---|
 | `max_attempts` | `std::size_t` | `3`, including the first attempt |
-| `isolation` | `isolation_level` | `default_isolation_level` |
-| `access` | `access_mode` | `default_access_mode` |
+| `transaction` | [`transaction_options`](Connection.md#creating-a-database-transaction) | Session defaults |
 | `on_retry` | [Retry callback](#retry-callback) | Empty |
 | `deadline` | [Optional steady clock time point](#retry-deadline) | `std::nullopt` |
 
 * Setting `max_attempts` to zero throws `std::invalid_argument` before checkout or transaction creation.
-* An unknown `isolation` or `access` value throws `std::invalid_argument` when starting the transaction, before sending `START TRANSACTION` or calling the transaction body. A pool checkout can already have taken place.
-* Each attempt uses the specified [isolation and access modes](Connection.md#creating-a-database-transaction). The defaults inherit the session settings.
+* Each attempt starts with the same `transaction` options. Omitted settings inherit the defaults of the session used for that attempt. These can differ across pool checkouts.
+* An unknown `transaction.isolation` or `transaction.access` value throws `std::invalid_argument` when starting the transaction, before sending `START TRANSACTION` or calling the transaction body. A pool checkout can already have taken place.
 * The [retry deadline](#retry-deadline) has type `std::optional<std::chrono::steady_clock::time_point>` and limits all attempts together. By default the helper applies no additional time limit.
 
 #### Callable and result lifetime
@@ -938,7 +928,7 @@ const auto backoff =
 const bool removed = pool->retry_transaction(
    leave_shift,
    { .max_attempts = 5,
-     .isolation = tao::pq::isolation_level::serializable,
+     .transaction = { .isolation = tao::pq::isolation_level::serializable },
      .on_retry = backoff,
      .deadline = deadline } );
 ```
@@ -987,7 +977,7 @@ conn->retry_transaction(
          "WHERE id = $1", account );
       child->commit();
    },
-   { .isolation = tao::pq::isolation_level::serializable } );
+   { .transaction = { .isolation = tao::pq::isolation_level::serializable } } );
 ```
 
 1. The exception leaves the lambda. Destruction of `child` rolls back the savepoint.
@@ -1433,18 +1423,10 @@ Use the returned handle for subsequent work. Keep the parent alive and resume it
 Finishing a [direct handle](#direct-transactions) releases it locally without committing or undoing earlier statements.
 
 <details class="custom-block details">
-<summary><code>connection-&gt;transaction_start() → transaction_attempt</code></summary>
+<summary><code>connection-&gt;transaction_start(options) → transaction_attempt</code></summary>
 
 ```c++
-[[nodiscard]] auto transaction_start() -> transaction_attempt;
-[[nodiscard]] auto transaction_start(
-   const access_mode am,
-   const isolation_level il =
-      isolation_level::default_isolation_level )
-   -> transaction_attempt;
-[[nodiscard]] auto transaction_start(
-   const isolation_level il,
-   const access_mode am = access_mode::default_access_mode )
+[[nodiscard]] auto transaction_start( transaction_options options = {} )
    -> transaction_attempt;
 ```
 
@@ -1458,7 +1440,7 @@ On the current transaction, use these methods to start a child or finish the tra
 [[nodiscard]] auto rollback_start() -> transaction_finish_attempt;
 ```
 
-The connection method `transaction_start()` takes the same [isolation and access options](Connection.md#creating-a-database-transaction) by value as `transaction()`, in either order. Both are optional.
+The connection method `transaction_start()` accepts the same [`transaction_options`](Connection.md#creating-a-database-transaction) as `transaction()`.
 A child of a direct transaction starts a database transaction. A child of a database transaction creates a savepoint.
 
 ### Driving an attempt
