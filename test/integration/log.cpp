@@ -29,6 +29,9 @@
 
 namespace
 {
+   // MSVC misses function-local chrono literals in nested lambdas (C3688).
+   using namespace std::chrono_literals;
+
    [[nodiscard]] auto to_millis( std::chrono::steady_clock::time_point end ) noexcept
    {
       return std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count();
@@ -610,7 +613,6 @@ namespace
 
    void check_poll_budget( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
-      using namespace std::chrono_literals;
       const auto check = [ & ]( std::optional< std::chrono::milliseconds > timeout ) {
          const auto conn = pool->connection();
          if( timeout ) {
@@ -693,7 +695,6 @@ namespace
 
    void check_timeout_changes( tao::pq::connection& c )
    {
-      using namespace std::chrono_literals;
       // Changing the configured timeout before the first wait must not change this operation.
       for( const bool timed : { false, true } ) {
          if( timed ) {

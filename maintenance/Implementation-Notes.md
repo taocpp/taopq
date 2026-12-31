@@ -88,6 +88,12 @@ The reservation destructor invalidates any still-active connection as a fallback
 
 ### Result retrieval and ownership
 
+Use [`stream_options`](../include/tao/pq/query_stream.hpp) for both `set_chunk_mode()` and `stream_start()`.
+With an `int` parameter, `set_chunk_mode( true )` looks like a switch but requests one row per chunk.
+The [transaction and pipeline tests](../test/integration/transaction.cpp) reject bare Boolean and integer arguments.
+Writing `{ .rows_per_chunk = 256 }` identifies the unit, distinguishes the size from SQL parameters and makes narrowing conversions ill-formed.
+Use a chunk size of one for individual rows so all data chunks have the same `tuples_chunk` status.
+
 The [connection I/O implementation](../src/lib/pq/connection_io.cpp) wraps each `PQgetResult()` return value in an [`internal::native_result`](../include/tao/pq/internal/native_result.hpp) inside the `receive()` callback.
 This gives the result an exclusive owner before notice delivery can interrupt the read. Logging and diagnostic functions borrow the pointer only for the duration of the call.
 
