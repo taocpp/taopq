@@ -134,6 +134,7 @@ Synchronous and nonblocking checkout share [`connection_pool::checkout_state`](.
 It keeps the pool alive, snapshots the checkout settings before reserving capacity and owns one reservation.
 Check the idle list, enforce the total limit and reserve the slot in one critical section so concurrent checkouts cannot claim the same capacity.
 Update the [pool counters](../doc/Connection-Pool.md#pool-statistics) under the pool mutex. Run I/O and callbacks outside that lock.
+Capture the timeout and logger together under the settings mutex. Copy the polling callback after releasing it because the callable's copy constructor can run user code.
 
 | Phase | Ownership and accounting |
 | --- | --- |

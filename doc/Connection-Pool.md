@@ -309,8 +309,9 @@ If the commands can run in order, a [pipeline](Pipeline.md#choosing-pipeline-mod
 
 Multiple threads can borrow, return or add connections simultaneously.
 You can also call `erase_invalid()` concurrently.
-Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `connection_start()`, `execute()`, `try_borrow_idle()`, `add_connection()` and the corresponding getters.
-You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
+You can read, replace or reset the [operation timeout](#operation-timeout) and pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
+
+Set the pool polling callback before concurrent use, or synchronize changes with `poll_callback()`, checkouts (including `execute()` and `retry_transaction()`) and `add_connection()`.
 
 ## Creating Connection Pools
 
@@ -1044,6 +1045,7 @@ void reset_timeout() noexcept;
 
 Use `pool->set_timeout(duration)` with `std::chrono::milliseconds` to limit [synchronous waits](Connection.md#timeouts) on future checkouts.
 The default is no limit (`std::nullopt`). Call `reset_timeout()` to restore it.
+Each checkout and `add_connection()` captures the timeout at the start of the operation. Changing it leaves pending attempts and borrowed connections unchanged.
 
 The operation timeout does not limit connection establishment. For a budget that includes setup, use [checkout with a deadline](#checkout-with-a-deadline).
 

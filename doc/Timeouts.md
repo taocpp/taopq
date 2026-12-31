@@ -311,7 +311,7 @@ Choose the scope of a setting before applying it to a pool.
 
 | Desired scope | How to configure it |
 |---|---|
-| Client waits on future checkouts | `pool->set_timeout( std::chrono::seconds( 5 ) )` |
+| Client waits on future checkouts, including [updates while the pool is in use](Connection-Pool.md#operation-timeout) | `pool->set_timeout( std::chrono::seconds( 5 ) )` |
 | Server defaults for new sessions | Role or database defaults, libpq connection options or [pool initialization](Connection-Pool.md#initializing-new-connections) |
 | One database transaction | `SET LOCAL` or `set_config(..., true)` inside that transaction |
 

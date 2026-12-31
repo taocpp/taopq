@@ -244,6 +244,13 @@ namespace tao::pq
       std::optional< std::chrono::milliseconds > timeout;
       std::function< poll::callback > poll;
       std::shared_ptr< const pq::log > logger;
+
+      explicit checkout_settings( const connection_pool& pool ) noexcept
+      {
+         const std::lock_guard lock( pool.m_settings_mutex );
+         timeout = pool.m_timeout;
+         logger = pool.m_log;
+      }
    };
 
    void connection_pool::configure( pq::connection& c, checkout_settings&& settings )
@@ -541,9 +548,11 @@ namespace tao::pq
          : m_owner( std::move( pool ) ),
            m_slot( *m_owner ),
            m_deadline( deadline ),
-           m_settings{ m_owner->m_timeout, m_owner->m_poll, m_owner->log_handler() },
+           m_settings( *m_owner ),
            m_logger( m_settings.logger, &log::connection_pool )
-      {}
+      {
+         m_settings.poll = m_owner->m_poll;
+      }
 
       checkout_state( const checkout_state& ) = delete;
       checkout_state( checkout_state&& ) = delete;
@@ -708,8 +717,8 @@ namespace tao::pq
    auto connection_pool::add_connection() -> bool
    {
       const auto keep_alive = shared_from_this();
-      const auto snapshot = log_handler();
-      const internal::log_dispatch logger( snapshot, &log::connection_pool );
+      checkout_settings settings( *this );
+      const internal::log_dispatch logger( settings.logger, &log::connection_pool );
       try {
          change_notification notification{ *this };
          reservation creation( *this );
@@ -730,7 +739,8 @@ namespace tao::pq
          std::list< std::shared_ptr< pq::connection > > pending( 1 );
          pending.front() = open_connection();
          try {
-            configure( *pending.front(), { m_timeout, m_poll, snapshot } );
+            settings.poll = m_poll;
+            configure( *pending.front(), std::move( settings ) );
             initialize_session( pending.front() );
          }
          catch( ... ) {

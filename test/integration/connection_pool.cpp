@@ -1445,6 +1445,53 @@ namespace
       TEST_ASSERT( direct->execute( "SELECT 44" ).as< int >() == 44 );
    }
 
+   void check_concurrent_timeout( const std::string& info )
+   {
+      using namespace std::chrono_literals;
+      std::latch starting( 1 );
+      std::latch resume( 1 );
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.create.before = [ & ]( const auto& ) {
+         starting.count_down();
+         resume.wait();
+      };
+      std::optional< std::chrono::milliseconds > initialized;
+      const auto pool = pool_type::create( info, { .initialize = [ & ]( const auto& c ) { initialized = c.timeout(); } } );
+      pool->set_log_handler( log );
+      pool->set_timeout( 5s );
+      auto adding = std::async( std::launch::async, [ & ] { return pool->add_connection(); } );
+      starting.wait();
+      pool->set_timeout( 2s );
+      resume.count_down();
+      TEST_ASSERT( adding.get() );
+      TEST_ASSERT( initialized == 5s );
+      pool->reset_log_handler();
+      {
+         const auto c = pool->try_borrow_idle();
+         pool->reset_timeout();
+         TEST_ASSERT( c && ( c->timeout() == 2s ) );
+      }
+      TEST_ASSERT( !pool->connection()->timeout() );
+
+      std::latch ready( 2 );
+      auto updating = std::async( std::launch::async, [ & ] {
+         ready.arrive_and_wait();
+         for( int i = 0; i < 1000; ++i ) {
+            pool->set_timeout( 3s );
+            pool->reset_timeout();
+         }
+      } );
+      ready.arrive_and_wait();
+      for( int i = 0; i < 100; ++i ) {
+         const auto timeout = pool->timeout();
+         const auto borrowed = pool->connection()->timeout();
+         TEST_ASSERT( !timeout || ( timeout == 3s ) );
+         TEST_ASSERT( !borrowed || ( borrowed == 3s ) );
+      }
+      updating.get();
+      TEST_ASSERT( !pool->timeout() );
+   }
+
    void check_thread_handoff( const std::string& info )
    {
       const auto pool = tao::pq::connection_pool::create( info );
@@ -1473,6 +1520,7 @@ namespace
       const auto connection_string = tao::pq::internal::test_database();
 
       check_thread_handoff( connection_string );
+      check_concurrent_timeout( connection_string );
       check_lifecycle( connection_string );
       check_initialization( connection_string );
       check_initialization_failures( connection_string );
