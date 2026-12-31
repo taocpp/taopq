@@ -539,19 +539,11 @@ namespace tao::pq
       return m_operation && m_operation->row.m_has_row;
    }
 
-   auto nonblocking_table_reader::row() & -> table_row
+   auto nonblocking_table_reader::row() const& -> table_row
    {
-      auto& buffer = internal::copy_operation::get( m_operation ).row;
+      const auto& buffer = internal::copy_operation::get( m_operation ).row;
       buffer.ensure_row();
       return { buffer, 0, buffer.m_columns };
-   }
-
-   auto nonblocking_table_reader::fields() const& noexcept -> std::span< const char* const >
-   {
-      if( !has_row() ) {
-         return {};
-      }
-      return { m_operation->row.m_fields.get(), m_operation->row.m_columns };
    }
 
    auto nonblocking_table_writer::begin_insert( const std::size_t columns ) -> std::pair< connection&, std::string& >

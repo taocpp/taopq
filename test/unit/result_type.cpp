@@ -1032,13 +1032,25 @@ static_assert( check_result_lifetime< tao::pq::result&& >() );
 static_assert( check_result_lifetime< const tao::pq::result&& >() );
 
 template< typename R >
+consteval auto check_copy_row_access() -> bool
+{
+   static_assert( !requires( R& reader ) { reader.fields(); } );
+   static_assert( requires( R& reader ) { reader.row().fields(); } );
+   static_assert( requires( const R& reader ) { reader.row().fields(); } );
+   static_assert( !requires { std::declval< R&& >().row(); } );
+   static_assert( !requires { std::declval< const R&& >().row(); } );
+   return true;
+}
+
+static_assert( check_copy_row_access< tao::pq::table_reader >() );
+static_assert( check_copy_row_access< tao::pq::nonblocking_table_reader >() );
+
+template< typename R >
 consteval auto check_reader_lifetime() -> bool
 {
    constexpr bool lvalue = std::is_lvalue_reference_v< R >;
    constexpr bool writable = !std::is_const_v< std::remove_reference_t< R > >;
-   static_assert( requires { std::declval< R >().fields(); } == lvalue );
    static_assert( requires { std::declval< R >().get_raw_data(); } == ( lvalue && writable ) );
-   static_assert( requires { std::declval< R >().row(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().begin(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().cbegin(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().template iter< int >(); } == ( lvalue && writable ) );

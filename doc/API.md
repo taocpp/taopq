@@ -251,8 +251,8 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Read rows | [`get_row`, `row`, `has_row`](Bulk-Transfer.md#reading-the-next-row) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) |
 | Finish reading | [`drain`, `cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
 | Collect remaining rows | [`as_container`, `vector`, `map`](Bulk-Transfer.md#collecting-rows) |
-| Decode a line | [`get_raw_data`, `parse_row`, `has_row`, `fields`](Bulk-Transfer.md#accessing-copy-fields-directly) |
-| Select fields | [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |
+| Decode a line | [`get_raw_data`, `parse_row`, `has_row`](Bulk-Transfer.md#accessing-copy-fields-directly) |
+| Select fields | [`table_row::fields`](Bulk-Transfer.md#accessing-copy-fields-directly) · [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |
 | Convert rows | [`as`, `get`, `optional`, `pair`, `tuple`](Bulk-Transfer.md#converting-rows-and-slices) |
 
 ### Nonblocking COPY

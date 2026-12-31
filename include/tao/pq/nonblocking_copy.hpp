@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -57,9 +56,8 @@ namespace tao::pq
       [[nodiscard]] auto try_get_raw_data() & -> std::optional< std::string_view >;
       [[nodiscard]] auto parse_row() -> bool;
       [[nodiscard]] auto has_row() const noexcept -> bool;
-      [[nodiscard]] auto row() & -> table_row;
-      [[nodiscard]] auto fields() const& noexcept -> std::span< const char* const >;
-      auto fields() const&& -> std::span< const char* const > = delete;
+      [[nodiscard]] auto row() const& -> table_row;
+      auto row() const&& -> table_row = delete;
 
       [[nodiscard]] auto try_drain() -> bool;
    };

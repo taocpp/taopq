@@ -10,7 +10,6 @@
 #include <map>
 #include <memory>
 #include <ranges>
-#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -98,18 +97,13 @@ namespace tao::pq
          return m_has_row;
       }
 
-      [[nodiscard]] auto fields() const& noexcept -> std::span< const char* const >
-      {
-         return { m_fields.get(), m_has_row ? m_columns : 0 };
-      }
-
-      auto fields() const&& -> std::span< const char* const > = delete;
-
-      [[nodiscard]] auto row() & -> table_row
+      [[nodiscard]] auto row() const& -> table_row
       {
          ensure_row();
          return { *this, 0, columns() };
       }
+
+      auto row() const&& -> table_row = delete;
 
       class const_iterator
       {

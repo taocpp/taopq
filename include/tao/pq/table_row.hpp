@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -41,13 +42,13 @@ namespace tao::pq
       template< result_type_direct T, internal::result_row Row >
       friend auto internal::convert_field( Row, std::size_t ) -> T;
 
-      internal::copy_reader_buffer* m_reader = nullptr;
+      const internal::copy_reader_buffer* m_reader = nullptr;
       std::size_t m_offset = 0;
       std::size_t m_columns = 0;
 
       table_row() = default;
 
-      table_row( internal::copy_reader_buffer& in_reader, const std::size_t in_offset, const std::size_t in_columns ) noexcept
+      table_row( const internal::copy_reader_buffer& in_reader, const std::size_t in_offset, const std::size_t in_columns ) noexcept
          : m_reader( &in_reader ),
            m_offset( in_offset ),
            m_columns( in_columns )
@@ -58,6 +59,7 @@ namespace tao::pq
 
    public:
       [[nodiscard]] auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
+      [[nodiscard]] auto fields() const -> std::span< const char* const >;
 
       [[nodiscard]] auto columns() const noexcept -> std::size_t
       {

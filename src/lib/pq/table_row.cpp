@@ -5,6 +5,7 @@
 #include <tao/pq/table_row.hpp>
 
 #include <cstddef>
+#include <span>
 
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/conversion.hpp>
@@ -23,6 +24,12 @@ namespace tao::pq
       internal::check_slice( m_columns, offset, in_columns );
       m_reader->ensure_row();
       return { *m_reader, m_offset + offset, in_columns };
+   }
+
+   auto table_row::fields() const -> std::span< const char* const >
+   {
+      m_reader->ensure_row();
+      return { m_reader->m_fields.get() + m_offset, m_columns };
    }
 
    auto table_row::is_null( const std::size_t column ) const -> bool

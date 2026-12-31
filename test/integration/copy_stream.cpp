@@ -215,11 +215,14 @@ namespace
       expect< std::out_of_range >( [ & ] { return slice[ slice.columns() ].view(); } );
    }
 
-   void check_copy_fields( auto& reader )
+   void check_copy_fields( const auto& reader )
    {
-      check_fields( reader.row(), { .column = 1 } );
-      TEST_ASSERT( reader.fields()[ 1 ] == nullptr );
-      TEST_ASSERT( reader.fields()[ 2 ] == reader.row()[ 2 ].view().data() );
+      const auto row = reader.row();
+      check_fields( row, { .column = 1 } );
+      const auto fields = row.slice( 1, 2 ).fields();
+      TEST_ASSERT( fields.size() == 2 );
+      TEST_ASSERT( fields[ 0 ] == nullptr );
+      TEST_ASSERT( fields[ 1 ] == row[ 2 ].view().data() );
    }
 
    void check_null_access( connection& c )
@@ -359,20 +362,20 @@ namespace
       TEST_ASSERT( next( reader ) );
       const auto row = reader.row();
       const auto field = row[ 1 ];
-      const auto fields = reader.fields();
+      const auto fields = row.fields();
       auto moved = std::move( reader );
       inactive( reader );
       expect_copy_error( "empty COPY handle", [ & ] { return reader.parse_row(); } );
       TEST_ASSERT( ( row.get< int >( 0 ) == 1 ) && ( field.view() == "a\tb\nc\\" ) );
-      TEST_ASSERT( ( fields.data() == moved.fields().data() ) && ( fields[ 1 ] == field.view().data() ) );
+      TEST_ASSERT( ( fields.data() == moved.row().fields().data() ) && ( fields[ 1 ] == field.view().data() ) );
       const auto bytes = raw( moved );
       reader = std::move( moved );
       inactive( moved );
       TEST_ASSERT( ( bytes == "2\t\\N\n" ) && !reader.has_row() );
       TEST_ASSERT( reader.parse_row() && reader.parse_row() );
-      TEST_ASSERT( ( reader.fields().size() == 2 ) && reader.row().is_null( 1 ) );
+      TEST_ASSERT( ( reader.row().fields().size() == 2 ) && reader.row().is_null( 1 ) );
       TEST_ASSERT( next( reader ) && ( reader.row().slice( 1, 1 ).as< std::string >() == "last" ) );
-      TEST_ASSERT( !next( reader ) && reader.fields().empty() );
+      TEST_ASSERT( !next( reader ) && !reader.has_row() );
       inactive( reader );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       auto empty = table_reader::start( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
@@ -492,7 +495,6 @@ namespace
    void check_no_current_row( nonblocking_table_reader& reader )
    {
       TEST_ASSERT( !reader.has_row() );
-      TEST_ASSERT( reader.fields().empty() );
       expect( [ & ] { return reader.row(); } );
       TEST_ASSERT( !reader.parse_row() );
    }

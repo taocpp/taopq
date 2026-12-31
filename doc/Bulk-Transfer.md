@@ -249,7 +249,7 @@ Row and field views do not keep the reader, transaction or connection alive.
 |---|---|---|
 | `table_row` or a slice | Reader | No |
 | `table_field` or field iterator | Reader | No |
-| `fields()` span and its field pointers | Reader | No |
+| `table_row::fields()` span and its field pointers | Reader | No |
 | `const char*` or `std::string_view` into a field | Reader | No |
 | Raw COPY `std::string_view` | Reader | No |
 | Converted numbers and `std::string` | The value itself | Yes |
@@ -417,7 +417,7 @@ Both reader and writer report the COPY width with [`columns()`](#starting-a-tran
 ### Low-level access
 
 Read encoded chunks with [`get_raw_data()`](#accessing-copy-fields-directly), including [binary COPY data](#reading-binary-copy-data).
-For text COPY, use [`parse_row()`](#accessing-copy-fields-directly) to decode a buffered line, [`has_row()`](#accessing-copy-fields-directly) to check for a parsed row and [`fields()`](#accessing-copy-fields-directly) to borrow its pointers.
+For text COPY, use [`parse_row()`](#accessing-copy-fields-directly) to decode a buffered line, [`has_row()`](#accessing-copy-fields-directly) to check for a parsed row and [`row().fields()`](#accessing-copy-fields-directly) to borrow its pointers.
 
 ## Processing rows
 
@@ -1140,7 +1140,7 @@ To limit the transfer itself, put `LIMIT` in the COPY query. If you stop early, 
 
 ### Temporary readers
 
-Give the reader a name before borrowing from it. Calls to `get_raw_data()`, `fields()`, `row()`, `iter<T>()`, `begin()` and `cbegin()` require an lvalue reader.
+Give the reader a name before borrowing from it. Calls to `get_raw_data()`, `row()`, `iter<T>()`, `begin()` and `cbegin()` require an lvalue reader.
 The compiler rejects these calls on a temporary or on `std::move( reader )`. The empty iterators returned by `end()` and `cend()` are independent of the reader.
 
 For example, calling `table_reader( tr, sql ).get_raw_data()` would leave a view into a destroyed buffer.
@@ -1181,7 +1181,8 @@ for( const auto row :
 ```c++
 [[nodiscard]] auto get_row() -> bool;
 [[nodiscard]] auto has_row() const noexcept -> bool;
-[[nodiscard]] auto row() & -> table_row;
+[[nodiscard]] auto row() const& -> table_row;
+auto row() const&& -> table_row = delete;
 ```
 
 `get_row()` can block. It advances the stream and returns `true` for a decoded text row or `false` after the final response.
@@ -1217,10 +1218,11 @@ while( reader.get_row() ) {
 [[nodiscard]] auto slice( const std::size_t offset,
                           const std::size_t in_columns ) const
    -> table_row;
+[[nodiscard]] auto fields() const -> std::span< const char* const >;
 ```
 
-Call `row()` on a non-const lvalue reader to borrow the current `table_row`.
-Use `row.columns() const noexcept` for its width as a `std::size_t` and `row.slice(offset, count)` for a narrower view.
+Call `row()` on a const or non-const lvalue reader to borrow the current `table_row`.
+Use `row.columns() const noexcept` for its width as a `std::size_t` and `row.slice(offset, count)` for a narrower view. [`row.fields()`](#accessing-copy-fields-directly) borrows the pointers for that view.
 Both `table_row` and `table_field` are final, copyable views. Access fields by index or iteration, including on rows obtained from a reader iterator.
 To add behavior, store a copy of the view as a member. Copying the view borrows the same fields and does not extend their lifetime.
 
@@ -1373,7 +1375,7 @@ For `field.optional<T>()`, both `T` and `std::optional<T>` must consume one colu
 Use `row.optional<T>(column)` or `field.optional<T>()` to receive an empty optional for SQL NULL.
 The same [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to query and COPY helpers. The optional conversion must support COPY rows.
 Direct conversions to `T` honor a custom [`result_traits<T>::null()`](Result-Type-Conversion.md#direct-and-row-conversions), which must return exactly `T`.
-The low-level [`reader.fields()`](#accessing-copy-fields-directly) span represents SQL NULL as `nullptr`.
+The low-level [`reader.row().fields()`](#accessing-copy-fields-directly) span represents SQL NULL as `nullptr`.
 
 ### Recovering from a failed collection
 
@@ -1399,7 +1401,7 @@ While the reader is reading, parsing, collecting, cancelling or draining COPY, r
 The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
 For `as_container()`, `vector()` and `map()`, this check covers container construction, element conversion, insertion and cleanup during exception handling.
 
-You can still inspect `columns()`, `has_row()` and `fields()`. A row being read becomes available only after parsing succeeds.
+You can still inspect `columns()` and `has_row()`. A row being read becomes available only after parsing succeeds.
 
 The [logging mechanism](Logging.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
 An exception escaping a custom polling callback propagates to the caller during a read. The reader releases its reentrancy guard even when an exception escapes.
@@ -1408,36 +1410,31 @@ Keep the reader [alive throughout each call](Callbacks.md#lifetime-during-calls)
 ### Accessing COPY fields directly
 
 <details class="custom-block details">
-<summary>get_raw_data(), parse_row() and fields() on table_reader</summary>
+<summary>get_raw_data() and parse_row() on table_reader</summary>
 
 ```c++
 [[nodiscard]] auto get_raw_data() & -> std::string_view;
 [[nodiscard]] auto parse_row() -> bool;
-[[nodiscard]] auto fields() const& noexcept
-   -> std::span< const char* const >;
-auto fields() const&& -> std::span< const char* const > = delete;
 ```
 
 </details>
 
-The public `table_reader` interface provides three ways to read COPY data.
-
 | Access | Operation | Result |
 |---|---|---|
 | Encoded bytes | `get_raw_data()` | Advances and borrows the next chunk as a `std::string_view` |
-| Decoded fields | `fields()` | Borrows the current row's field pointers as a `std::span< const char* const >` |
+| Decoded fields | `row().fields()` | Borrows the current row's field pointers as a `std::span< const char* const >` |
 | Typed values | `row()` | Returns a borrowed `table_row` for conversion with `get<T>()` or `as<T>()` |
 
-Call `get_raw_data()` and `row()` on a non-const lvalue reader. `fields() const& noexcept` also accepts const lvalues. None of these views can be obtained from a temporary reader.
-`has_row() const noexcept` reports whether a parsed row is available.
+Call `get_raw_data()` on a non-const lvalue reader. Use `parse_row()` to decode the buffered text line, or `get_row()` to advance and decode in one call.
+Check `has_row()` if you are unsure whether a [current row](#row-access-and-bounds) is available.
 
-Use `get_row()` to advance and decode in one call, or `parse_row()` to decode a text line already read with `get_raw_data()`.
-
-For text COPY the reader owns one pointer slot per column and reuses those slots for every row. After a successful `get_row()`, the span borrows those slots and each non-null pointer borrows bytes from the reader's buffer. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
+`table_row::fields()` borrows the decoded field pointers for the row or slice. For example, `reader.row().slice(1, 2).fields()` returns the second and third pointers. A zero-column row yields an empty span.
+The reader owns the pointer array and the field text, so the span remains valid when a temporary row or slice goes out of scope.
+SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
 
 ```c++
 while( reader.get_row() ) {
-   for( const char* field : reader.fields() ) {
+   for( const char* field : reader.row().fields() ) {
       std::cout << ( field ? field : "NULL" ) << '\n';
    }
 }
@@ -1456,16 +1453,15 @@ while( true ) {
    }
    const std::string original( line );
    if( reader.parse_row() ) {
-      process( original, reader.fields() );
+      process( original, reader.row().fields() );
    }
 }
 ```
 
 `parse_row()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row, including after completion, draining or cancellation.
-On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_row()` is false, `fields()` is empty and another `parse_row()` returns `false`.
-Only call `row()` when `has_row()` is true.
+On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_row()` is false and another `parse_row()` returns `false`.
 
-The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_row()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, draining, cancellation or destruction of the reader.
+Obtain a fresh span for each row. Copy any field values you need before the next read, draining, cancellation or destruction of the reader.
 
 ### Reading binary COPY data
 
@@ -1486,7 +1482,7 @@ for( auto chunk = reader.get_raw_data();
 During binary COPY, `get_row()`, iteration and container conversion throw `std::logic_error` before fetching data.
 Calling `parse_row()` on a buffered binary chunk throws the same exception and leaves the view and its bytes intact.
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
-`has_row()` remains false and `fields()` stays empty because both describe decoded fields.
+`has_row()` remains false throughout binary COPY.
 
 ---
 

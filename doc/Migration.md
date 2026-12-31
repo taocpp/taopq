@@ -477,7 +477,7 @@ The low-level reader methods are part of the supported public API. The following
 |---|---|---|
 | `parse_data()` | `parse_row()` | Decode the buffered text row without advancing |
 | `has_data()` | `has_row()` | Check whether a parsed row is available |
-| `raw_data()` | `fields()` | Borrow the current row's decoded field pointers |
+| `raw_data()` | `row().fields()` | Borrow the current row's decoded field pointers |
 
 Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
 
@@ -679,6 +679,9 @@ Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier
 
 The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
 Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).
+
+On both readers, replace `reader.fields()` with [`reader.row().fields()`](Bulk-Transfer.md#accessing-copy-fields-directly). This also works on const readers.
+Use `reader.has_row()` to check availability. The old accessor returned an empty span when no row was available. Now `row()` throws `std::logic_error` in that case.
 
 After completion, [`nonblocking_table_reader::parse_row()`](Nonblocking-COPY.md#reading-without-waiting) now returns `false` instead of throwing `std::logic_error`.
 Use the [read or drain result](Bulk-Transfer.md#recognizing-reader-completion) to detect completion. A pending read also leaves no buffered row.
