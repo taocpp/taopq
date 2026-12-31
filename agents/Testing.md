@@ -11,7 +11,7 @@
   Change only what helps readers understand or do something differently.
   Run the [documentation checks](../doc/Development.md#checking-documentation).
 - Verify that checks exercised the intended behavior and configuration.
-  Report checks, results and material gaps, including skipped cases.
+  Report checks and results. Explain material gaps, including skipped cases.
   Check whether failures and warnings predate the change and flag uncertainty.
 
 ## What to test
@@ -26,7 +26,7 @@
 - If an example could hide an unnecessary restriction, test a second
   valid case that changes one assumption.
 - Remove tests that cover only deleted behavior. Preserve independent
-  coverage of remaining guarantees.
+  coverage of behavior that remains.
 - Test infrastructure safeguards directly when their failure has real
   consequences. For example, verify that a missing or blank test connection
   string cannot cause tests to use an application database.

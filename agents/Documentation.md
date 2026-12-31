@@ -183,8 +183,8 @@ reading the whole page.
 - State prerequisites and expected results. Explain omitted steps and
   identify intentional misuse. Link to tested examples for complex
   workflows and recovery.
-- List complete programs by task in the [examples index](../example/README.md)
-  with shared build and run instructions. Follow
+- List complete programs by task in the [examples index](../example/README.md).
+  Share build and run instructions and show how to recognize success. Follow
   [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
   to register programs and link excerpts to source files.
 
@@ -228,8 +228,8 @@ reading the whole page.
 - Where practical, finish protocol work before unrelated conversions or
   callbacks can throw. Show how to recover or release the connection.
 - Distinguish socket waits from deadlines for the entire operation. When
-  demonstrating application deadlines, check them before submitting work
-  and while processing buffered data.
+  an example uses an application deadline, check it before submitting
+  work and while processing buffered data.
 - When reporting an exception, normally print `e.what()` so readers can
   diagnose failures. Avoid reporting the same error at every layer.
   Warn readers before sharing diagnostics or logging them in production.

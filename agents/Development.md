@@ -14,7 +14,8 @@
   solution that meets the requirements. Before adding a feature or safeguard,
   consider removing a restriction, composing existing facilities or relying
   on a documented precondition.
-- Show how the benefits justify the costs and risks to callers and maintainers.
+- Show evidence that the benefits justify the costs and risks to callers
+  and maintainers.
   Account for work, state and failure paths removed or shifted to callers.
   Consider the impact on the API, tests, documentation and maintenance.
   Count how many otherwise independent components must know about the change.

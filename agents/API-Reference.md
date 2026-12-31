@@ -13,9 +13,10 @@ maintainer before publishing them.
 - Group operations by purpose. Use labels readers can understand before
   they know the API names or owning types. Present common operations first.
   Separate advanced and low-level facilities where this improves navigation.
-- Use a table to compare operations. For simple lookup, a list of links
-  or a synopsis may suffice. Keep overlapping summaries only when each
-  answers a distinct question or makes lookup easier.
+- Choose the simplest useful overview. Use tables when they make comparisons
+  easier. For simple lookup, a list of links or a synopsis may suffice.
+  Keep overlapping summaries only when each answers a distinct question
+  or makes lookup easier.
 - Keep detailed contracts in their authoritative entries. Link each named
   operation or type directly to the same entry wherever readers look for
   it, including indexes, tables and related chapters. Use broader links
@@ -99,8 +100,8 @@ exceptions explicitly. Preserve scope in summaries and examples.
 - Use a descriptive summary when naming the operation or guarantee tells
   readers more than a sample call. For example, group copy, move and
   destruction declarations under one label. Keep the ownership rules visible.
-- In summaries, overviews and guides, label simplified signatures and
-  define any exposition-only notation. Preserve distinctions that affect
+- Label simplified C++ declarations in summaries, overviews and guides.
+  Define any exposition-only notation. Preserve distinctions that affect
   valid calls, overload selection, defaults, ownership, lifetime, return
   types and exception guarantees. Link combined overloads to the entry
   that explains their differences.
