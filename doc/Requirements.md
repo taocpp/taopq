@@ -39,7 +39,7 @@ Applications can choose their own [compiler warning options](Development.md#comp
 
 ## Database requirements
 
-All builds support single-row mode, pipelines and chunked results.
+All builds support pipelines and chunked results.
 
 The optional [explicit text lengths](Installation.md#explicit-text-lengths) optimization additionally depends on undocumented behavior in the loaded libpq. The minimum version alone cannot guarantee support.
 

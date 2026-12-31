@@ -201,7 +201,6 @@ namespace
          rejected( [ & ] { pl->send_flush_request(); } );
          rejected( [ & ] { pl->finish(); } );
          rejected( [ & ] { pl->consume_sync(); } );
-         rejected( [ & ] { pl->set_single_row_mode(); } );
          rejected( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
          checked = true;
       };

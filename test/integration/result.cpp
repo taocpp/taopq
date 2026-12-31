@@ -366,7 +366,7 @@ namespace
    {
       const auto tr = connection.direct();
       tr->send( "SELECT generate_series(1,2)" );
-      tr->set_single_row_mode();
+      tr->set_chunk_mode( { .rows_per_chunk = 1 } );
       const auto first = tr->get_result();
       first.expect_rows( 1 );
       first.expect_columns( 1 );

@@ -379,10 +379,11 @@ Use `status()` to distinguish a completed command from a batch of streamed rows 
 |---|---|
 | `command_ok` | A command succeeded without returning rows. This includes a successful prepared statement description. |
 | `tuples_ok` | A query completed, possibly with zero rows. In [streaming mode](Transaction.md#streaming-query-results), this is the final empty result. |
-| `single_tuple` | One streamed row. Keep reading. |
-| `tuples_chunk` | A batch of streamed rows. Keep reading even after a short batch. |
+| `tuples_chunk` | A chunk of streamed rows, including when `rows_per_chunk` is 1. Keep reading even after a short chunk. |
 | `pipeline_sync` | Reading this result [consumed one marker](Pipeline.md#recognizing-command-completion). |
 | `pipeline_aborted` | PostgreSQL skipped this command after an earlier failure. [Advance past the skipped command](Pipeline.md#worked-example) and continue through the next marker. |
+
+`result_status::single_tuple` represents the native libpq status `PGRES_SINGLE_TUPLE`. taoPQ uses chunk mode for all streamed queries.
 
 The following statuses are handled before a result reaches the caller. Reading `status()` itself never throws.
 
@@ -831,7 +832,7 @@ Choose a range according to what you want to traverse and how long you need the 
 | [`table_row`](Bulk-Transfer.md#what-invalidates-borrowed-data) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
 
 Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
-Use SQL to limit how many rows PostgreSQL sends. For incremental retrieval, use [single-row or chunked mode](Transaction.md#streaming-query-results).
+Use SQL to limit how many rows PostgreSQL sends. For incremental retrieval, use [chunk mode](Transaction.md#streaming-query-results).
 
 ### Row and field iterators
 

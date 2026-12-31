@@ -521,7 +521,7 @@ Finish all operations and release transactions and other owners before returning
 Leave [libpq's nonblocking mode](Session.md#underlying-connection-pointer) enabled. The pool checks [validity](#reuse-checks) after initialization.
 If the initializer leaves the connection in blocking mode, the pool discards it and raises `tao::pq::error` before calling the custom validator.
 The same rejection applies to an unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization.
-Both reset policies reject an initializer that leaves single-row or chunked mode set. [Finish a regular query after streaming](Pipeline.md#opening-a-pipeline-after-streaming) to clear the mode.
+Both reset policies reject an initializer that leaves chunk mode set. [Finish a regular query after streaming](Pipeline.md#opening-a-pipeline-after-streaming) to clear the mode.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
 A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
@@ -599,7 +599,7 @@ It discards a connection if any of the following conditions hold.
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
 - taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
 - [Pipeline mode is still enabled](Pipeline.md#abandonment-and-reuse).
-- The connection retains single-row or chunked mode outside a pipeline and no reset is pending.
+- The connection retains chunk mode outside a pipeline and no reset is pending.
 
 **Connection settings and disposal**
 

@@ -280,16 +280,11 @@ namespace
 
    void check_streams( const std::string& info )
    {
-      for( const bool single : { false, true } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          const auto c = connection::create( info );
          const auto tr = c->direct();
          tr->send( "SELECT generate_series(1,10)" );
-         if( single ) {
-            tr->set_single_row_mode();
-         }
-         else {
-            tr->set_chunk_mode( { .rows_per_chunk = 2 } );
-         }
+         tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
          TEST_ASSERT( !tr->get_result().empty() );
          c->set_deadline( expired );
          expect_timeout( [ & ] { return tr->get_result(); } );

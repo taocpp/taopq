@@ -122,11 +122,6 @@ namespace tao::pq
          m_pending_result = true;
       }
 
-      void set_single_row_mode()
-      {
-         internal::query_state::set_single_row_mode();
-      }
-
       void set_chunk_mode( const stream_options options )
       {
          internal::query_state::set_chunk_mode( options );

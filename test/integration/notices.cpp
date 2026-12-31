@@ -216,15 +216,10 @@ namespace
       const auto child = tr->subtransaction();
       TEST_ASSERT( ( child->execute( prepared ).size() == 3 ) && ( calls == 3 ) );
       child->commit();
-      for( const bool chunk : { false, true } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          calls = 0;
          tr->send( prepared );
-         if( chunk ) {
-            tr->set_chunk_mode( { .rows_per_chunk = 2 } );
-         }
-         else {
-            tr->set_single_row_mode();
-         }
+         tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
          while( !tr->get_result().empty() ) {
          }
          TEST_ASSERT( calls == 3 );

@@ -47,7 +47,6 @@ namespace
       static_assert( std::same_as< decltype( &T::template send< std::string > ), void ( T::* )( std::string&& ) > );
       static_assert( std::same_as< decltype( &T::get_result ), result ( T::* )() > );
       static_assert( std::same_as< decltype( &T::try_get_result ), std::optional< result > ( T::* )() > );
-      static_assert( std::same_as< decltype( &T::set_single_row_mode ), void ( T::* )() > );
       static_assert( std::same_as< decltype( &T::set_chunk_mode ), void ( T::* )( stream_options ) > );
       static_assert( !requires( T& t ) { t.set_chunk_mode( 2 ); } );
       static_assert( !requires( T& t ) { t.set_chunk_mode( true ); } );
@@ -589,12 +588,12 @@ namespace
       }
    }
 
-   void check_abandoned_stream( const std::shared_ptr< tao::pq::connection >& connection, const auto& set_mode )
+   void check_abandoned_stream( const std::shared_ptr< tao::pq::connection >& connection, const tao::pq::stream_options options )
    {
       const auto start = [ & ]( const auto& tr ) {
          tr->execute( "INSERT INTO tao_transaction_test VALUES ( 42 )" );
          tr->send( "SELECT generate_series(1, 5)" );
-         set_mode( tr );
+         tr->set_chunk_mode( options );
          const auto rows = tr->get_result();
          TEST_ASSERT( ( rows.size() > 0 ) && ( rows.size() < 5 ) );
       };
@@ -661,12 +660,12 @@ namespace
       check_invalid_options( *connection );
       check_control_failures( connection_string );
       check_control_response( connection_string );
-      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
-      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
+      check_abandoned_stream( connection, { .rows_per_chunk = 1 } );
+      check_abandoned_stream( connection, { .rows_per_chunk = 2 } );
       {
          const auto tr = connection->transaction();
          tr->send( "SELECT 10 / i FROM generate_series(1, 0, -1) i" );
-         tr->set_single_row_mode();
+         tr->set_chunk_mode( { .rows_per_chunk = 1 } );
          TEST_ASSERT( tr->get_result().as< int >() == 10 );
          tr->rollback();
          TEST_ASSERT( connection->is_idle() );
@@ -676,7 +675,7 @@ namespace
          {
             const auto tr = c->transaction();
             tr->send( "SELECT 1" );
-            tr->set_single_row_mode();
+            tr->set_chunk_mode( { .rows_per_chunk = 1 } );
             c->set_poll_callback( []( auto, auto ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
          }
          TEST_ASSERT( !c->is_open() );

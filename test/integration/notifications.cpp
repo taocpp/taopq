@@ -656,7 +656,6 @@ namespace
             expect_logic_error( [ & ] { pl->send_flush_request(); } );
             expect_logic_error( [ & ] { pl->consume_sync(); } );
             expect_logic_error( [ & ] { pl->finish(); } );
-            expect_logic_error( [ & ] { pl->set_single_row_mode(); } );
             expect_logic_error( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
             delivered = true;
          } );

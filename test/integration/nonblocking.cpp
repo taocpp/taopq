@@ -10,6 +10,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -123,30 +124,25 @@ namespace
    {
       forbid_wait( c );
       const auto tr = c.direct();
-      for( const bool single : { false, true } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          for( const bool fail : { false, true } ) {
             tr->send( "SELECT 12 / i FROM generate_series(3, $1::integer, -1) i", fail ? 0 : 1 );
-            if( single ) {
-               tr->set_single_row_mode();
-            }
-            else {
-               tr->set_chunk_mode( { .rows_per_chunk = 2 } );
-            }
+            tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
             expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
             const auto first = next( *tr );
-            TEST_ASSERT( first.status() == ( single ? result_status::single_tuple : result_status::tuples_chunk ) );
-            TEST_ASSERT( first.size() == ( single ? 1 : 2 ) );
-            if( single ) {
+            TEST_ASSERT( first.status() == result_status::tuples_chunk );
+            TEST_ASSERT( first.size() == static_cast< std::size_t >( chunk_size ) );
+            if( chunk_size == 1 ) {
                TEST_ASSERT( next( *tr ).as< int >() == 6 );
             }
+            // On failure libpq discards the last incomplete chunk.
+            if( !fail || ( chunk_size == 1 ) ) {
+               TEST_ASSERT( next( *tr ).as< int >() == 12 );
+            }
             if( fail ) {
-               if( single ) {
-                  TEST_ASSERT( next( *tr ).as< int >() == 12 );
-               }
                expect< division_by_zero >( [ & ] { return next( *tr ); } );
             }
             else {
-               TEST_ASSERT( next( *tr ).as< int >() == 12 );
                const auto last = next( *tr );
                TEST_ASSERT( last.empty() && ( last.status() == result_status::tuples_ok ) );
             }
@@ -198,7 +194,7 @@ namespace
       expect< unique_violation >( [ & ] { return next( *pl ); } );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
       expect< error >( [ & ] { return next( *pl ); } );
-      pl->set_single_row_mode();
+      pl->set_chunk_mode( { .rows_per_chunk = 1 } );
       TEST_ASSERT( next( *pl ).as< int >() == 3 );
       expect< std::logic_error >( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( next( *pl ).as< int >() == 4 );
@@ -300,20 +296,15 @@ namespace
          return true;
       } );
 
-      for( const bool single : { false, true } ) {
+      for( const int chunk_size : { 1, 31 } ) {
          tr->send( "SELECT generate_series(1, 8192)" );
-         if( single ) {
-            tr->set_single_row_mode();
-         }
-         else {
-            tr->set_chunk_mode( { .rows_per_chunk = 31 } );
-         }
+         tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
          int rows = 0;
          const auto turns = loop.results( *tr, [ & ]( const result& r ) {
             if( r.status() == result_status::tuples_ok ) {
                return true;
             }
-            if( r.status() != ( single ? result_status::single_tuple : result_status::tuples_chunk ) ) {
+            if( r.status() != result_status::tuples_chunk ) {
                TEST_FAILED;
             }
             for( const auto row : r ) {
@@ -323,7 +314,7 @@ namespace
             }
             return false;
          } );
-         TEST_ASSERT( ( rows == 8192 ) && ( turns >= ( 8192 / ( single ? 1 : 31 ) ) ) );
+         TEST_ASSERT( ( rows == 8192 ) && ( turns >= ( 8192 / chunk_size ) ) );
       }
 
       tr->send( "SELECT 1 / 0" );
@@ -582,7 +573,6 @@ namespace
          c->close();
          TEST_ASSERT( ( closed == 1 ) && !c->underlying_raw_ptr() );
          expect< connection_error >( [ & ] { return c->socket(); } );
-         expect< connection_error >( [ & ] { tr->set_single_row_mode(); } );
          expect< connection_error >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
          expect< connection_error >( [ & ] { return tr->get_result(); } );

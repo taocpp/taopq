@@ -114,7 +114,6 @@ namespace tao::pq
          connection_operation< int( std::size_t bytes ) > put_copy_data;
          connection_operation< int( bool abort ) > put_copy_end;
          connection_operation< int() > cancel;
-         connection_operation< int() > set_single_row_mode;
          connection_operation< int( int rows ) > set_chunk_mode;
          connection_operation< int() > enter_pipeline_mode;
          connection_operation< int() > exit_pipeline_mode;

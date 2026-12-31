@@ -55,7 +55,7 @@ Staging costs extra storage and processing. To inspect invalid values before con
 | Retrieve an ordinary result | [`execute()`](Statement.md#execute) |
 | Retrieve a known subset or stop after a few rows | SQL filtering and [`LIMIT`➚](https://www.postgresql.org/docs/current/queries-limit.html) |
 | Process a large result incrementally | [Chunk mode](Transaction.md#streaming-query-results) |
-| Process individual rows as they arrive | [Single-row mode](Transaction.md#streaming-query-results) |
+| Process individual rows as they arrive | [Chunk mode](Transaction.md#streaming-query-results) with `.rows_per_chunk = 1` |
 | Fetch the next batch on demand | [Cursor](Transaction.md#postgresql-cursors) |
 | Filter a large result with bound parameters | [Parameterized streaming query](#copy-and-query-parameters) |
 | Export structured rows sequentially | [Typed `table_reader` iteration](#typed-copy-iteration) |

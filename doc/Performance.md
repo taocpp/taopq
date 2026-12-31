@@ -25,7 +25,6 @@ Start with `execute()` for an ordinary query. For larger results, decide [how ma
 | An ordinary query result in an event loop | [`execute_start()`](Event-Loop.md#running-one-statement) | The complete result when the attempt finishes |
 | A large scan in an event loop | [`stream_start()`](Event-Loop.md#streaming-a-query) and `poll_next()` | Up to `rows_per_chunk` rows per result |
 | A large scan with manual submission | `send()` and [`set_chunk_mode()`](Transaction.md#streaming-query-results) | Up to `rows_per_chunk` rows per result |
-| Individual rows as they arrive | `send()` and [`set_single_row_mode()`](Transaction.md#streaming-query-results) | One row per result |
 | Batches on demand or the option to [stop early](Transaction.md#stopping-a-stream-early) | [PostgreSQL cursor](Transaction.md#postgresql-cursors) | One result per `FETCH` |
 | Bulk data transfer | [COPY](Bulk-Transfer.md) | A stream of rows or raw data |
 | At most a known number of rows | SQL [`LIMIT`➚](https://www.postgresql.org/docs/current/queries-limit.html) | Only the requested subset |
@@ -36,8 +35,8 @@ Start with `execute()` for an ordinary query. For larger results, decide [how ma
 > - Both `stream_start()` and `set_chunk_mode()` use `rows_per_chunk` to limit the number of rows in each result. The size in bytes depends on the data.
 
 For a large sequential query, start with chunk mode. Grouping rows into chunks reduces the number of result objects you process.
-For individual rows, use `.rows_per_chunk = 1` in an event loop or select single-row mode manually.
-For manual retrieval, select either mode immediately after `send()`, before reading input. Read through the [final result](Transaction.md#streaming-query-results) to confirm success.
+For individual rows, use `.rows_per_chunk = 1` with either streaming API.
+For manual retrieval, select chunk mode immediately after `send()`, before reading input. Read through the [final result](Transaction.md#streaming-query-results) to confirm success.
 
 ### Conversion
 
@@ -60,15 +59,14 @@ Keep the result alive and unchanged while using [values that borrow its storage]
 | Operation | Synchronous calls | Application-managed socket waits |
 |---|---|---|
 | Ordinary query | [`execute()`](Statement.md#execute) | [`execute_start()`](Event-Loop.md#running-one-statement) |
-| Chunked query | [`get_result()`](Transaction.md#waiting-for-a-result) | [`stream_start()`](Event-Loop.md#streaming-a-query) and `poll_next()` |
-| Manual streaming, including single-row mode | [`get_result()`](Transaction.md#waiting-for-a-result) | [`try_get_result()` and manual I/O](Event-Loop.md#driving-a-query) |
+| Chunked query | [`get_result()`](Transaction.md#waiting-for-a-result) | [`stream_start()`](Event-Loop.md#streaming-a-query) and `poll_next()` or [`try_get_result()` and manual I/O](Event-Loop.md#driving-a-query) |
 | [Cursor commands](Transaction.md#postgresql-cursors) | `execute()` for each command | `execute_start()` for each command |
 | COPY | [Blocking reader or writer](Bulk-Transfer.md) | [Nonblocking reader or writer](Nonblocking-COPY.md) |
 
 ## Memory consumption
 
 Streaming lets you process a query without keeping every row in memory.
-**Chunk size limits rows per result.** Even single-row mode must accommodate a whole row, including any large text, binary values or arrays.
+**Chunk size limits rows per result.** Each chunk holds at least one complete row, including any large text, binary values or arrays.
 
 | Source of memory use | What to account for |
 |---|---|
@@ -121,7 +119,7 @@ Larger chunks produce fewer result objects and can reduce per-result overhead.
 
 1. Measure typical and unusually large rows using representative data.
 2. Budget for [concurrent streams](#concurrent-streams), retained chunks and converted values.
-3. Compare several sizes. The [streaming example](../example/streaming/main.cpp) uses 256 rows. For a similar workload, try 64, 256 and 1,024 rows. Include single-row mode if individual rows are large or first-row latency matters.
+3. Compare several sizes. The [streaming example](../example/streaming/main.cpp) uses 256 rows. For a similar workload, try 64, 256 and 1,024 rows. Try a chunk size of 1 if individual rows are large or first-row latency matters.
 4. Measure peak memory, time to the first row and total processing time. Choose the size that best meets your application's limits.
 
 If the first row still arrives late, check the query plan. PostgreSQL may need to sort or aggregate much of the input before it can return any rows.

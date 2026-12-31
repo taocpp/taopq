@@ -175,12 +175,7 @@ namespace
             const auto tr = c->direct();
             tr->send( "SELECT generate_series(1, 4)" );
             if( rows != 0 ) {
-               if( rows == 1 ) {
-                  tr->set_single_row_mode();
-               }
-               else {
-                  tr->set_chunk_mode( { .rows_per_chunk = rows } );
-               }
+               tr->set_chunk_mode( { .rows_per_chunk = rows } );
                TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( rows ) );
             }
             check_pending( *tr );

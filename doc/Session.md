@@ -49,7 +49,7 @@ These accessors are const. All except `is_busy()` are `noexcept`. They use local
 In [pipeline mode](Pipeline.md#pipeline-mode), `pipeline_status::on` means the pipeline is active. After a command fails, `aborted` indicates that PostgreSQL skips subsequent commands up to the synchronization point. Consume the remaining results and sync marker to return to `on`. Exiting pipeline mode returns the status to `off`.
 Both `on` and `aborted` require the same [pipeline owner](Pipeline.md#pipeline-ownership) to finish the pipeline.
 
-An idle connection can still retain single-row or chunked mode from a query outside a pipeline.
+An idle connection can still retain chunk mode from a query outside a pipeline.
 In that state, `pipeline()` throws `std::logic_error` before invoking the native pipeline-entry logging callbacks. [Finish a regular query](Pipeline.md#opening-a-pipeline-after-streaming) on the same connection before retrying.
 
 | Example | `is_open()` | `is_idle()` | `is_busy()` | Next step |

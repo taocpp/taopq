@@ -106,7 +106,12 @@ For a [pooled connection](Connection-Pool.md#ownership-and-return), release that
 
 The public `tao::pq::transaction_base` class and `<tao/pq/transaction_base.hpp>` header have been removed.
 Include `<tao/pq/transaction.hpp>`, `<tao/pq/pipeline.hpp>` or the umbrella header `<tao/pq.hpp>`.
+
 On both handles, replace `set_chunk_mode( rows )` with [`set_chunk_mode( { .rows_per_chunk = rows } )`](Transaction.md#streaming-query-results).
+Replace `set_single_row_mode()` with `set_chunk_mode( { .rows_per_chunk = 1 } )`.
+Check for `result_status::tuples_chunk` instead of `result_status::single_tuple` and keep reading through the final result.
+Move [logging callbacks](Logging.md) from `connection.set_single_row_mode` to `connection.set_chunk_mode`. The `before` callback takes an additional `int` for the requested row count.
+
 The other [shared query operations](Transaction.md#shared-operations) keep their usual syntax.
 
 Use `transaction&` or `pipeline&` when a helper accepts only one type.
@@ -154,13 +159,13 @@ If you have a current transaction or savepoint `tr`, open the pipeline on it. Ot
 |---|---|
 | `c->enter_pipeline_mode()` | `const auto pl = tr->pipeline();` or `const auto pl = c->pipeline();` |
 | `tr->send(...)`, `tr->get_result()` | `pl->send(...)`, `pl->get_result()` |
-| `tr->set_single_row_mode()` | `pl->set_single_row_mode()` |
+| `tr->set_single_row_mode()` | `pl->set_chunk_mode( { .rows_per_chunk = 1 } )` |
 | `tr->set_chunk_mode( rows )` | `pl->set_chunk_mode( { .rows_per_chunk = rows } )` |
 | `c->pipeline_sync()` | `pl->sync()` |
 | `tr->consume_pipeline_sync()` | `pl->consume_sync()` |
 | `c->exit_pipeline_mode()` | `pl->finish()` |
 
-[Select the streaming mode](Pipeline.md#selecting-streaming-modes) separately for each query you want to stream.
+[Select chunk mode](Pipeline.md#selecting-chunk-mode) separately for each query you want to stream.
 Pass `pl` to callbacks that continue the batch. Opening another pipeline throws while the first is active.
 Releasing the last owner with unread responses or an unsynchronized group [closes the connection](Pipeline.md#abandonment-and-reuse).
 If you opened the pipeline on an explicit transaction, retain `tr` and use it to commit or roll back after `pl->finish()`.
@@ -551,7 +556,7 @@ Catch `tao::pq::error` for libpq failures while escaping a channel identifier or
 
 The [exception reference](Error-Handling.md) describes the current hierarchy. Review local argument errors, SQL errors and connection failures separately.
 
-Review handlers for [local errors](Error-Handling.md#standard-exceptions). For example, selecting a streaming mode without a pending query now throws `std::logic_error`. A nonpositive chunk size throws `std::invalid_argument`.
+Review handlers for [local errors](Error-Handling.md#standard-exceptions). For example, selecting chunk mode without a pending query now throws `std::logic_error`. A nonpositive chunk size throws `std::invalid_argument`.
 Handlers for `tao::pq::error` or `std::runtime_error` do not catch these exceptions. Standard exceptions have no `location()`.
 Catch `std::invalid_argument`, `std::length_error` and `std::out_of_range` before their base `std::logic_error` if you need to distinguish them.
 A missing connection socket now raises `tao::pq::connection_error`, which remains catchable as `tao::pq::error`.
@@ -722,7 +727,7 @@ Rebuild code using `conversion_error` because the [diagnostics member](#migratin
 
 ### Exception handlers in development builds
 
-If you caught `tao::pq::error` for pending results, unavailable streaming modes or invalid chunk sizes, [update the handlers for local errors](#choosing-handlers).
+If you caught `tao::pq::error` for pending results, unavailable chunk mode or invalid chunk sizes, [update the handlers for local errors](#choosing-handlers).
 Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier exhaustion.
 
 ### COPY handles

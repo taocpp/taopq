@@ -83,7 +83,7 @@ For [nonblocking establishment](Connection.md#nonblocking-connection-establishme
 By default, taoPQ waits indefinitely for socket readiness. [`set_timeout()`](Connection.md#timeouts) accepts a duration convertible to milliseconds.
 Both the relative timeout and the absolute deadline persist across operations. Each synchronous operation snapshots them at the start.
 The relative timeout runs from the start of the operation. An earlier [absolute deadline](Connection.md#sharing-a-deadline) shortens the wait.
-`execute()` takes its timeout before submission. With separate `send()` and `get_result()` calls, each `get_result()` starts a fresh timeout, even for successive rows or chunks.
+`execute()` takes its timeout before submission. With separate `send()` and `get_result()` calls, each `get_result()` starts a fresh timeout, even for successive chunks.
 In a pipeline, each `consume_sync()` also starts a fresh timeout. [Share an absolute deadline](#one-deadline-for-a-request) to limit waits across the batch.
 
 **A zero timeout still uses the synchronous API.** Zero or a negative duration requests an immediate readiness check at each wait.

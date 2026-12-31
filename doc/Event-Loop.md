@@ -4,7 +4,7 @@
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
 - [Stream a query](#streaming-a-query) with `poll_next()` to receive one chunk at a time.
-- [Drive a query manually](#driving-a-query) for native single-row mode, [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
+- [Drive a query manually](#driving-a-query) for [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
@@ -137,7 +137,7 @@ A moved-from or finished stream throws `std::logic_error` on all three operation
 
 Supply a positive `int`. An omitted or nonpositive `rows_per_chunk` throws `std::invalid_argument` before submission.
 The limit counts rows per result. Even with a limit of one, each data result has status `tuples_chunk`.
-For native `single_tuple` results or pipelines, [drive the query manually](#driving-a-query).
+For pipelines, [drive the query manually](#driving-a-query).
 If libpq rejects chunk mode after submission, taoPQ closes the connection and throws `tao::pq::error`. The statement may already have run.
 
 The [submission, exclusive access and lifetime rules for a single statement](#running-one-statement) apply throughout the stream.
@@ -150,7 +150,7 @@ Continue polling through the terminal response before starting rollback. Destroy
 
 ## Driving a query
 
-Use `send()` when you need to choose a streaming mode, queue pipeline commands or control I/O yourself.
+Use `send()` when you need to queue pipeline commands or control I/O yourself.
 Keep the same handle for submission and retrieval across callbacks. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first and retain the transaction until commit or rollback.
 
 | Query | Handle | Submit | Read |
@@ -159,7 +159,7 @@ Keep the same handle for submission and retrieval across callbacks. For an expli
 | [Pipeline](Pipeline.md#pipeline-ownership) | `pl` from `connection->pipeline()` or `tr->pipeline()` | `pl->send(...)` | `pl->try_get_result()` |
 
 1. Check the submission deadline before each `send()`. In a pipeline, call `pl->sync()` at each [group boundary](Pipeline.md#transactions-and-synchronization). For intermediate results within a group, use [`pl->send_flush_request()`](Pipeline.md#pipeline-flush-requests).
-2. If you want to stream the next query, [select its streaming mode](Transaction.md#streaming-query-results) before reading input. Call [`connection->try_flush()`](#manual-socket-operations) without waiting for a socket event. A return value of `false` means output remains buffered.
+2. If you want to stream the next query, [select chunk mode](Transaction.md#streaming-query-results) before reading input. Call [`connection->try_flush()`](#manual-socket-operations) without waiting for a socket event. A return value of `false` means output remains buffered.
 3. If you expect a response, call [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same handle you used for `send()`, even if no socket event has fired.
 4. While driving the query, watch for reading whenever more input is needed. While output remains, watch for both reading and writing. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
 5. Process each result. If you expect more results, try the buffered input again before waiting. For a pipeline, consume all [expected commands and markers](Pipeline.md#nonblocking-retrieval) and call `pl->finish()` before using the parent transaction again.
@@ -276,7 +276,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
-| `try_get_result()` | Process a large result and deliver notifications | [Stream rows or chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
+| `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
 | COPY `try_drain()` | Discard all available COPY data | [Discard raw chunks incrementally](Nonblocking-COPY.md#reading-in-batches) |
@@ -288,7 +288,7 @@ If you process one chunk per turn, [choose a chunk size](Performance.md#choosing
 An application budget controls when to yield **between calls**. It cannot interrupt a single large conversion, a rollback poll or a batch of callbacks inside taoPQ.
 
 Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
-When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query streaming mode selection](Pipeline.md#selecting-streaming-modes) before parsing the next pipeline response.
+When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query chunk mode selection](Pipeline.md#selecting-chunk-mode) before parsing the next pipeline response.
 For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn.
 The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
 

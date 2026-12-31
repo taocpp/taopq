@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 #include <tao/pq.hpp>
@@ -28,11 +29,41 @@ namespace
       TEST_FAILED;
    }
 
+   void check_conversion_failure( const std::string& info )
+   {
+      for( const bool drain : { true, false } ) {
+         const auto connection = tao::pq::connection::create( info );
+         {
+            const auto tr = connection->direct();
+            tr->send( "SELECT $1 AS name", tao::pq::null );
+            tr->set_chunk_mode( { .rows_per_chunk = 1 } );
+            const auto row = tr->get_result();
+            try {
+               (void)row.as< std::string >();
+               TEST_FAILED;
+            }
+            catch( const tao::pq::conversion_error& ) {
+               // Only the final empty result is outstanding.
+               if( drain ) {
+                  TEST_ASSERT( tr->get_result().empty() );
+               }
+            }
+         }
+         if( drain ) {
+            TEST_ASSERT( connection->execute( "SELECT 1" ).as< int >() == 1 );
+         }
+         else {
+            TEST_ASSERT( !connection->is_open() );
+         }
+      }
+   }
+
    void run()
    {
       const auto connection_string = tao::pq::internal::test_database();
 
-      // open a connection to the database
+      check_conversion_failure( connection_string );
+
       const auto conn = tao::pq::connection::create( connection_string );
 
       conn->execute( "DROP TABLE IF EXISTS tao_chunk_mode" );
@@ -76,14 +107,13 @@ namespace
          TEST_ASSERT( end.command_tag() == ( received_tag ? "" : "SELECT 6" ) );
          TEST_ASSERT( end.empty() );
       };
+      check_chunks( 1, { 1, 1, 1, 1, 1, 1 } );
       check_chunks( 2, { 2, 2, 2 } );
       check_chunks( 4, { 4, 2 } );
 
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.set_chunk_mode.before = []( const auto&... ) { TEST_FAILED; };
-      log->connection.set_single_row_mode.before = []( const auto&... ) { TEST_FAILED; };
       conn->set_log_handler( log );
-      reject< std::logic_error >( [ & ] { tr->set_single_row_mode(); } );
       reject< std::logic_error >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
 
       tr->send( select_users );
@@ -91,9 +121,7 @@ namespace
       reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 0 } ); } );
       reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = -1 } ); } );
       conn->reset_log_handler();
-      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
       tr->set_chunk_mode( { .rows_per_chunk = 4 } );
-      tr->set_single_row_mode();
       tr->set_chunk_mode( { .rows_per_chunk = 2 } );
       reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = -1 } ); } );
       for( int i = 0; i < 3; ++i ) {

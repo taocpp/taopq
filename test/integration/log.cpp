@@ -246,18 +246,18 @@ namespace
       // A pending response does not prevent replacement between calls.
       auto next = std::make_shared< tao::pq::log >();
       const std::weak_ptr replacement = next;
-      next->connection.set_single_row_mode.result = [ & ]( const auto&, int result ) {
+      next->connection.set_chunk_mode.result = [ & ]( const auto&, int result ) {
          TEST_ASSERT( ( replacement.use_count() == 1 ) && ( result == 1 ) );
-         events.emplace_back( "single" );
+         events.emplace_back( "chunk" );
       };
       conn.set_log_handler( std::move( next ) );
       TEST_ASSERT( original.expired() );
-      tr->set_single_row_mode();
+      tr->set_chunk_mode( { .rows_per_chunk = 1 } );
       conn.reset_log_handler();
       TEST_ASSERT( replacement.expired() );
       TEST_ASSERT( tr->get_result().as< int >() == 3 );
       TEST_ASSERT( tr->get_result().empty() );
-      TEST_ASSERT( events == std::vector< std::string >{ "send", "sent", "single" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "send", "sent", "chunk" } );
    }
 
    void check_pool_logger_snapshot( tao::pq::connection_pool& pool )
@@ -312,8 +312,6 @@ namespace
          events.emplace_back( "close" );
       };
       hooks.send_close_prepared.result = record_result( "closed" );
-      hooks.set_single_row_mode.before = [ & ]( auto& ) { events.emplace_back( "single" ); };
-      hooks.set_single_row_mode.result = record_result( "single" );
       TEST_ASSERT( !hooks.set_chunk_mode.before );
       TEST_ASSERT( !hooks.set_chunk_mode.result );
       hooks.set_chunk_mode.before = [ & ]( auto&, int rows ) {
@@ -338,20 +336,13 @@ namespace
       events.clear();
       {
          const auto tr = conn->direct();
-         TEST_THROWS( tr->set_single_row_mode() );
+         TEST_THROWS( tr->set_chunk_mode( { .rows_per_chunk = 2 } ) );
          TEST_ASSERT( events.empty() );
-         tr->send( "SELECT 42" );
+         tr->send( "SELECT generate_series(1,2)" );
          TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
          TEST_THROWS( conn->describe( log_prepare ) );
          TEST_THROWS( conn->deallocate( log_prepare ) );
          TEST_ASSERT( events.empty() );
-         tr->set_single_row_mode();
-         TEST_ASSERT( tr->get_result().as< int >() == 42 );
-         TEST_ASSERT( tr->get_result().empty() );
-         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 1" } );
-         events.clear();
-         TEST_THROWS( tr->set_chunk_mode( { .rows_per_chunk = 2 } ) );
-         tr->send( "SELECT generate_series(1,2)" );
          tr->set_chunk_mode( { .rows_per_chunk = 2 } );
          TEST_ASSERT( tr->get_result().size() == 2 );
          TEST_ASSERT( tr->get_result().empty() );

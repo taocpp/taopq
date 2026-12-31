@@ -77,13 +77,13 @@ namespace
          block( *observer, *tr, blocked );
          const auto stream = peer.direct();
          stream->send( "SELECT generate_series(1,64)" );
-         stream->set_single_row_mode();
+         stream->set_chunk_mode( { .rows_per_chunk = 1 } );
          operation input{ deadline() };
          int rows = 0;
          while( next_turn( { &blocked, &input } ) ) {
             TEST_ASSERT( !read_result( blocked, *tr ) );
             if( const auto r = read_result( input, *stream ) ) {
-               if( r->status() == result_status::single_tuple ) {
+               if( r->status() == result_status::tuples_chunk ) {
                   if( r->as< int >() != ++rows ) {
                      TEST_FAILED;
                   }

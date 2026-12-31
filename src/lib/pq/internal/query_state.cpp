@@ -82,7 +82,7 @@ namespace tao::pq::internal
          using next_result = pq::pipeline::next_result;
          const auto next = m_pipeline->next();
          if( ( next == next_result::sync_boundary ) && !allow_sync ) {
-            throw std::logic_error( "consume the pending synchronization marker before selecting a streaming mode" );
+            throw std::logic_error( "consume the pending synchronization marker before selecting chunk mode" );
          }
          if( next != next_result::none ) {
             return;
@@ -92,18 +92,6 @@ namespace tao::pq::internal
          return;
       }
       throw std::logic_error( allow_sync ? "no pending result" : "no pending query" );
-   }
-
-   void query_state::set_single_row_mode()
-   {
-      check_query_access();
-      check_pending_result( false );
-      const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
-      const auto result = connection_log( *m_connection ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
-      if( result == 0 ) {
-         throw pq::error( "unable to switch to single row mode" );
-      }
-      m_connection->m_streaming_mode = !m_pipeline;
    }
 
    auto query_state::checked_rows_per_chunk( const stream_options options ) -> int

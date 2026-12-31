@@ -126,7 +126,7 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 | `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Cancellation.md#query-cancellation), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, advancing, draining or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks) during a read or container collection, accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed reads or writes during binary COPY |
 
 Pending results throw `std::logic_error` when they prevent another command, prepared statement management or a pipeline mode change. Keep the owner alive and finish reading the response.
-Reading without a pending result, selecting a streaming mode without a pending query, using typed binary COPY reads and accessing large objects in an aborted transaction also raise `std::logic_error`.
+Reading without a pending result, selecting chunk mode without a pending query, using typed binary COPY reads and accessing large objects in an aborted transaction also raise `std::logic_error`.
 Nonpositive chunk sizes raise `std::invalid_argument` and oversized large object transfers raise `std::length_error`.
 
 Opening a [second pipeline on the same connection](Pipeline.md#pipeline-ownership) or consuming a synchronization marker before it is due throws `std::logic_error`.
@@ -163,7 +163,7 @@ These rules apply to the operation in which the exception occurs. For example, a
 Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base type directly for the following operational failures.
 
 * An empty query or a missing or unexpected result for a submitted command.
-* Native failure to enable single-row or chunked mode for a pending query.
+* Native failure to enable chunk mode for a pending query.
 * A statement that returns ordinary rows when a COPY operation was expected, or an unexpected `COPY TO STDOUT`.
 * [Large object](Large-Object.md) operation failures and short writes.
 
@@ -354,7 +354,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 | Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
 | [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()` or [`stream.poll_next()`](Event-Loop.md#streaming-a-query), even after earlier chunks arrived |
-| [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier rows or chunks arrived |
+| [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier chunks arrived |
 | [COPY](Bulk-Transfer.md#transfer-lifecycle) | The reader or writer constructor, the final read or drain, `table_writer::commit()` or a server error other than `57014` during [reader cancellation or writer abort](Bulk-Transfer.md#cancellation-and-abortion) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or [COPY completion](Bulk-Transfer.md#checking-the-final-response) can report the failure |

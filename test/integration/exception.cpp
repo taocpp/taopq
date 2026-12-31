@@ -40,9 +40,7 @@ namespace
       pl->send( "SELECT 42" );
       pl->sync();
 
-      constexpr std::string_view message = "consume the pending synchronization marker before selecting a streaming mode";
-      check_error< std::logic_error >( message, [ & ] { pl->set_single_row_mode(); } );
-      check_error< std::logic_error >( message, [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
+      check_error< std::logic_error >( "consume the pending synchronization marker before selecting chunk mode", [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       pl->consume_sync();
 
       // The empty query consumes one response without aborting the group.
@@ -152,7 +150,6 @@ namespace
       const auto prefix = std::string_view( "SELECT 1" ).substr( 0, 0 );
       check_error( "unexpected empty query", [ & ] { connection->execute( prefix ); } );
       check_error< std::logic_error >( "no pending result", [ & ] { std::ignore = connection->direct()->get_result(); } );
-      check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_single_row_mode(); } );
       check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       check_error( "COPY reader requires COPY TO STDOUT", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
       check_error( "COPY writer requires COPY FROM STDIN", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );

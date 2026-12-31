@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <cstddef>
 #include <exception>
 #include <format>
 #include <memory>
@@ -116,17 +117,11 @@ namespace
    void check_streaming( connection& conn )
    {
       const auto tr = conn.direct();
-      for( const bool single : { true, false } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          tr->send( "SELECT 10 / i FROM generate_series(2, 0, -1) i" );
-         if( single ) {
-            tr->set_single_row_mode();
-         }
-         else {
-            tr->set_chunk_mode( { .rows_per_chunk = 2 } );
-         }
-         TEST_ASSERT( tr->get_result().size() == ( single ? 1 : 2 ) );
-         if( single ) {
-            TEST_ASSERT( tr->get_result().size() == 1 );
+         tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
+         for( int i = 0; i < 2; i += chunk_size ) {
+            TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( chunk_size ) );
          }
          try {
             std::ignore = tr->get_result();
@@ -190,18 +185,13 @@ namespace
       const auto prepared_insert = conn.prepare( "deferred_insert", returning );
       expect_failure( [ & ] { conn.execute( prepared_insert ); } );
       check_reuse();
-      for( const bool single : { true, false } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          {
             const auto tr = conn.direct();
             tr->send( returning );
-            if( single ) {
-               tr->set_single_row_mode();
-               TEST_ASSERT( tr->get_result().size() == 1 );
-               TEST_ASSERT( tr->get_result().size() == 1 );
-            }
-            else {
-               tr->set_chunk_mode( { .rows_per_chunk = 2 } );
-               TEST_ASSERT( tr->get_result().size() == 2 );
+            tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
+            for( int i = 0; i < 2; i += chunk_size ) {
+               TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( chunk_size ) );
             }
             expect_failure( [ & ] { std::ignore = tr->get_result(); } );
          }

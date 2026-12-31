@@ -67,7 +67,7 @@ Collect `std::string` values to keep the text after `rows` is destroyed. Check t
 |---|---|---|
 | A complete query result has zero rows | The query returned no rows. | Choose [cardinality checks](Result.md#expected-rows-and-columns) appropriate to the query. |
 | A field is SQL NULL | The row exists and this column has no value. | [Use a nullable conversion](Result-Type-Conversion.md#composing-optional-results). Empty text is a value. |
-| A stream yields a row or chunk | Part of the response arrived. | [Read through completion](Transaction.md#streaming-query-results). A late error can still follow. |
+| A stream yields a chunk | Part of the response arrived. | [Read through completion](Transaction.md#streaming-query-results). A late error can still follow. |
 
 ### Pipeline, cancellation and COPY
 

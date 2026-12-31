@@ -34,7 +34,7 @@ Pipeline    send A → send B → send C → sync
 **When pipelining helps less.** A later command can use changes made by an earlier one. If your application needs a [returned value](#pipeline-flush-requests) to construct the next command, it still has to wait.
 Consider whether one SQL statement can do the work instead.
 
-Expect less benefit when SQL execution or data transfer dominates. You can [stream results within a pipeline](#selecting-streaming-modes) to limit how many rows you hold at once.
+Expect less benefit when SQL execution or data transfer dominates. You can [stream results within a pipeline](#selecting-chunk-mode) to limit how many rows you hold at once.
 
 > [!IMPORTANT]
 > - Match [command results](#matching-results-to-commands) to requests in submission order.
@@ -191,7 +191,7 @@ Use the same rules for `get_result()` and `try_get_result()`. Inspect the [resul
 | Observation | Advance past command? | Advance past marker? |
 |---|---|---|
 | `std::nullopt` from `try_get_result()` | No | No |
-| `single_tuple` or `tuples_chunk` | No | No |
+| `tuples_chunk` | No | No |
 | `tuples_ok`, including an empty result | Yes | No |
 | `command_ok` | Yes | No |
 | `tao::pq::error` for an empty query | Yes | No |
@@ -236,27 +236,29 @@ The application sends the last sync after read 8. Rejected calls to `consume_syn
 
 All commands and markers have been consumed. You can now call [`finish()`](#finishing-a-pipeline).
 
-### Selecting streaming modes
+<a id="selecting-streaming-modes"></a>
 
-Choose the [streaming mode](Transaction.md#streaming-query-results) separately for each pipelined query. The setting applies to the **next command to read**, even if you have already sent later commands.
+### Selecting chunk mode
+
+Select [chunk mode](Transaction.md#streaming-query-results) separately for each pipelined query. The setting applies to the **next command to read**, even if you have already sent later commands.
 
 1. Submit the commands and synchronization points.
-2. For a streamed first query, call `pl->set_single_row_mode()` or `pl->set_chunk_mode( { .rows_per_chunk = rows } )` before checking `is_busy()` or reading input.
+2. For a streamed first query, call `pl->set_chunk_mode( { .rows_per_chunk = rows } )` before checking `is_busy()` or reading input.
 3. Read through the terminal response. A short chunk can still be followed by a SQL error.
-4. Consume any intervening markers. Selecting a streaming mode while a marker is due throws `std::logic_error` and leaves the marker pending.
-5. If the next query should stream, select its mode now, before checking `is_busy()` or reading more input.
+4. Consume any intervening markers. Selecting chunk mode while a marker is due throws `std::logic_error` and leaves the marker pending.
+5. If the next query should stream, select chunk mode now, before checking `is_busy()` or reading more input.
 
-After a statement error, read each `pipeline_aborted` result up to the next marker **without selecting a streaming mode**.
-libpq already has the skipped response ready. If you try to select a mode, taoPQ throws `tao::pq::error` and the skipped response remains pending.
+After a statement error, read each `pipeline_aborted` result up to the next marker **without selecting chunk mode**.
+libpq already has the skipped response ready. If you call `set_chunk_mode()`, taoPQ throws `tao::pq::error` and the skipped response remains pending.
 Resume mode selection after consuming the marker.
 
-For example, A can deliver chunks, B an ordinary result and C individual rows.
+For example, A can deliver two chunks of 256 rows, B an ordinary result and C two chunks of one row each (`.rows_per_chunk = 1`).
 
 ```text
 A      tuples_chunk → tuples_chunk → tuples_ok
 B      tuples_ok
 sync   pipeline_sync
-C      single_tuple → single_tuple → tuples_ok
+C      tuples_chunk → tuples_chunk → tuples_ok
 sync   pipeline_sync
 ```
 
@@ -361,7 +363,7 @@ Count a command once `send()` succeeds. Use the [completion rules](#recognizing-
 | Event | What becomes available |
 |---|---|
 | `try_flush()` returns `true` | Client output has drained. All pending commands still count. |
-| `single_tuple` or `tuples_chunk` | The command still occupies its slot. You can release the rows after processing them. |
+| `tuples_chunk` | The command still occupies its slot. You can release the rows after processing them. |
 | Terminal result, complete statement SQL error or `pipeline_aborted` | One command slot |
 | Consumed synchronization marker | One group slot |
 | Consumer releases the last reference to a result | The memory held by that result |
@@ -523,7 +525,7 @@ while a command or marker is outstanding:
 ```
 
 In an event loop, use [`try_get_result()`](#nonblocking-retrieval) for commands and markers. On `std::nullopt`, keep the queue unchanged and [drive socket I/O](Event-Loop.md#driving-a-query).
-Keep selecting any required [streaming modes](#selecting-streaming-modes) while draining, even when discarding the rows. After a statement error, read the skipped responses and the marker before selecting another mode.
+While draining, [select chunk mode](#selecting-chunk-mode) for each query you need to stream, even when discarding the rows. After a statement error, read the skipped responses and the marker before selecting chunk mode again.
 
 ### Cancellation and deadlines
 
@@ -607,7 +609,7 @@ void consume_sync();
 ```
 
 Each successful `sync()` queues one marker, even for an empty group.
-Read every command result before consuming its marker, including the final empty result of a successful single-row or chunked query.
+Read every command result before consuming its marker, including the final empty result of a successful chunked query.
 You can mix `get_result()` and [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) to read commands and markers in order.
 Reading a `result_status::pipeline_sync` result consumes that marker.
 
@@ -637,7 +639,7 @@ Keep an explicit database transaction alive until after `finish()`. With `connec
 
 ## Opening a pipeline after streaming
 
-After using single-row or chunked mode **outside a pipeline**, [finish the stream](Transaction.md#stopping-a-stream-early) and complete a regular query on the same connection before opening a pipeline.
+After using chunk mode **outside a pipeline**, [finish the stream](Transaction.md#stopping-a-stream-early) and complete a regular query on the same connection before opening a pipeline.
 Even after you read the entire stream, libpq can carry the streaming mode into the first pipelined query and split its result into several parts.
 taoPQ enforces this rule on all supported libpq versions, including when a streamed query ends with an error.
 

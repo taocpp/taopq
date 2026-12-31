@@ -231,7 +231,6 @@ namespace tao::pq
             send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          }
 
-         void set_single_row_mode();
          [[nodiscard]] static auto checked_rows_per_chunk( stream_options options ) -> int;
          void set_chunk_mode( stream_options options );
          void set_chunk_mode_impl( int rows );

@@ -135,7 +135,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Poll one statement | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Check buffered input | [`try_get_result`](Transaction.md#nonblocking-result-retrieval) · [Driving a query](Event-Loop.md#driving-a-query) |
 | Stream without blocking | [`stream_start`, `stream_options::rows_per_chunk`, `query_stream::poll_next`, `interest`](Event-Loop.md#streaming-a-query) |
-| Stream rows manually | [`set_single_row_mode`, `set_chunk_mode`, `stream_options::rows_per_chunk`](Transaction.md#streaming-query-results) |
+| Stream rows manually | [`set_chunk_mode`, `stream_options::rows_per_chunk`](Transaction.md#streaming-query-results) |
 | Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
 | Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
 | Request buffered results | [`send_flush_request`](Pipeline.md#pipeline-flush-requests) |
@@ -156,7 +156,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
 | Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
 | Collect rows | [`as_container`](Result.md#collecting-into-a-container) |
-| Stream rows or chunks | [Choose a streaming mode after `send()`](Transaction.md#streaming-query-results) |
+| Stream rows in chunks | [Select chunk mode after `send()`](Transaction.md#streaming-query-results) |
 | Iterate | [`begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin`, `crend`](Result.md#row-and-field-iterators) |
 | Inspect metadata | [`parameters`, `result::parameter_type`](Result.md#prepared-statement-parameters) · [`type`, `type_modifier`, `table`, `table_column`](Result.md#column-metadata) |
 | Access libpq | [`underlying_raw_ptr`](Result.md#native-result-access) |

@@ -67,7 +67,7 @@ no response. A conversion error after retrieval leaves the next response
 due. Keep later commands and markers queued so a misplaced read is visible.
 
 For late streaming errors, produce two rows before division by zero.
-Use single-row mode and a full two-row chunk in the blocking test.
+Test both two one-row chunks and one full two-row chunk in the blocking test.
 In [`nonblocking`](../test/integration/nonblocking.cpp), use `forbid_wait()`
 and `next()` through the last marker. Check the error, skipped command,
 marker and next group without relying on sleeps or packet boundaries.

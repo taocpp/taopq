@@ -168,7 +168,6 @@ struct connection_t
    connection_operation< int( std::size_t bytes ) > put_copy_data;
    connection_operation< int( bool abort ) > put_copy_end;
    connection_operation< int() > cancel;
-   connection_operation< int() > set_single_row_mode;
    connection_operation< int( int rows ) > set_chunk_mode;
    connection_operation< int() > enter_pipeline_mode;
    connection_operation< int() > exit_pipeline_mode;
@@ -226,7 +225,6 @@ If the absolute deadline expires during a submission's `.before` callback, taoPQ
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
 | `pipeline_sync` | `PQpipelineSync` | None |
 | `exit_pipeline_mode` | `PQexitPipelineMode` | None |
-| `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
 
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.

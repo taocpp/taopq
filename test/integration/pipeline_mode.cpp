@@ -8,6 +8,7 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -201,7 +202,7 @@ namespace
 
    void check_streaming_error( tao::pq::connection& c )
    {
-      for( const bool single : { true, false } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          const auto pl = c.pipeline();
          pl->send( "SELECT 10 / i FROM generate_series(2, 0, -1) i" );
          pl->send( "SELECT 42" );
@@ -210,26 +211,19 @@ namespace
          pl->sync();
 
          const auto set_mode = [ & ] {
-            if( single ) {
-               pl->set_single_row_mode();
-            }
-            else {
-               pl->set_chunk_mode( { .rows_per_chunk = 2 } );
-            }
+            pl->set_chunk_mode( { .rows_per_chunk = chunk_size } );
          };
          set_mode();
-         if( single ) {
-            for( const int expected : { 5, 10 } ) {
-               const auto row = pl->get_result();
-               TEST_ASSERT( row.status() == tao::pq::result_status::single_tuple );
-               TEST_ASSERT( row.as< int >() == expected );
-            }
-         }
-         else {
+         std::vector< int > values;
+         for( int i = 0; i < 2; i += chunk_size ) {
             const auto chunk = pl->get_result();
             TEST_ASSERT( chunk.status() == tao::pq::result_status::tuples_chunk );
-            TEST_ASSERT( chunk.as_container< std::vector< int > >() == std::vector< int >{ 5, 10 } );
+            TEST_ASSERT( chunk.size() == static_cast< std::size_t >( chunk_size ) );
+            for( const auto value : chunk.iter< int >() ) {
+               values.push_back( value );
+            }
          }
+         TEST_ASSERT( values == std::vector< int >{ 5, 10 } );
 
          // libpq already has the skipped response. Mode selection must leave it pending.
          expect< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
@@ -238,7 +232,7 @@ namespace
          pl->consume_sync();
          set_mode();
          const auto rows = pl->get_result();
-         TEST_ASSERT( rows.status() == ( single ? tao::pq::result_status::single_tuple : tao::pq::result_status::tuples_chunk ) );
+         TEST_ASSERT( rows.status() == tao::pq::result_status::tuples_chunk );
          TEST_ASSERT( rows.as< int >() == 43 );
          TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::tuples_ok );
          pl->consume_sync();
@@ -250,7 +244,7 @@ namespace
    void check_groups( tao::pq::connection& c )
    {
       const auto id = c.prepare( "pipeline_series", "SELECT generate_series(1, 3)" );
-      for( const bool single : { false, true } ) {
+      for( const int chunk_size : { 1, 2 } ) {
          const auto pl = c.pipeline();
          pl->send( id );
          expect( [ & ] { pl->consume_sync(); } );
@@ -260,16 +254,11 @@ namespace
          pl->send( "SELECT 0" );
          pl->sync();
          pl->send( "SELECT 42" );
-         if( single ) {
-            pl->set_single_row_mode();
-         }
-         else {
-            expect< std::invalid_argument >( [ & ] { pl->set_chunk_mode( {} ); } );
-            pl->set_chunk_mode( { .rows_per_chunk = 2 } );
-         }
+         expect< std::invalid_argument >( [ & ] { pl->set_chunk_mode( {} ); } );
+         pl->set_chunk_mode( { .rows_per_chunk = chunk_size } );
          expect( [ & ] { pl->consume_sync(); } );
-         TEST_ASSERT( pl->get_result().size() == ( single ? 1U : 2U ) );
-         if( single ) {
+         TEST_ASSERT( pl->get_result().size() == static_cast< std::size_t >( chunk_size ) );
+         if( chunk_size == 1 ) {
             TEST_ASSERT( pl->get_result().as< int >() == 2 );
          }
          TEST_ASSERT( pl->get_result().as< int >() == 3 );
@@ -304,7 +293,7 @@ namespace
 
       TEST_ASSERT( pl->get_result().as< int >() == 1 );
       // The unsynchronized commands behind the markers cannot be streamed yet.
-      expect( [ & ] { pl->set_single_row_mode(); } );
+      expect( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
       pl->consume_sync();
       expect( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
       pl->consume_sync();
@@ -362,14 +351,14 @@ namespace
       conn.reset_timeout();
    }
 
-   void check_streaming_mode( tao::pq::connection& conn, const auto& set_mode )
+   void check_streaming_mode( tao::pq::connection& conn, const tao::pq::stream_options options )
    {
       {
          const auto tr = conn.direct();
-         expect( [ & ] { set_mode( *tr ); } );
+         expect( [ & ] { tr->set_chunk_mode( options ); } );
          tr->pipeline()->finish();
          tr->send( "SELECT 1" );
-         set_mode( *tr );
+         tr->set_chunk_mode( options );
          TEST_ASSERT( tr->get_result().as< int >() == 1 );
          TEST_ASSERT( tr->get_result().empty() );
       }
@@ -384,13 +373,13 @@ namespace
       pl->finish();
    }
 
-   void check_pooled_streaming_mode( const std::string& connection_string, const auto& set_mode )
+   void check_pooled_streaming_mode( const std::string& connection_string, const tao::pq::stream_options options )
    {
       const auto pool = tao::pq::connection_pool::create( connection_string );
       {
          const auto tr = pool->connection()->direct();
          tr->send( "SELECT 1" );
-         set_mode( *tr );
+         tr->set_chunk_mode( options );
          TEST_ASSERT( tr->get_result().size() == 1 );
          TEST_ASSERT( tr->get_result().empty() );
       }
@@ -406,7 +395,7 @@ namespace
       {
          const auto tr = pool->connection()->direct();
          tr->send( "SELECT 1" );
-         set_mode( *tr );
+         tr->set_chunk_mode( options );
          TEST_ASSERT( tr->get_result().size() == 1 );
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( tr->execute( "SELECT generate_series(1, 3)" ).size() == 3 );
@@ -603,7 +592,7 @@ namespace
       pl->send( "SELECT name, age FROM tao_pipeline_mode" );
       pl->sync();
 
-      pl->set_single_row_mode();
+      pl->set_chunk_mode( { .rows_per_chunk = 1 } );
 
       TEST_ASSERT( pl->get_result().size() == 1 );
       TEST_ASSERT( pl->get_result().size() == 1 );
@@ -621,10 +610,10 @@ namespace
       pl->send( "SELECT name, age FROM tao_pipeline_mode ORDER BY age" );
       pl->sync();
       for( int query = 0; query < 3; ++query ) {
-         pl->set_single_row_mode();
+         pl->set_chunk_mode( { .rows_per_chunk = 1 } );
          for( const int age : { 29, 41, 42 } ) {
             const auto row = pl->get_result();
-            TEST_ASSERT( row.status() == tao::pq::result_status::single_tuple );
+            TEST_ASSERT( row.status() == tao::pq::result_status::tuples_chunk );
             TEST_ASSERT( row.size() == 1 );
             TEST_ASSERT( row[ 0 ][ "age" ].as< int >() == age );
          }
@@ -677,11 +666,10 @@ namespace
       check_groups( *connection );
       check_open_group( *connection );
       check_flush_request( *connection );
-      check_streaming_mode( *connection, []( auto& tr ) { tr.set_single_row_mode(); } );
-      check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( { .rows_per_chunk = 2 } ); } );
-      check_pooled_streaming_mode( connection_string, []( auto& tr ) { tr.set_single_row_mode(); } );
-      check_pooled_streaming_mode( connection_string, []( auto& tr ) { tr.set_chunk_mode( { .rows_per_chunk = 2 } ); } );
-
+      for( const int chunk_size : { 1, 2 } ) {
+         check_streaming_mode( *connection, { .rows_per_chunk = chunk_size } );
+         check_pooled_streaming_mode( connection_string, { .rows_per_chunk = chunk_size } );
+      }
       check_prepared_operations( *connection );
       check_command_tags( *connection );
       check_pipeline_lifetime( *connection );

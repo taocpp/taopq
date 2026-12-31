@@ -117,8 +117,7 @@ Use these operations on a `transaction` or [`pipeline`](Pipeline.md#operations).
 | [`send()`](#sending-and-receiving) | Submit a statement | Keep the owner alive |
 | [`get_result()`](#waiting-for-a-result) | Wait for a result | Starts a new relative timeout |
 | [`try_get_result()`](#nonblocking-reads) | Check buffered input | `std::nullopt` while pending |
-| [`set_single_row_mode()`](#streaming-query-results) | Read one row at a time | Select before reading |
-| [`set_chunk_mode()`](#streaming-query-results) | Read batches | Supply a positive `rows_per_chunk` |
+| [`set_chunk_mode()`](#streaming-query-results) | Read one or more rows per result | Supply a positive `rows_per_chunk` |
 | [`connection()`](#accessing-the-connection) | Copy the shared owner | Empty after finish |
 
 Use [`pipeline->consume_sync()`](Pipeline.md#consuming-synchronization-markers) to wait for and consume a synchronization marker.
@@ -574,7 +573,7 @@ If PostgreSQL reports cancellation, reading the response throws `tao::pq::query_
 In autocommit mode, PostgreSQL can finish a statement and then reject the implicit commit, for example when checking a deferred constraint.
 In a pipeline, [an implicit commit can fail at synchronization](Pipeline.md#deferred-errors-at-synchronization).
 Outside pipeline mode, `execute()` or the final `get_result()` throws the corresponding [SQLSTATE exception](Error-Handling.md#sqlstate) with its diagnostics.
-This also applies to prepared statements and statements with `RETURNING`. Rows or chunks already received do not establish that the changes committed.
+This also applies to prepared statements and statements with `RETURNING`. Rows already received do not establish that the changes committed.
 taoPQ consumes the rest of the response within the same deadline. After a complete error response the connection is ready for another command.
 If taoPQ cannot finish draining the response, it closes the connection.
 
@@ -1082,7 +1081,7 @@ A complete statement error consumes that response and raises the corresponding [
 See [statement outcomes](#statement-outcomes) for autocommit and [pipeline recovery](Pipeline.md#recovering-from-failures) for queued work.
 
 **Deadline.** Each call to `get_result()` or [`consume_sync()`](Pipeline.md#consuming-synchronization-markers) starts a fresh relative timeout and uses the connection's absolute deadline if one is set.
-`send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
+`send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between chunks and before a pipeline synchronization marker.
 
 If the polling callback throws while `get_result()` is waiting for the next result, the transaction or pipeline still owns the pending query.
 When the connection remains open and no part of that result has been consumed, you can replace the callback and call `get_result()` again without resending the statement.
@@ -1116,7 +1115,7 @@ The [event loop](Event-Loop.md#event-loop) drives outgoing data with `try_flush(
 
 | Outcome | Meaning |
 |---|---|
-| A result | One complete result, streamed row or chunk, skipped pipeline command or sync marker is available. The returned result owns its data. |
+| A result | One complete result, streamed chunk, skipped pipeline command or sync marker is available. The returned result owns its data. |
 | `std::nullopt` | More input is needed. Keep the owner alive and resume later without resending the command. |
 | SQL exception | PostgreSQL reported an error. For a complete response the exception carries the same SQLSTATE and diagnostics as `get_result()`. |
 
@@ -1159,7 +1158,7 @@ A [direct transaction](#direct-transactions) must finish reading before either e
 You can switch to `get_result()` at any point to finish reading with the usual timeout. After an interrupted blocking wait, you can resume with `try_get_result()` if the connection is still open and the result has yet to be consumed.
 A failed drain closes the connection.
 
-For [streaming](#streaming-query-results), choose the mode immediately after submission. Process each `single_tuple` or `tuples_chunk` and [read through the final result](#recognizing-completion).
+For [streaming](#streaming-query-results), select chunk mode immediately after submission. Process each `tuples_chunk` and [read through the final result](#recognizing-completion).
 For [pipelines](Pipeline.md#recognizing-command-completion), use `try_get_result()` for both commands and `pipeline_sync` markers. After a statement error, [drain all outstanding groups](Pipeline.md#draining-a-pipeline), including `pipeline_aborted` results and markers.
 If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
 
@@ -1168,23 +1167,23 @@ On the blocking path, `get_result()` and `execute()` abort unexpected COPY input
 
 ### Streaming Query Results
 
-For a large sequential query, start with chunk mode. [Compare retrieval options](Performance.md#retrieval) if you need individual rows, batches on demand or bulk transfer.
+For a large sequential query, start with chunk mode. [Compare retrieval options](Performance.md#retrieval) if you need batches on demand or bulk transfer.
 
 [Recognize completion](#recognizing-completion) · [Stop early](#stopping-a-stream-early) · [Recover after a failure](#recovering-after-a-processing-failure) · [Reuse the connection](#reusing-a-connection-after-streaming)
 
 In an event loop, use [`stream_start()`](Event-Loop.md#streaming-a-query) for automatic chunk mode selection and socket I/O.
-For manual retrieval outside pipeline mode, choose a streaming mode immediately after `send()` and before reading input.
-In a pipeline, [select the mode for each query in turn](Pipeline.md#selecting-streaming-modes). Read skipped commands without selecting a mode.
+For manual retrieval outside pipeline mode, call `set_chunk_mode()` immediately after `send()` and before reading input.
+In a pipeline, [select chunk mode for each query in turn](Pipeline.md#selecting-chunk-mode). Read skipped commands without calling `set_chunk_mode()`.
 
 ```c++
-void set_single_row_mode();
 void set_chunk_mode( const stream_options options );
 ```
 
-- `set_single_row_mode()` delivers one row per result.
-- `tr->set_chunk_mode( { .rows_per_chunk = 256 } )` delivers up to 256 rows per result. It takes the same `stream_options` as [`stream_start()`](Event-Loop.md#streaming-a-query). [Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
+`set_chunk_mode()` takes the same `stream_options` as [`stream_start()`](Event-Loop.md#streaming-a-query).
+Use `.rows_per_chunk = 1` to receive one row at a time or a larger value to receive up to that many rows per result.
+[Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
 
-An omitted or nonpositive `rows_per_chunk` throws `std::invalid_argument`. Both mode setters throw `std::logic_error` if there is no pending query or a synchronization marker is next.
+An omitted or nonpositive `rows_per_chunk` throws `std::invalid_argument`. `set_chunk_mode()` throws `std::logic_error` if there is no pending query or a synchronization marker is next.
 These checks run before the native mode call and its logging callbacks. You can correct the size and retry without resending the query.
 A closed connection raises `tao::pq::connection_error`. If libpq rejects a mode change, taoPQ throws `tao::pq::error` and leaves the query pending. Continue reading without resending it.
 
@@ -1201,20 +1200,20 @@ For example, a successful six-row query with a chunk size of four produces three
 | Second | `tuples_chunk` | 2 | Keep reading even though the chunk is short. |
 | Third | `tuples_ok` | 0 | The statement succeeded. |
 
-Single-row mode delivers `single_tuple` results followed by the same empty success result. A successful query with no rows delivers only that final result.
+A successful query with no rows delivers only that final result.
 With [`try_get_result()`](#nonblocking-result-retrieval), `std::nullopt` means the next result is still pending.
 Inside a database transaction, [commit](#committing-a-transaction) can still fail after statement success.
 
 The [runnable example](../example/streaming/main.cpp) sums 100,000 integers in chunks of up to 256 rows.
 It keeps only the current chunk and prints `100000 rows, sum = 5000050000` after the final result confirms success.
 
-This example assumes `users.name` is non-null. The mode applies to this query only.
+This example reads one name per chunk and assumes `users.name` is non-null.
 If names can be NULL, use `result.as<std::optional<std::string>>()` for each row.
 
 ```c++
 auto tr = connection->direct();
 tr->send( "SELECT name FROM users ORDER BY name" );
-tr->set_single_row_mode();
+tr->set_chunk_mode( { .rows_per_chunk = 1 } );
 
 while( true ) {
    const auto result = tr->get_result();
@@ -1232,7 +1231,7 @@ See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgres
 If you break out of the loop early, the response remains pending. PostgreSQL may still be executing the statement.
 For [`query_stream`](Event-Loop.md#streaming-a-query), drain with `poll_next()`, optionally requesting cancellation through `stream.make_cancel_handle()`. Rollback is unavailable until the stream finishes. Abandoning it closes the connection.
 
-The following choices apply to manual single-row and chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#transfer-lifecycle) have their own completion rules.
+The following choices apply to manual chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#transfer-lifecycle) have their own completion rules.
 
 | What you need | What to do |
 |---|---|
@@ -1288,7 +1287,7 @@ In an event loop, drive [`rollback_start()`](#nonblocking-control) to completion
 | [Transport failure](Error-Handling.md#transport-failures) | Replace a failed connection and [check the outcome before retrying](Error-Handling.md#retry-decisions). |
 
 Conversion and application errors leave subsequent results unread.
-For built-in conversion failures, [`e.diagnostics.row`](Result-Type-Conversion.md#after-a-conversion-failure) counts from zero within the current result. It is always `0` in single-row mode. Add the number of rows in earlier chunks for a stream-wide index.
+For built-in conversion failures, [`e.diagnostics.row`](Result-Type-Conversion.md#after-a-conversion-failure) counts from zero within the current result. Add the number of rows in earlier chunks for a stream-wide index.
 
 > [!WARNING]
 > Rollback cannot undo external effects. For example, a late error can leave a partially written export. If readers require a complete file, write to a temporary file and publish it only after statement success and any required commit.
@@ -1301,7 +1300,7 @@ Resolve any [transaction error](Error-Handling.md#recovering-a-transaction-or-sa
 | Next operation | Requirement |
 |---|---|
 | Ordinary statement | Finish the previous response. |
-| Another stream | Submit the next statement and select its mode again. |
+| Another stream | Submit the next statement and select chunk mode again. |
 | [Enter pipeline mode](Pipeline.md#opening-a-pipeline-after-streaming) | Complete an intervening ordinary query, even if the stream ended in error. |
 | [Pool return](Connection-Pool.md#reuse-checks) with `preserve` | The pool discards a connection that still has streaming mode set. An ordinary query you already need can clear it. |
 | Pool return with [`discard_all`](Connection-Pool.md#resetting-sessions-on-checkout) | The scheduled reset can clear the mode on an otherwise reusable connection. |

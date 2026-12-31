@@ -42,7 +42,7 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 | One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.as_container<std::vector<int>>()` for one integer per row. |
 | Many rows | `r.iter<T>()` or `r.as_container<C>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
 
-Both `iter<T>()` and `as_container<C>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
+Both `iter<T>()` and `as_container<C>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows in chunks](Transaction.md#streaming-query-results).
 
 For named fields, check [case and quoting](Result.md#column-names). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
 
@@ -73,7 +73,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 
 | Goal | Procedure |
 |---|---|
-| Limit the number of rows held at once | [Stream rows or chunks](Transaction.md#streaming-query-results). For control over when to fetch another batch, [use a cursor](Transaction.md#postgresql-cursors). |
+| Limit the number of rows held at once | [Stream rows in chunks](Transaction.md#streaming-query-results). For control over when to fetch another batch, [use a cursor](Transaction.md#postgresql-cursors). |
 | Stop reading a stream early | [Choose whether to drain, cancel, roll back or close](Transaction.md#stopping-a-stream-early). |
 | Handle a slow consumer | [Pause input and resume when the consumer has capacity](Event-Loop.md#consumer-backpressure). |
 | Reduce waits between SQL commands | [Compare pipeline mode with alternatives](Pipeline.md#choosing-pipeline-mode). |
