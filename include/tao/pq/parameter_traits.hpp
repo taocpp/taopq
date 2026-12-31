@@ -392,11 +392,8 @@ namespace tao::pq
       [[nodiscard]] constexpr auto check_text_parameter( T& value ) -> checked_text_parameter
       {
          if constexpr( std::is_array_v< T > ) {
-            const auto buffer = check_text_buffer( value );
-            if( buffer.error ) {
-               throw std::invalid_argument( buffer.error );
-            }
-            return { value, checked_parameter_length( buffer.size ) };
+            const auto view = checked_text_view( value );
+            return { view.data(), checked_parameter_length( view.size() ) };
          }
          else if constexpr( std::is_pointer_v< T > ) {
             // A null parameter pointer denotes SQL NULL.

@@ -88,6 +88,16 @@ namespace
 
    void check_storage()
    {
+      char buffer[] = "abc\0unused";
+      const auto text = internal::checked_text_view( buffer );
+      TEST_ASSERT( text.data() == buffer && text == "abc" );
+      const auto parameter = internal::check_text_parameter( buffer );
+      TEST_ASSERT( parameter.data == buffer && parameter.size == 3 );
+      buffer[ 0 ] = '\0';
+      TEST_ASSERT( internal::checked_text_view( buffer ).empty() );
+      TEST_ASSERT( internal::check_text_parameter( buffer ).size == 0 );
+      TEST_THROWS( internal::checked_text_view( "abc\0unused" ) );
+
       static_assert( internal::checked_identifier( "a.b" ) == "a.b" );
       const auto limit = std::string( 61, 'x' ) + "\xc3\xa9";
       TEST_ASSERT( internal::checked_identifier( limit ).data() == limit.data() );

@@ -78,8 +78,17 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] constexpr auto checked_text_view( T& value ) -> std::string_view
       {
-         check_text( value );
-         return value;
+         if constexpr( std::is_array_v< T > ) {
+            const auto buffer = check_text_buffer( value );
+            if( buffer.error ) {
+               throw std::invalid_argument( buffer.error );
+            }
+            return { value, buffer.size };
+         }
+         else {
+            check_text( value );
+            return value;
+         }
       }
 
       template< text_type T >

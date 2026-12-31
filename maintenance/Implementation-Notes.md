@@ -314,6 +314,9 @@ Use `std::make_from_tuple` for tuples so a single element's traits always receiv
 Standard libraries can construct tuple elements in different orders. Only the [column order](../doc/Parameter-Type-Conversion.md#stdtuple-ts-) is guaranteed.
 Return the storage directly from `make()` so copy elision supports immovable element traits.
 
+For bounded character arrays, [`internal::checked_text_view()`](../include/tao/pq/text_type.hpp) uses the length found while validating the terminator. Constructing the view from the pointer alone would scan the array again.
+`internal::check_text_parameter()` reuses this view for arrays. It handles pointers separately because a null parameter pointer denotes SQL NULL.
+
 Adding `const` to a mutable `char[N]` changes [which terminators are valid](../doc/Parameter-Type-Conversion.md#zero-bytes-in-text).
 For lvalue composites, preserve mutable access along paths to those buffers. Other ordinary value members use const references.
 Preserve the qualification of reference members and mutable access to members declared `mutable`.
