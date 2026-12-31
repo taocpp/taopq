@@ -330,8 +330,10 @@ namespace
       const auto tr = complete_attempt( c.transaction_start() );
       const auto child = complete_attempt( tr->subtransaction_start() );
       auto start = table_writer::start( child, in );
+      const char* missing = nullptr;
       expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.columns(); } );
       expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { start.insert( 1, "bad" ); } );
+      expect_copy_error( "COPY startup incomplete", [ & ] { start.insert_raw( missing ); } );
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
       expect( [ & ] { return child->rollback_start(); } );
@@ -340,6 +342,8 @@ namespace
       inactive( start );
       ready( writer );
       TEST_ASSERT( writer.columns() == 2 );
+      expect< std::invalid_argument >( [ & ] { writer.insert_raw( missing ); } );
+      expect< std::invalid_argument >( [ & ] { writer.insert_raw( "truncated\0suffix" ); } );
       expect< std::invalid_argument >( [ & ] { writer.insert( copy_value{} ); } );
       expect< std::runtime_error >( [ & ] { writer.insert( 0, copy_value{} ); } );
       writer.insert( 1, "a\tb\nc\\" );
@@ -350,6 +354,7 @@ namespace
       TEST_ASSERT( ( commit( writer ) == 3 ) && ( writer.columns() == 2 ) );
       inactive( writer );
       expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( "" ); } );
+      expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( missing ); } );
       TEST_ASSERT( complete_attempt( child->commit_start() ) );
 
       auto reader = table_reader::start( tr, out );
@@ -481,7 +486,11 @@ namespace
       auto writer = table_writer::start( c.direct(), "COPY nb_bin FROM STDIN (FORMAT binary)" );
       ready( writer );
       expect_copy_error( "binary COPY, use insert_raw()", [ & ] { writer.insert( 1 ); } );
-      writer.insert_raw( to_binary_view( bytes ) );
+      writer.insert_raw( binary_view{} );
+      ready( writer );
+      writer.insert_raw( std::string_view( bytes ).substr( 0, 12 ) );
+      ready( writer );
+      writer.insert_raw( to_binary_view( bytes ).subspan( 12 ) );
       TEST_ASSERT( commit( writer ) == 2 );
       auto check = table_reader::start( c.direct(), "COPY (SELECT sum(n) FROM nb_bin) TO STDOUT" );
       ready( check );
@@ -717,6 +726,7 @@ namespace
       auto bytes = expected + '\n';
       writer.insert_raw( bytes );
       TEST_ASSERT( !writer.poll() && writer.interest().write );
+      expect_copy_error( "COPY insertion pending", [ & ] { writer.insert_raw( "truncated\0suffix" ); } );
 
       // Keep the storage alive but overwrite it before the remaining chunks reach libpq.
       std::ranges::fill( bytes, 'x' );
@@ -1041,6 +1051,8 @@ namespace
       logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) {
          data.assign( 1000, 'x' );
          expect_copy_error( "recursive COPY operation", [ & ] { writer.insert( "nested" ); } );
+         const char* missing = nullptr;
+         expect_copy_error( "recursive COPY operation", [ & ] { writer.insert_raw( missing ); } );
          expect( [ & ] { return writer.try_abort(); } );
          expect( [ & ] { c.close(); } );
       };

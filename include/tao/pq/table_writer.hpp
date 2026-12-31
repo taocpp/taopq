@@ -10,16 +10,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include <tao/pq/binary.hpp>
-#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
-#include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
@@ -73,12 +70,7 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = insert_deadline();
-         if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
-            write_data( internal::checked_text_view( data ), end );
-         }
-         else {
-            write_data( data, end );
-         }
+         write_data( internal::copy_input_view( data ), end );
       }
 
       void insert_raw( binary_view data );
@@ -89,10 +81,7 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = insert_deadline( internal::copy_columns< As... > );
-         {
-            const internal::callback_guard guard( *m_transaction->m_connection );
-            internal::serialize_copy_row( m_buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
-         }
+         internal::serialize_copy_row( *m_transaction->m_connection, m_buffer, std::forward< As >( as )... );
          write_data( m_buffer, end );
       }
 

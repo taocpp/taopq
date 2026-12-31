@@ -274,7 +274,7 @@ while( !count ) {
 ```
 
 Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
-`insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
+`insert_raw()` copies the supplied [raw input](Bulk-Transfer.md#writing-raw-data), including any embedded NULs in sized input.
 The same [format and width checks](Bulk-Transfer.md#row-types-and-column-counts) apply to typed inserts. Conversion or serialization failure sends none of the row and leaves the writer available.
 Both calls attempt immediate transmission. You can [release the input](Bulk-Transfer.md#transfer-handles-and-input-buffers) when the call returns.
 
@@ -283,7 +283,7 @@ The [1 MiB flush limit](Bulk-Transfer.md#what-the-flush-limit-controls) does not
 To limit copying and submission work, feed `insert_raw()` bounded buffers, for example 64 KiB at a time. Buffer boundaries can fall inside fields or rows. Preserve the exact byte sequence of the COPY stream.
 For typed `insert()`, the unit of work is a complete row, so consider the size of individual fields too.
 
-Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
+Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error` before the writer validates or copies the new input.
 [Pause the producer](#writing-in-batches) while an insertion is pending.
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 

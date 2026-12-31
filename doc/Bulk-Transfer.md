@@ -950,7 +950,8 @@ For a table with zero columns in default text format, use `writer.insert_raw( "\
 | `char[N]` | Bytes before the first NUL within the array. Unused capacity is ignored. |
 | `char*` or `const char*` | Bytes before the first NUL. Supply a valid NUL-terminated string. |
 
-A null character pointer, unterminated array or embedded NUL in a constant array throws `std::invalid_argument` before transmission. The writer remains usable.
+Both writers check that they can accept an insertion before validating the input.
+On a ready writer, a null character pointer, unterminated array or embedded NUL in a constant array throws `std::invalid_argument` before transmission. The writer remains usable.
 A literal `nullptr` is rejected at compile time. Passing an array through a pointer loses its bound.
 To send a known number of bytes from a character buffer, pass `std::string_view( data, size )`. For a byte buffer, use `tao::pq::binary_view( data, size )`.
 Construct the view explicitly for braced character pointer and length pairs or custom string-like types.

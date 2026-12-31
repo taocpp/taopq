@@ -18,6 +18,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
+#include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
@@ -96,23 +97,29 @@ namespace tao::pq
       m_transaction->check_query_access();
    }
 
+   void internal::check_copy_insert( const bool binary, const std::size_t expected, const std::optional< std::size_t > columns )
+   {
+      if( !columns ) {
+         return;
+      }
+      if( binary ) {
+         throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
+      }
+      if( *columns != expected ) {
+         throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", expected, *columns ) );
+      }
+   }
+
    auto table_writer::insert_deadline( const std::optional< std::size_t > columns ) const -> internal::deadline
    {
       check_active();
-      if( columns ) {
-         if( m_binary ) {
-            throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
-         }
-         if( *columns != m_columns ) {
-            throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", m_columns, *columns ) );
-         }
-      }
+      internal::check_copy_insert( m_binary, m_columns, columns );
       return m_transaction->m_connection->operation_deadline();
    }
 
    void table_writer::insert_raw( const binary_view data )
    {
-      insert_raw( data.empty() ? std::string_view{} : std::string_view( reinterpret_cast< const char* >( data.data() ), data.size() ) );
+      insert_raw( internal::copy_input_view( data ) );
    }
 
    void table_writer::write_data( const std::string_view data, const internal::deadline end )

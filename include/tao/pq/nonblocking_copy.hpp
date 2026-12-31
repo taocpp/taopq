@@ -10,26 +10,30 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/copy_read_status.hpp>
-#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
-#include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/socket_interest.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
+   class connection;
    class transaction;
 
    namespace internal
    {
       class copy_operation;
       struct statement;
+
+      struct copy_insert_context
+      {
+         const connection& c;
+         std::string& buffer;
+      };
    }  // namespace internal
 
    class nonblocking_table_reader final
@@ -69,9 +73,8 @@ namespace tao::pq
 
       nonblocking_table_writer( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
-      auto begin_insert( std::size_t columns ) -> std::pair< connection&, std::string& >;
+      auto begin_insert( std::optional< std::size_t > columns = std::nullopt ) -> internal::copy_insert_context;
       void submit();
-      void write_raw( std::string_view data );
 
    public:
       nonblocking_table_writer( const nonblocking_table_writer& ) = delete;
@@ -89,22 +92,16 @@ namespace tao::pq
       void insert( As&&... as )
       {
          auto [ c, buffer ] = begin_insert( internal::copy_columns< As... > );
-         {
-            const internal::callback_guard guard( c );
-            internal::serialize_copy_row( buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
-         }
+         internal::serialize_copy_row( c, buffer, std::forward< As >( as )... );
          submit();
       }
 
       template< text_type T >
       void insert_raw( T&& data )
       {
-         if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
-            write_raw( internal::checked_text_view( data ) );
-         }
-         else {
-            write_raw( data );
-         }
+         auto& buffer = begin_insert().buffer;
+         buffer.assign( internal::copy_input_view( data ) );
+         submit();
       }
 
       void insert_raw( binary_view data );

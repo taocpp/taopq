@@ -262,7 +262,7 @@ For example, a scalar, a two-column pair and another scalar produce argument ind
 Keep the tuple and any pointers into these objects within the call that constructs the traits.
 
 * SQL collects types, values, lengths and formats in four passes, then validates binary lengths. The traits stay alive through logging and submission to libpq.
-* Both COPY writers call `copy_to<I>()` in column order. The writer owns the serialized bytes, so it can finish sending them after the traits have been destroyed.
+* For both COPY writers, `serialize_copy_row()` keeps the callback guard active from traits construction through the `copy_to<I>()` calls in column order and traits destruction. The writer owns the serialized bytes and submits them after the guard leaves scope.
 
 Keep the [conversion](../include/tao/pq/parameter_traits.hpp) and [aggregate](../include/tao/pq/parameter_traits_aggregate.hpp) adapters immovable.
 The underlying traits can borrow a stored conversion result or a bit-field copy. A default copy or move would leave those references pointing into the source adapter.

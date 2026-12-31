@@ -6,18 +6,42 @@
 #define TAO_PQ_INTERNAL_COPY_WRITER_BUFFER_HPP
 
 #include <cstddef>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
 
+#include <tao/pq/binary.hpp>
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq::internal
 {
+   template< text_type T >
+   [[nodiscard]] auto copy_input_view( T& data ) -> std::string_view
+   {
+      if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
+         return checked_text_view( data );
+      }
+      else {
+         return data;
+      }
+   }
+
+   [[nodiscard]] inline auto copy_input_view( const binary_view data ) noexcept -> std::string_view
+   {
+      if( data.empty() ) {
+         return {};
+      }
+      return { reinterpret_cast< const char* >( data.data() ), data.size() };
+   }
+
    template< typename Traits, std::size_t... Is >
    consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
    {
@@ -42,13 +66,15 @@ namespace tao::pq::internal
       buffer.back() = '\n';
    }
 
-   template< typename... Ts >
-   void serialize_copy_row( std::string& buffer, const Ts&... ts )
+   template< typename... As >
+   void serialize_copy_row( const connection& c, std::string& buffer, As&&... as )
    {
-      using gen = internal::gen< Ts::columns... >;
-      internal::insert_indexed( buffer, typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
+      const callback_guard guard( c );
+      using gen = internal::gen< parameter_traits< std::decay_t< As > >::columns... >;
+      internal::insert_indexed( buffer, typename gen::outer_sequence(), typename gen::inner_sequence(), parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
    }
 
+   void check_copy_insert( bool binary, std::size_t expected, std::optional< std::size_t > columns );
    void check_copy_abort( const PGresult* result );
 
 }  // namespace tao::pq::internal

@@ -5,8 +5,8 @@
 #include <tao/pq/nonblocking_copy.hpp>
 
 #include <cassert>
-#include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -16,6 +16,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
+#include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -55,7 +56,8 @@ namespace tao::pq
          bool m_draining = false;
          bool m_end_sent = false;
          native_result m_result;
-         // Points into output only after serialization succeeds.
+         std::string m_output;
+         // Points into m_output only after serialization succeeds.
          std::string_view m_pending;
          std::size_t m_queued = 0;
 
@@ -75,7 +77,7 @@ namespace tao::pq
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};
-            std::string().swap( output );
+            std::string().swap( m_output );
             m_guard.reset();
          }
 
@@ -264,7 +266,6 @@ namespace tao::pq
 
       public:
          copy_reader_buffer row;
-         std::string output;
 
          copy_operation( std::shared_ptr< transaction > guard, const bool reader ) noexcept
             : m_guard( std::move( guard ) ),
@@ -376,26 +377,19 @@ namespace tao::pq
             return row.parse_if_buffered();
          }
 
-         auto check_insert( const std::optional< std::size_t > columns ) const -> connection&
+         auto begin_insert( const std::optional< std::size_t > columns ) -> copy_insert_context
          {
             check_active();
             if( ( m_phase != phase::ready ) || m_write || !m_pending.empty() ) {
                throw_phase_error();
             }
-            if( columns ) {
-               if( row.m_binary ) {
-                  throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
-               }
-               if( *columns != row.m_columns ) {
-                  throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", row.m_columns, *columns ) );
-               }
-            }
-            return m_access.get();
+            check_copy_insert( row.m_binary, row.m_columns, columns );
+            return { m_access.get(), m_output };
          }
 
          void submit()
          {
-            m_pending = output;
+            m_pending = m_output;
             transfer( [ this ] { return send_pending(); } );
          }
 
@@ -525,10 +519,9 @@ namespace tao::pq
       return { buffer, 0, buffer.m_columns };
    }
 
-   auto nonblocking_table_writer::begin_insert( const std::size_t columns ) -> std::pair< connection&, std::string& >
+   auto nonblocking_table_writer::begin_insert( const std::optional< std::size_t > columns ) -> internal::copy_insert_context
    {
-      auto& op = internal::copy_operation::get( m_operation );
-      return { op.check_insert( columns ), op.output };
+      return internal::copy_operation::get( m_operation ).begin_insert( columns );
    }
 
    void nonblocking_table_writer::submit()
@@ -536,17 +529,9 @@ namespace tao::pq
       m_operation->submit();
    }
 
-   void nonblocking_table_writer::write_raw( const std::string_view data )
-   {
-      auto& op = internal::copy_operation::get( m_operation );
-      op.check_insert( std::nullopt );
-      op.output.assign( data );
-      op.submit();
-   }
-
    void nonblocking_table_writer::insert_raw( const binary_view data )
    {
-      write_raw( data.empty() ? std::string_view{} : std::string_view( reinterpret_cast< const char* >( data.data() ), data.size() ) );
+      insert_raw( internal::copy_input_view( data ) );
    }
 
    auto nonblocking_table_writer::try_commit() -> std::optional< std::size_t >

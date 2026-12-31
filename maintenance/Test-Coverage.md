@@ -302,7 +302,7 @@ close the connection.
 |---|---|
 | Text decoding, malformed tags and overflowing row counts | [`copy_parser`](../test/unit/copy_parser.cpp) (unit) |
 | Typed widths, raw binary data, flush boundaries and row counts | [`table_writer`](../test/integration/table_writer.cpp) |
-| Rejection before parameter conversion | [`table_writer`](../test/integration/table_writer.cpp), [`text_input`](../test/integration/text_input.cpp) |
+| Writer state checks before raw input validation and typed row checks before conversion | [`table_writer`](../test/integration/table_writer.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Flush retries, single end-marker submission across pending commit and abort, and transport failure | [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Borrowed views, pending writes, move and abandonment | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Cancellation, abort and transaction recovery | [`copy_stream`](../test/integration/copy_stream.cpp) |
@@ -312,10 +312,10 @@ close the connection.
 | Explicit drain, late errors, data-modifying readers and expiry | [`table_reader`](../test/integration/table_reader.cpp), [`copy_stream`](../test/integration/copy_stream.cpp), [`deadline`](../test/integration/deadline.cpp) |
 | Reentry, final command tags and automatic cleanup | [`table_reader`](../test/integration/table_reader.cpp), [`table_writer`](../test/integration/table_writer.cpp), [`log`](../test/integration/log.cpp) |
 
-**Startup.** Use the [conversion probe](../test/utils/parameter_types.hpp)
-to distinguish early rejection from conversion failure. A failed conversion
-during startup must restore the current savepoint for both readers and
-writers, synchronous and nonblocking.
+**Writer input.** Use the [conversion probe](../test/utils/parameter_types.hpp)
+to verify rejection before conversion. Pass a null character pointer to
+`insert_raw()` on ready and finished writers. Check the exact exception type
+because `std::invalid_argument` derives from `std::logic_error`.
 
 **Cancellation.** Both writer APIs must propagate a trigger's `57014` as
 `query_canceled` during commit and accept it during abort. Also test cancellation
