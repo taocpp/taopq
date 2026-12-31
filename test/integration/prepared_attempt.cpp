@@ -68,7 +68,7 @@ namespace
       TEST_ASSERT( ( start.interest().socket == c.socket() ) && start.interest().read );
       auto moved = std::move( start );
       inactive( start );
-      const auto id = complete_attempt( moved );
+      auto id = complete_attempt( moved );
       inactive( moved );
       TEST_ASSERT( id.name() == "lookup" );
       auto describe = c.describe_start( id );
@@ -87,14 +87,15 @@ namespace
       expect< duplicate_prepared_statement >( [ & ] { complete_attempt( c.prepare_start( "lookup", "SELECT 0" ) ); } );
       TEST_ASSERT( c.is_idle() );
       auto close = c.deallocate_start( id );
+      id = prepared( "other" );
       auto remove = std::move( close );
       inactive( close );
       complete_attempt( remove );
       inactive( remove );
-      complete_attempt( c.deallocate_start( "lookup" ) );
-      auto missing = c.describe_start( id );
+      auto missing = c.describe_start( "lookup" );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
       inactive( missing );
+      complete_attempt( c.deallocate_start( "lookup" ) );
       TEST_ASSERT( c.is_idle() );
       try {
          complete_attempt( c.prepare_start( "broken", "SELECT FROM" ) );
@@ -165,10 +166,8 @@ namespace
       tr->commit();
    }
 
-   void check_literal_storage( connection& c )
+   void check_identifier_storage( connection& c, const auto& id )
    {
-      using namespace tao::pq::literals;
-      constexpr auto id = "statement_with_a_long_literal_name"_prepared;
       const auto* expected = id.name().data();
       const auto logger = std::make_shared< tao::pq::log >();
       int preparations = 0;
@@ -218,11 +217,9 @@ namespace
       text.assign( 1024, 'x' );
       auto id = complete_attempt( attempt );
       TEST_ASSERT( id.name() == "prefix_SELECT" );
-      logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* name ) {
-         id = prepared( "other" );
-         TEST_ASSERT( std::string_view( name ) == "prefix_SELECT" );
-      };
-      TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 0 );
+      auto describe = c.describe_start( id );
+      id = prepared( "other" );
+      TEST_ASSERT( complete_attempt( describe ).columns() == 0 );
       std::string name = "prefix_SELECT";
       logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
          name.clear();
@@ -370,7 +367,13 @@ namespace
       check_description_lifetime();
       check_commands( *connection::create( info ) );
       check_exclusive( *connection::create( info ) );
-      check_literal_storage( *connection::create( info ) );
+      {
+         using namespace tao::pq::literals;
+         constexpr auto literal = "statement_with_a_long_literal_name"_prepared;
+         const auto c = connection::create( info );
+         check_identifier_storage( *c, literal );
+         check_identifier_storage( *c, prepared( literal ) );
+      }
       check_arguments( *connection::create( info ) );
       check_lifetime( *connection_pool::create( info ) );
       check_transaction_release( *connection::create( info ), false );

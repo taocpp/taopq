@@ -34,6 +34,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Parameter logging](#binary-parameters-and-logging) | Logs can expose text and bytes previously reported as lengths. |
 | [Commit after a caught SQL error](#commit-outcomes) | A confirmed rollback now throws. Handle an unknown outcome separately. |
 | [Statement names passed as strings](#prepared-statement-names) | Plain strings run as SQL. Use a prepared identifier. |
+| [Prepared identifiers in logging callbacks](#layouts-and-prepared-identifiers) | Keep the identifier unchanged until `describe_start()` or `deallocate_start()` returns. |
 | [`deallocate()` on a missing name](#deallocating-a-missing-statement) | The call succeeds if the name is valid but absent. |
 | [Factory calls with `{}`](#factories-and-borrowed-arguments) | An empty argument can select an expired connection deadline. |
 | [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
@@ -558,6 +559,10 @@ If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared )
 Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
 
 Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
+
+Earlier development versions copied the name from a `prepared` identifier in [`describe_start()` and `deallocate_start()`](Prepared-Statements.md#nonblocking-prepared-statement-management).
+These calls now borrow the identifier. If a callback moves from, replaces or destroys it, defer that change until the start method returns. You can still make the change before polling.
+Passing a plain text name still copies it before callbacks run.
 
 ### Idle pool checkout
 

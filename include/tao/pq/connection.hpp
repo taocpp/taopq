@@ -697,14 +697,12 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt
       {
-         const prepared id( name );
-         return describe_attempt( *this, id.name().c_str() );
+         return describe_start( prepared( name ) );
       }
 
       [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt
       {
-         // A send callback may replace the caller's identifier during submission.
-         return describe_attempt( *this, std::string( id.name() ).c_str() );
+         return describe_attempt( *this, id.name().c_str() );
       }
 
       [[nodiscard]] auto describe_start( const prepared_literal id ) -> describe_attempt
@@ -715,14 +713,12 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt
       {
-         const prepared id( name );
-         return deallocate_attempt( *this, id.name().c_str() );
+         return deallocate_start( prepared( name ) );
       }
 
       [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt
       {
-         // A send callback may replace the caller's identifier during submission.
-         return deallocate_attempt( *this, std::string( id.name() ).c_str() );
+         return deallocate_attempt( *this, id.name().c_str() );
       }
 
       [[nodiscard]] auto deallocate_start( const prepared_literal id ) -> deallocate_attempt

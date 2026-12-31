@@ -96,8 +96,8 @@ For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exact
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
-`describe()` and `deallocate()` borrow a `prepared` identifier for the call. Keep it alive and unchanged, including during logging callbacks.
-When given text instead, both functions validate and copy the name. No overload consumes its argument, even when passed an rvalue.
+`describe()`, `deallocate()` and their [nonblocking start methods](#nonblocking-prepared-statement-management) borrow a `prepared` identifier for the call. Keep it alive and unchanged until the method returns, including during logging callbacks.
+When given text instead, all four methods validate and copy the name. No overload consumes its argument, even when passed an rvalue.
 Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
 As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
 
@@ -267,7 +267,9 @@ description.expect_columns( 1 );
 // Execute and read the full response on this session.
 
 check_deadline( deadline );
-complete( connection->deallocate_start( id ), deadline );
+auto close = connection->deallocate_start( id );
+// You can release id before polling.
+complete( close, deadline );
 ```
 
 If you deallocate after a confirmed commit, handle cleanup errors separately. A failed deallocation does not undo the commit.
@@ -275,11 +277,13 @@ If you deallocate after a confirmed commit, handle cleanup errors separately. A 
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
 Logging, notice and notification callbacks still run synchronously.
 
-**Ownership.** `prepare_start()` copies the name for the identifier returned by `poll()`.
-`describe_start()` and `deallocate_start()` use literal storage directly. For text and `prepared` arguments, they copy the name before invoking callbacks, even for rvalues.
-Neither attempt retains the name after submission.
-`prepare_start()` follows the [usual SQL borrowing rules](Statement.md#text-arguments). Keep borrowed SQL unchanged during callbacks, even when it shares storage with the name.
-The start method submits the command before returning. You can reuse the original name and SQL buffers immediately afterwards, before the first `poll()`.
+**Ownership.** `describe_start()` and `deallocate_start()` follow the [same name rules as the synchronous methods](#deallocating-a-statement).
+They borrow `prepared` identifiers, use literal storage directly and copy text names before invoking callbacks.
+Keep a borrowed identifier alive and unchanged through the start call. Once it returns, you can replace or destroy the identifier before the first `poll()`.
+
+`prepare_start()` copies the name for the identifier returned by `poll()` and follows the [usual SQL borrowing rules](Statement.md#text-arguments).
+Keep borrowed SQL unchanged during callbacks, even when it shares storage with the name. You can reuse both buffers when `prepare_start()` returns.
+
 The attempt keeps the connection, pool checkout and current transaction or savepoint alive until completion.
 Keep your own connection or transaction reference to execute the statement afterwards. The returned identifier owns only its name.
 The returned description owns an independent metadata snapshot.

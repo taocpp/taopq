@@ -273,8 +273,10 @@ connection or a direct transaction.
 
 **Prepared names.** Reuse SQL that shares storage with an rvalue name after
 `prepare_start()` returns but before polling. Both preparation paths copy
-the name. Literal description and deallocation should borrow it through
-submission. Nonblocking calls allow one allocation for the pending operation.
+the name. For description and deallocation, check that the send callback
+receives the original name pointer for both `prepared` and `prepared_literal`.
+Replace the identifier after the start call and before polling. With a long
+identifier, only the pending operation needs an allocation before submission.
 
 ## Diagnostics
 

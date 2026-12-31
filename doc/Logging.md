@@ -247,6 +247,7 @@ A successful `cancel.result` confirms only that libpq dispatched the [cancellati
 
 The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
 Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.
+This includes `prepared` identifiers passed to [`describe_start()` and `deallocate_start()`](Prepared-Statements.md#nonblocking-prepared-statement-management).
 
 ## Logging Query Parameters
 

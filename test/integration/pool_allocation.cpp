@@ -554,27 +554,23 @@ namespace
       TEST_ASSERT( complete_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
       complete_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );
 
-      // Borrow the existing identifier. The send logger re-enables allocation for the response.
-      c.prepare( id.name(), sql );
-      allocations_before_failure = 0;
-      TEST_ASSERT( c.describe( id ).parameters() == 1 );
-      allocations_before_failure = 0;
-      c.deallocate( id );
+      // Both identifier types borrow the name. Only the pending operation needs storage before submission.
+      const auto check_identifier = [ & ]( const auto& identifier ) {
+         c.prepare( identifier.name(), sql );
+         allocations_before_failure = 0;
+         TEST_ASSERT( c.describe( identifier ).parameters() == 1 );
+         allocations_before_failure = 0;
+         c.deallocate( identifier );
 
+         c.prepare( identifier.name(), sql );
+         allocations_before_failure = 1;
+         TEST_ASSERT( complete_attempt( c.describe_start( identifier ) ).parameters() == 1 );
+         allocations_before_failure = 1;
+         complete_attempt( c.deallocate_start( identifier ) );
+      };
       using namespace tao::pq::literals;
-      constexpr auto literal = "a_long_prepared_statement_name"_prepared;
-      c.prepare( literal.name(), sql );
-      allocations_before_failure = 0;
-      TEST_ASSERT( c.describe( literal ).parameters() == 1 );
-      allocations_before_failure = 0;
-      c.deallocate( literal );
-
-      // Only the pending operation needs storage before submission.
-      c.prepare( literal.name(), sql );
-      allocations_before_failure = 1;
-      TEST_ASSERT( complete_attempt( c.describe_start( literal ) ).parameters() == 1 );
-      allocations_before_failure = 1;
-      complete_attempt( c.deallocate_start( literal ) );
+      check_identifier( id );
+      check_identifier( "a_long_prepared_statement_name"_prepared );
 
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();
