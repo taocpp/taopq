@@ -10,7 +10,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -21,6 +20,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/native_result.hpp>
+#include <tao/pq/internal/typed_rows.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
@@ -60,14 +60,6 @@ namespace tao::pq
       void check_row( const std::size_t row ) const;
       void check_column( std::size_t column ) const;
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
-
-      template< typename T, typename R >
-      [[nodiscard]] static auto iter_impl( R&& rows )
-      {
-         internal::check_columns< T >( rows.m_columns, "result" );
-         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
-         return std::views::transform( std::forward< R >( rows ), []( const row& r ) -> T { return r.get< T >( 0 ); } );
-      }
 
       // Consumes a nonempty native result after protocol accounting is complete.
       explicit result( internal::native_result pgresult );
@@ -193,13 +185,13 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto iter() const&
       {
-         return iter_impl< T >( *this );
+         return internal::typed_rows< T >( *this, "result" );
       }
 
       template< result_type T >
       [[nodiscard]] auto iter() &&
       {
-         return iter_impl< T >( std::move( *this ) );
+         return internal::typed_rows< T >( std::move( *this ), "result" );
       }
 
       template< internal::result_element T, internal::result_element U, internal::result_element... Ts >

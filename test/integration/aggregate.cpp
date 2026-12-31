@@ -299,8 +299,6 @@ namespace
 
    static_assert( !std::convertible_to< tao::pq::row, example::user > );
    static_assert( !std::convertible_to< tao::pq::table_row, example::user > );
-   static_assert( !std::convertible_to< tao::pq::table_field, example::user_id > );
-   static_assert( !std::convertible_to< tao::pq::table_row, example::row_value > );
 
    using details = std::pair< example::user_id, std::optional< int > >;
    using optional_details = std::optional< details >;

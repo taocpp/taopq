@@ -9,7 +9,6 @@
 #include <iterator>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -22,6 +21,7 @@
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
+#include <tao/pq/internal/typed_rows.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/parameter.hpp>
@@ -178,9 +178,7 @@ namespace tao::pq
       [[nodiscard]] auto iter() &
       {
          check_text_format();
-         internal::check_columns< T >( m_columns, "table_reader" );
-         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
-         return std::views::transform( *this, []( const table_row& r ) -> T { return r.get< T >( 0 ); } );
+         return internal::typed_rows< T >( *this, "table_reader" );
       }
 
       template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
