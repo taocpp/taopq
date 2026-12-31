@@ -86,14 +86,14 @@ namespace
 
    constexpr char valid[] = "lookup";
    constexpr char empty[] = "";
-   constexpr char leading_digit[] = "2bad";
-   constexpr char space[] = "has space";
+   constexpr char leading_digit[] = "42";
+   constexpr char space[] = " ";
    constexpr char embedded_nul[] = "bad\0name";
    static_assert( valid_literal< valid > );
    static_assert( !valid_literal< valid, 3 > );
    static_assert( !valid_literal< empty > );
-   static_assert( !valid_literal< leading_digit > );
-   static_assert( !valid_literal< space > );
+   static_assert( valid_literal< leading_digit > );
+   static_assert( valid_literal< space > );
    static_assert( !valid_literal< embedded_nul > );
    static_assert( !std::convertible_to< std::string, prepared > );
    static_assert( !std::convertible_to< const char*, prepared > );
@@ -123,7 +123,7 @@ namespace
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );
 
-   void check_invalid( const auto& make_name, const std::string_view expected = "prepared statement name may contain only ASCII letters, digits and underscores" )
+   void check_invalid( const auto& make_name, const std::string_view expected )
    {
       try {
          std::ignore = make_name();
@@ -155,16 +155,17 @@ auto main() -> int
    const prepared from_view( std::string_view( name ).substr( 0, 6 ) );
    name.clear();
    TEST_ASSERT( from_view.name() == "lookup" );
+   TEST_ASSERT( prepared( leading_digit ).name() == leading_digit );
+   TEST_ASSERT( prepared( space ).name() == space );
+   TEST_ASSERT( prepared( "line\nbreak" ).name() == "line\nbreak" );
    check_invalid( [] { return prepared( std::string_view{} ); }, "empty prepared statement name" );
-   check_invalid( [] { return prepared( std::string_view( "bad\0name", 8 ) ); } );
    check_invalid( [] { return prepared( "" ); }, "empty prepared statement name" );
-   check_invalid( [] { return prepared( leading_digit ); }, "prepared statement name must not start with a digit" );
-   check_invalid( [] { return prepared( space ); } );
-   check_invalid( [] { return prepared( "bad\0name" ); }, "embedded NUL in text" );
-   check_invalid( [] { return prepared( std::string( "bad\0name", 8 ) ); } );
-   name = "invalid\nname";
-   check_invalid( [ & ] { return prepared( std::move( name ) ); } );
-   TEST_ASSERT( name == "invalid\nname" );
+   check_invalid( [] { return prepared( embedded_nul ); }, "embedded NUL in text" );
+   constexpr std::string_view embedded( embedded_nul, sizeof( embedded_nul ) - 1 );
+   check_invalid( [ & ] { return prepared( embedded ); }, "embedded NUL in text" );
+   name = embedded;
+   check_invalid( [ & ] { return prepared( std::move( name ) ); }, "embedded NUL in text" );
+   TEST_ASSERT( name == embedded );
    const char* missing = nullptr;
    check_invalid( [ & ] { return prepared( missing ); }, "null text pointer" );
    const char padded[ 16 ] = "lookup";

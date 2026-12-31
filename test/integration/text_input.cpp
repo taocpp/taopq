@@ -427,7 +427,6 @@ namespace
       };
       reject( "prefix\0suffix" );
       reject( "" );
-      reject( "invalid name" );
       const auto embedded = "prefix\0suffix"s;
       reject( embedded );
       const char* missing = nullptr;
@@ -451,6 +450,9 @@ namespace
       }
 
       conn.reset_log_handler();
+      const auto spaced = conn.prepare( "prefix ", "SELECT 23" );
+      TEST_ASSERT( conn.execute( spaced ).as< int >() == 23 );
+      conn.deallocate( "prefix " );
       TEST_ASSERT( conn.describe( std::string_view( "prefix_suffix", 6 ) ).columns() == 1 );
       TEST_ASSERT( conn.describe( buffer ).columns() == 1 );
       TEST_ASSERT( internal::complete_attempt( conn.describe_start( buffer ) ).columns() == 1 );

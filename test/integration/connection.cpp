@@ -193,12 +193,9 @@ namespace
       TEST_THROWS( connection->execute( "" ) );
       TEST_THROWS( connection->execute( "FOO BAR BAZ" ) );
 
-      // taoPQ restricts prepared statement names to [A-Za-z_][A-Za-z0-9_]*.
       TEST_THROWS( connection->prepare( "", "DROP TABLE IF EXISTS tao_connection_test" ) );
-      TEST_THROWS( connection->prepare( "0drop_table", "DROP TABLE IF EXISTS tao_connection_test" ) );
-      TEST_THROWS( connection->prepare( "drop table", "DROP TABLE IF EXISTS tao_connection_test" ) );
 
-      const auto drop_table = connection->prepare( "drop_table", "DROP TABLE IF EXISTS tao_connection_test" );
+      const auto drop_table = connection->prepare( "0 drop table", "DROP TABLE IF EXISTS tao_connection_test" );
       connection->execute( drop_table );
       TEST_THROWS( connection->execute( drop_table, 42 ) );
       TEST_ASSERT( connection->execute( drop_table ).columns() == 0 );
@@ -207,9 +204,7 @@ namespace
       TEST_THROWS( connection->execute( drop_table ) );
 
       // Closing an already closed statement succeeds.
-      connection->deallocate( drop_table );
-
-      TEST_THROWS( connection->deallocate( "FOO BAR" ) );
+      connection->deallocate( "0 drop table" );
 
       // A prepared handle refers to a case-sensitive name, even after the name is reused.
       const auto lower = connection->prepare( "a", "SELECT 1" );

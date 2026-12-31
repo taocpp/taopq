@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include <tao/pq/text_type.hpp>
@@ -19,17 +18,14 @@ namespace tao::pq
 {
    namespace internal
    {
-      constexpr void check_prepared_name( const std::string_view name )
+      template< text_type T >
+      [[nodiscard]] constexpr auto checked_prepared_name_view( T& name ) -> std::string_view
       {
-         if( name.empty() ) {
+         const auto view = checked_text_view( name );
+         if( view.empty() ) {
             throw std::invalid_argument( "empty prepared statement name" );
          }
-         if( ( name.front() >= '0' ) && ( name.front() <= '9' ) ) {
-            throw std::invalid_argument( "prepared statement name must not start with a digit" );
-         }
-         if( name.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) != std::string_view::npos ) {
-            throw std::invalid_argument( "prepared statement name may contain only ASCII letters, digits and underscores" );
-         }
+         return view;
       }
    }  // namespace internal
 
@@ -63,12 +59,12 @@ namespace tao::pq
       consteval auto operator""_prepared( const char* name, const std::size_t size ) -> prepared_literal
       {
          const std::string_view value( name, size );
-         internal::check_prepared_name( value );
+         const auto checked = internal::checked_prepared_name_view( value );
          // An explicit call to the literal operator must also supply a terminated name.
          if( name[ size ] != '\0' ) {
             throw std::invalid_argument( "prepared statement name must be NUL-terminated" );
          }
-         return prepared_literal( value );
+         return prepared_literal( checked );
       }
    }  // namespace literals
 
@@ -78,27 +74,17 @@ namespace tao::pq
    private:
       std::string m_name;
 
-      static void check_name( std::string_view name );
-
       // Keep the original T, but pass the name by reference. Clang's analyzer treats
       // forwarding an lvalue string as invalidating SQL borrowed from the same buffer.
       template< text_type T >
       [[nodiscard]] static auto validated_name( T& name ) -> std::string
       {
-         using type = std::remove_cvref_t< T >;
-         if constexpr( std::same_as< type, std::string > || std::same_as< type, std::string_view > ) {
-            check_name( name );
-            if constexpr( std::same_as< T, std::string > ) {
-               return std::move( name );
-            }
-            else {
-               return std::string( name );
-            }
+         const auto view = internal::checked_prepared_name_view( name );
+         if constexpr( std::same_as< T, std::string > ) {
+            return std::move( name );
          }
          else {
-            const auto* text = internal::checked_c_str( name );
-            check_name( text );
-            return text;
+            return std::string( view );
          }
       }
 

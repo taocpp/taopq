@@ -18,7 +18,7 @@ The [connection class](../include/tao/pq/connection.hpp) owns the native handle 
 | [connection_copy.cpp](../src/lib/pq/connection_copy.cpp) | COPY startup, data transfer and completion |
 | [connection_notifications.cpp](../src/lib/pq/connection_notifications.cpp) | Notice handlers, channel subscriptions and notification delivery |
 | [pipeline.cpp](../src/lib/pq/pipeline.cpp) | Pipeline ownership, command accounting, flushing and synchronization |
-| [prepared_attempt.cpp](../src/lib/pq/prepared_attempt.cpp) | Name validation and synchronous and nonblocking preparation, description and deallocation |
+| [prepared_attempt.cpp](../src/lib/pq/prepared_attempt.cpp) | Synchronous and nonblocking preparation, description and deallocation |
 | [transaction.cpp](../src/lib/pq/transaction.cpp) | Transaction factories, cleanup and retry helpers |
 
 Query I/O, COPY and notification delivery use the same [private `connection::receive()` template](../src/lib/pq/internal/connection_receive.hpp).

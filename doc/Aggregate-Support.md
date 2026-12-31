@@ -161,7 +161,7 @@ conn->execute(
    "age integer NOT NULL, planet text NOT NULL)" );
 
 const auto insert = conn->prepare(
-   "insert_user",
+   "users.insert",
    "INSERT INTO users (name, age, planet) "
    "VALUES ($1, $2, $3)" );
 

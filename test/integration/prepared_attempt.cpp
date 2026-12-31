@@ -123,7 +123,7 @@ namespace
 
    void check_exclusive( connection& c )
    {
-      expect< std::invalid_argument >( [ & ] { return c.prepare_start( "bad name", "SELECT 1" ); } );
+      expect< std::invalid_argument >( [ & ] { return c.prepare_start( "bad\0name", "SELECT 1" ); } );
       expect< std::invalid_argument >( [ & ] { return c.prepare_start( "ok", "SELECT 1\0hidden" ); } );
       expect< std::invalid_argument >( [ & ] { return c.describe_start( "" ); } );
       expect< std::invalid_argument >( [ & ] { return c.deallocate_start( "bad\0name" ); } );
@@ -200,11 +200,12 @@ namespace
    void check_arguments( connection& c )
    {
       const auto logger = std::make_shared< tao::pq::log >();
-      std::string text = "prefix_SELECT";
+      constexpr char expected_name[] = "prefix.SELECT";
+      std::string text = expected_name;
       const auto* sql = text.c_str() + 7;
       bool checked = false;
       logger->connection.send_prepare.before = [ & ]( const auto&, const char* name, const char* query ) {
-         TEST_ASSERT( ( std::string_view( name ) == "prefix_SELECT" ) && ( std::string_view( query ) == "SELECT" ) );
+         TEST_ASSERT( ( std::string_view( name ) == expected_name ) && ( std::string_view( query ) == "SELECT" ) );
          // Exclusive access takes precedence over the callback restriction for protocol operations.
          expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
          expect_conflict( "cannot close the connection during a callback", [ & ] { c.close(); } );
@@ -212,22 +213,22 @@ namespace
       };
       c.set_log_handler( logger );
       auto attempt = c.prepare_start( static_cast< std::string&& >( text ), sql );
-      TEST_ASSERT( checked && ( text == "prefix_SELECT" ) );
+      TEST_ASSERT( checked && ( text == expected_name ) );
       // The SQL points into the name, but neither input is needed while polling.
       text.assign( 1024, 'x' );
       auto id = complete_attempt( attempt );
-      TEST_ASSERT( id.name() == "prefix_SELECT" );
+      TEST_ASSERT( id.name() == expected_name );
       auto describe = c.describe_start( id );
       id = prepared( "other" );
       TEST_ASSERT( complete_attempt( describe ).columns() == 0 );
-      std::string name = "prefix_SELECT";
+      std::string name = expected_name;
       logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
          name.clear();
-         TEST_ASSERT( std::string_view( sent ) == "prefix_SELECT" );
+         TEST_ASSERT( std::string_view( sent ) == expected_name );
       };
       complete_attempt( c.deallocate_start( std::move( name ) ) );
       c.reset_log_handler();
-      expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( "prefix_SELECT" ); } );
+      expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( expected_name ); } );
    }
 
    void check_lifetime( connection_pool& pool )
@@ -369,7 +370,7 @@ namespace
       check_exclusive( *connection::create( info ) );
       {
          using namespace tao::pq::literals;
-         constexpr auto literal = "statement_with_a_long_literal_name"_prepared;
+         constexpr auto literal = "42.caf\xc3\xa9: statement-with-spaces"_prepared;
          const auto c = connection::create( info );
          check_identifier_storage( *c, literal );
          check_identifier_storage( *c, prepared( literal ) );

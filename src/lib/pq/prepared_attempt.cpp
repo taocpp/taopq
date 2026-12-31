@@ -27,11 +27,6 @@ namespace tao::pq
 {
    using events = log::connection_t;
 
-   void prepared::check_name( const std::string_view name )
-   {
-      internal::check_prepared_name( name );
-   }
-
    void connection::check_prepared_command() const
    {
       check_protocol_access();

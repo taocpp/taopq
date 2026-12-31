@@ -71,6 +71,10 @@ Keep borrowed SQL, `prepared` identifiers, [filenames](Large-Object.md#importing
 
 ### Prepared statement names
 
+[Prepared names](Prepared-Statements.md#choosing-a-name) now accept any nonempty text, including leading digits, punctuation and whitespace.
+If you relied on taoPQ to enforce a naming convention, validate names in your application.
+For example, `deallocate( "lookup " )` can succeed while leaving `"lookup"` prepared.
+
 Plain strings passed to `execute()`, `send()` and the COPY constructors always mean SQL.
 Existing calls such as `connection->execute( "insert_user", name, age )` still compile and send `insert_user` as SQL.
 If session setup already prepared the statement, add `using namespace tao::pq::literals;` and call `connection->execute( "insert_user"_prepared, name, age )`.
@@ -557,7 +561,7 @@ During development, the underlying type of [`session_reset`](Connection-Pool.md#
 
 The `_prepared` literal now returns [`tao::pq::prepared_literal`](Statement.md#prepared-statements). Its `name()` returns a `std::string_view`. Conversion to `tao::pq::prepared` is explicit.
 If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared );`. Pass `id` to functions that require `const tao::pq::prepared&`.
-Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
+Empty literals and literals containing a NUL now fail to compile. Use the `prepared` text constructor for runtime validation.
 
 Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
 

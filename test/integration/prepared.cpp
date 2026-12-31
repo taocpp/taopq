@@ -363,14 +363,14 @@ namespace
       }
       check_missing( [ & ] { conn->execute( "lookup"_prepared ); } );
 
-      conn->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
-      TEST_ASSERT( conn->execute( "answer"_prepared, 41 ).as< int >() == 42 );
-      conn->deallocate( "answer" );
-      check_missing( [ & ] { conn->execute( "answer"_prepared, 41 ); } );
-      conn->prepare( "answer", "SELECT 17" );
+      conn->execute( "PREPARE \"answer-v2\"(int) AS SELECT $1 + 1" );
+      TEST_ASSERT( conn->execute( "answer-v2"_prepared, 41 ).as< int >() == 42 );
+      conn->deallocate( "answer-v2" );
+      check_missing( [ & ] { conn->execute( "answer-v2"_prepared, 41 ); } );
+      conn->prepare( "answer-v2", "SELECT 17" );
       const auto other_name = [ & ] {
          const auto other = tao::pq::connection::create( info );
-         const auto id = other->prepare( "answer", "SELECT 23" );
+         const auto id = other->prepare( "answer-v2", "SELECT 23" );
          TEST_ASSERT( other->execute( id ).as< int >() == 23 );
          return id;
       }();

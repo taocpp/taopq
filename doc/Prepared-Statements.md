@@ -47,14 +47,16 @@ A closed connection or failed send raises `tao::pq::connection_error`. Server er
 
 ## Choosing a name
 
-Names are case-sensitive. Start with an ASCII letter or underscore, then use only ASCII letters, digits and underscores.
-Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
-Reuse the identifier or deallocate the old statement before preparing a replacement.
+Use any nonempty [text argument](Statement.md#text-arguments) as a name, including `"42"`, `"users.insert"` or `"report-v2"`.
+taoPQ sends the name separately from SQL. Pass it without SQL quoting. Case and whitespace matter, so `"lookup"` and `"lookup "` identify different statements.
 
-The [`_prepared` literal](Statement.md#prepared-statements) checks these rules at compile time. The `prepared` constructor checks text names at runtime.
+The [`_prepared` literal](Statement.md#prepared-statements) rejects empty names and embedded NULs at compile time. The `prepared` constructor checks text names at runtime.
 All [management operations](#operations) throw `std::invalid_argument` before checking connection state if the text name is invalid or a move left the supplied `prepared` identifier empty.
 For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
 As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
+
+Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
+Reuse the identifier or deallocate the old statement before preparing a replacement.
 
 ## Preparing and deallocating
 
@@ -295,16 +297,17 @@ Using a moved-from or consumed attempt throws `std::logic_error`.
 ## Manually Prepared Statements
 
 PostgreSQL tracks prepared statements for the session. taoPQ keeps no registry.
-Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) can be used with the same execution, description and deallocation APIs, subject to the identifier rules above.
-Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower case.
+You can execute, describe and deallocate statements created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html).
+In SQL, PostgreSQL applies its [identifier rules➚](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS) and folds unquoted names to lower case.
+Pass the exact server-side name to taoPQ. For example, `answer-v2` needs double quotes in SQL only.
 
 ```c++
 using namespace tao::pq::literals;
 
-connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
-const int value = connection->execute( "answer"_prepared, 41 )
+connection->execute( "PREPARE \"answer-v2\"(int) AS SELECT $1 + 1" );
+const int value = connection->execute( "answer-v2"_prepared, 41 )
    .as< int >();
-connection->deallocate( "answer"_prepared );
+connection->deallocate( "answer-v2"_prepared );
 ```
 
 ---

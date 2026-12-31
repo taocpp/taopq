@@ -691,7 +691,7 @@ const auto name = pool->execute( "find_user"_prepared, 42 )
    .as< std::string >();
 ```
 
-The `_prepared` literal produces a `tao::pq::prepared_literal`. The compiler [checks the entire name](Prepared-Statements.md#choosing-a-name), including embedded NULs. An invalid literal such as `"bad\0name"_prepared` fails to compile.
+The `_prepared` literal produces a `tao::pq::prepared_literal`. The compiler [checks the entire name](Prepared-Statements.md#choosing-a-name) for emptiness and embedded NULs. For example, `"report-v2"_prepared` is valid and `"bad\0name"_prepared` fails to compile.
 Its `constexpr` member `name() const noexcept` returns a `std::string_view` into the NUL-terminated literal. The view remains valid for the lifetime of the program.
 Passing the literal directly to `execute()`, `execute_start()`, `stream_start()`, `send()` or the [description and deallocation functions](Prepared-Statements.md#prepared-statements) requires no runtime name validation, copying or allocation.
 

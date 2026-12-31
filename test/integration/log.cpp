@@ -327,9 +327,9 @@ namespace
       hooks.cancel.result = record_result( "cancel" );
       conn->set_log_handler( log );
 
-      TEST_THROWS( conn->prepare( "invalid name", "SELECT 42" ) );
-      TEST_THROWS( conn->describe( "invalid name" ) );
-      TEST_THROWS( conn->deallocate( "invalid name" ) );
+      TEST_THROWS( conn->prepare( "", "SELECT 42" ) );
+      TEST_THROWS( conn->describe( "" ) );
+      TEST_THROWS( conn->deallocate( "" ) );
       TEST_ASSERT( events.empty() );
       const auto log_prepare = conn->prepare( "log_prepare", "SELECT 42" );
       TEST_ASSERT( conn->execute( log_prepare ).as< int >() == 42 );
