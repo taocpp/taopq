@@ -137,6 +137,15 @@ namespace
       expect_late_error( c.stream_start( two_rows, sql ) );
       TEST_ASSERT( c.is_idle() );
 
+      // The short chunk arrives before PostgreSQL checks the deferred constraint.
+      c.execute( "CREATE TEMP TABLE deferred_stream (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      auto stream = c.stream_start( { .rows_per_chunk = 3 }, "INSERT INTO deferred_stream VALUES (1), (1) RETURNING id" );
+      next_chunk( stream, 2 );
+      expect< unique_violation >( [ & ] { return next( stream ); } );
+      expect_inactive( stream );
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( c.execute( "SELECT * FROM deferred_stream" ).empty() );
+
       const auto parent = complete_attempt( c.transaction_start() );
       const auto child = complete_attempt( parent->subtransaction_start() );
       expect_late_error( child->stream_start( two_rows, sql ) );

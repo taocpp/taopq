@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -185,13 +186,15 @@ namespace
       const auto prepared_insert = conn.prepare( "deferred_insert", returning );
       expect_failure( [ & ] { conn.execute( prepared_insert ); } );
       check_reuse();
-      for( const int chunk_size : { 1, 2 } ) {
+      for( const int chunk_size : { 1, 2, 3 } ) {
          {
             const auto tr = conn.direct();
             tr->send( returning );
             tr->set_chunk_mode( { .rows_per_chunk = chunk_size } );
-            for( int i = 0; i < 2; i += chunk_size ) {
-               TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( chunk_size ) );
+            for( int remaining = 2; remaining > 0; remaining -= chunk_size ) {
+               const auto chunk = tr->get_result();
+               TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
+               TEST_ASSERT( chunk.size() == static_cast< std::size_t >( std::min( remaining, chunk_size ) ) );
             }
             expect_failure( [ & ] { std::ignore = tr->get_result(); } );
          }

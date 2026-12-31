@@ -286,6 +286,7 @@ identifier, only the pending operation needs an allocation before submission.
 | SQLSTATE dispatch, fallback errors and source locations | [`sqlstate`](../test/unit/sqlstate.cpp) (unit) |
 | Origins of query, COPY and nested commit failures | [`exception`](../test/integration/exception.cpp), [`sql_diagnostics`](../test/integration/sql_diagnostics.cpp), [`commit`](../test/integration/commit.cpp) |
 | Late errors during streaming, COPY and pipeline synchronization | [`sql_diagnostics`](../test/integration/sql_diagnostics.cpp) |
+| Deferred unique violation after a short `RETURNING` chunk | [`sql_diagnostics`](../test/integration/sql_diagnostics.cpp), [`query_stream`](../test/integration/query_stream.cpp) |
 
 Use deferred constraints or triggers to fail after an initial success.
 Substituting an extra result for the final null after a late error must

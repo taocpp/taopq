@@ -1190,7 +1190,10 @@ A closed connection raises `tao::pq::connection_error`. If libpq rejects a mode 
 #### Recognizing completion
 
 > [!IMPORTANT]
-> **A streamed query can fail after delivering rows.** Read through the final empty `tuples_ok` result or a terminal error, even if you have already received every row you expected.
+> **A streamed query can fail after delivering rows.** Keep reading after every `tuples_chunk`, even a short one. In autocommit mode, `INSERT ... RETURNING` can deliver all its rows before a [deferred constraint fails](#statement-outcomes).
+
+A statement that returns a row set ends successfully with an empty `tuples_ok` result, even if the row set was empty.
+A command without a row set, such as `DELETE` without `RETURNING`, returns `command_ok` on success.
 
 For example, a successful six-row query with a chunk size of four produces three [results](Result.md#result-status).
 
@@ -1200,7 +1203,6 @@ For example, a successful six-row query with a chunk size of four produces three
 | Second | `tuples_chunk` | 2 | Keep reading even though the chunk is short. |
 | Third | `tuples_ok` | 0 | The statement succeeded. |
 
-A successful query with no rows delivers only that final result.
 With [`try_get_result()`](#nonblocking-result-retrieval), `std::nullopt` means the next result is still pending.
 Inside a database transaction, [commit](#committing-a-transaction) can still fail after statement success.
 

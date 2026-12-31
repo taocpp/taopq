@@ -111,6 +111,15 @@ namespace
       check_chunks( 2, { 2, 2, 2 } );
       check_chunks( 4, { 4, 2 } );
 
+      tr->send( "DELETE FROM tao_chunk_mode WHERE FALSE RETURNING name" );
+      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
+      const auto empty = tr->get_result();
+      TEST_ASSERT( empty.empty() && ( empty.status() == tao::pq::result_status::tuples_ok ) );
+
+      tr->send( "DELETE FROM tao_chunk_mode WHERE FALSE" );
+      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
+      TEST_ASSERT( tr->get_result().status() == tao::pq::result_status::command_ok );
+
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.set_chunk_mode.before = []( const auto&... ) { TEST_FAILED; };
       conn->set_log_handler( log );

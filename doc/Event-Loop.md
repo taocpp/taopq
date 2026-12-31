@@ -106,7 +106,7 @@ Call `stream.poll_next()` immediately. The [multiplexed example](../example/mult
 | `command_ok` | A command without a row set succeeded. |
 | [SQL exception](Error-Handling.md#sql-errors) | Earlier chunks are provisional. [Recover](Transaction.md#recovering-after-a-processing-failure) before reuse. |
 
-**Only a terminal response establishes the outcome.** A chunk leaves the stream active.
+**Only a terminal response establishes the outcome.** A chunk leaves the stream active. Even after a short chunk, `poll_next()` can report a [deferred constraint violation](Transaction.md#recognizing-completion).
 Yield between chunks for [fairness](#buffered-data-and-fairness) or [pause until the consumer has room](#consumer-backpressure).
 Keep the application deadline active. A stream deliberately omits `poll()` so single-result helpers such as `complete()` cannot stop after the first chunk.
 
