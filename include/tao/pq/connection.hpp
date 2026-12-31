@@ -102,8 +102,7 @@ namespace tao::pq
       friend class internal::log_dispatch;
 
       using notice_callback = std::function< void( const pq::notice& ) >;
-      using global_handler = std::function< void( const notification& ) >;
-      using channel_handler = std::function< void( const char* ) >;
+      using notification_callback = std::function< void( const notification& ) >;
 
       const std::chrono::steady_clock::time_point m_created_at = std::chrono::steady_clock::now();
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
@@ -142,9 +141,9 @@ namespace tao::pq
       // Initialization and retry callbacks may shorten the active deadline but cannot extend it.
       std::optional< std::chrono::steady_clock::time_point > m_deadline_limit;
       std::function< poll::callback > m_poll;
-      std::shared_ptr< const global_handler > m_notification_handler;
+      std::shared_ptr< const notification_callback > m_notification_handler;
       std::exception_ptr m_notification_exception;
-      std::map< std::string, std::shared_ptr< const channel_handler >, std::less<> > m_notification_handlers;
+      std::map< std::string, std::shared_ptr< const notification_callback >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
 
       [[nodiscard]] static auto connect( const connection_parameters& parameters, decltype( &PQconnectdbParams ) open_connection ) -> PGconn*;
@@ -330,8 +329,8 @@ namespace tao::pq
          read_input
       };
 
-      [[nodiscard]] auto notification_handler_impl( std::string_view channel ) const noexcept -> std::shared_ptr< const channel_handler >;
-      void set_notification_handler_impl( std::string_view channel, channel_handler handler );
+      [[nodiscard]] auto notification_handler_impl( std::string_view channel ) const noexcept -> std::shared_ptr< const notification_callback >;
+      void set_notification_handler_impl( std::string_view channel, notification_callback handler );
       void reset_notification_handler_impl( std::string_view channel ) noexcept;
 
       void listen_impl( std::string_view channel );
@@ -539,7 +538,7 @@ namespace tao::pq
       }
 
       template< text_type C >
-      [[nodiscard]] auto notification_handler( C&& channel ) const noexcept -> std::shared_ptr< const std::function< void( const char* payload ) > >
+      [[nodiscard]] auto notification_handler( C&& channel ) const noexcept -> std::shared_ptr< const std::function< void( const notification& ) > >
       {
          if( internal::text_error( channel ) ) {
             return {};
@@ -548,7 +547,7 @@ namespace tao::pq
       }
 
       template< text_type C >
-      void set_notification_handler( C&& channel, std::function< void( const char* payload ) > handler )
+      void set_notification_handler( C&& channel, std::function< void( const notification& ) > handler )
       {
          set_notification_handler_impl( internal::checked_channel_name( channel ), std::move( handler ) );
       }

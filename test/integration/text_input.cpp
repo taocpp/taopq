@@ -530,7 +530,7 @@ namespace
       const auto channel = "Mixed \"case\" "s + std::string( 50, 'x' );
       TEST_ASSERT( channel.size() == 63 );
       int calls = 0;
-      conn.set_notification_handler( channel, [ & ]( const char* ) { ++calls; } );
+      conn.set_notification_handler( channel, [ & ]( const auto& ) { ++calls; } );
       conn.listen( channel );
       const auto original = conn.notification_handler( channel );
       TEST_ASSERT( original );
@@ -538,11 +538,11 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
       conn.set_log_handler( logger );
-      conn.set_notification_handler( "secret", []( const char* ) { TEST_FAILED; } );
+      conn.set_notification_handler( "secret", []( const auto& ) { TEST_FAILED; } );
       const auto prefix = conn.notification_handler( "secret" );
       TEST_ASSERT( prefix );
       const auto reject = [ & ]( auto&& name ) {
-         const auto handler = []( const char* ) { TEST_FAILED; };
+         const auto handler = []( const auto& ) { TEST_FAILED; };
          check_invalid( [ & ] { conn.listen( name ); } );
          check_invalid( [ & ] { conn.unlisten( name ); } );
          check_invalid( [ & ] { conn.notify( name ); } );
@@ -581,7 +581,7 @@ namespace
       char buffer[ 32 ] = "taopq_buffer";
       char payload[ 16 ] = "data";
       std::vector< std::string > received;
-      conn.set_notification_handler( buffer, [ & ]( const char* value ) { received.emplace_back( value ); } );
+      conn.set_notification_handler( buffer, [ & ]( const auto& n ) { received.emplace_back( n.payload() ); } );
       conn.listen( buffer );
       TEST_ASSERT( conn.notification_handler( buffer ) );
       const auto view = "taopq_buffer!"sv.substr( 0, 12 );

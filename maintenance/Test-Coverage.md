@@ -81,7 +81,7 @@ custom converters. For platform differences, see [floating-point checks](Testing
 | On-demand cancellation, rollback and session reuse | [`query_attempt`](../test/integration/query_attempt.cpp), [`cancellation`](../example/cancellation/main.cpp) (example) |
 | Reentry, callback replacement and last-owner cleanup | [`recursion_guard`](../test/unit/recursion_guard.cpp) (unit), [`callback_reentrancy`](../test/integration/callback_reentrancy.cpp) |
 | Logging exceptions, notice delivery and allocation failure | [`log`](../test/integration/log.cpp), [`notices`](../test/integration/notices.cpp), [`pool_allocation`](../test/integration/pool_allocation.cpp) |
-| Listener lifetime and channel delivery | [`notifications`](../test/integration/notifications.cpp) |
+| Listener lifetime, shared handler snapshots and delivery of channel, payload and sender PID | [`notifications`](../test/integration/notifications.cpp) |
 
 **Cancellation.** For `cancel_handle`, use a second session with the same role and
 `track_activities = on`. Wait for `PgSleep` in `pg_stat_activity` before

@@ -641,7 +641,7 @@ namespace
    void check_notifications( tao::pq::connection& c )
    {
       int notifications = 0;
-      c.set_notification_handler( "taopq_pipeline", [ & ]( const char* ) { ++notifications; } );
+      c.set_notification_handler( "taopq_pipeline", [ & ]( const auto& ) { ++notifications; } );
       c.listen( "taopq_pipeline" );
       const auto pl = c.pipeline();
       pl->send( "NOTIFY taopq_pipeline" );

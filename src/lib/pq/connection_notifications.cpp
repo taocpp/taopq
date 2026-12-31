@@ -4,11 +4,11 @@
 
 #include <tao/pq/connection.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <format>
-#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -112,16 +112,16 @@ namespace tao::pq
       }
    }
 
-   void connection::set_notification_handler( std::function< void( const notification& ) > handler )
+   void connection::set_notification_handler( notification_callback handler )
    {
       if( !handler ) {
          reset_notification_handler();
          return;
       }
-      m_notification_handler = std::make_shared< const global_handler >( std::move( handler ) );
+      m_notification_handler = std::make_shared< const notification_callback >( std::move( handler ) );
    }
 
-   auto connection::notification_handler_impl( const std::string_view channel ) const noexcept -> std::shared_ptr< const channel_handler >
+   auto connection::notification_handler_impl( const std::string_view channel ) const noexcept -> std::shared_ptr< const notification_callback >
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
@@ -130,14 +130,14 @@ namespace tao::pq
       return {};
    }
 
-   void connection::set_notification_handler_impl( const std::string_view channel, std::function< void( const char* payload ) > handler )
+   void connection::set_notification_handler_impl( const std::string_view channel, notification_callback handler )
    {
       if( !handler ) {
          reset_notification_handler_impl( channel );
          return;
       }
       std::string key( channel );
-      auto replacement = std::make_shared< const channel_handler >( std::move( handler ) );
+      auto replacement = std::make_shared< const notification_callback >( std::move( handler ) );
       // Release the old callable only after the map update has completed.
       m_notification_handlers[ std::move( key ) ].swap( replacement );
    }
@@ -173,20 +173,6 @@ namespace tao::pq
          consume_input_impl();
       }
 
-      // Automatic delivery must not interrupt a pending database response.
-      const auto invoke = [ this, mode ]( const auto& handler, const auto& argument ) {
-         try {
-            handler( argument );
-         }
-         catch( ... ) {
-            if( mode != notification_delivery::automatic ) {
-               throw;
-            }
-            if( !m_notification_exception ) {
-               m_notification_exception = std::current_exception();
-            }
-         }
-      };
       // Releasing an active transaction, pipeline or COPY object can close the connection.
       while( m_pgconn ) {
          auto pgnotify = receive( [ this ] {
@@ -197,14 +183,24 @@ namespace tao::pq
          }
          const notification notify( pgnotify.release() );
          // Select both handlers before any callback can change the registrations.
-         const auto global = notification_handler();
-         const auto channel = notification_handler( notify.channel() );
+         const std::array handlers{ notification_handler(), notification_handler( notify.channel() ) };
          internal::connection_log( *this ).invoke( &events::notification, *this, notify );
-         if( m_pgconn && global ) {
-            invoke( *global, notify );
-         }
-         if( m_pgconn && channel ) {
-            invoke( *channel, notify.payload() );
+         for( const auto& handler : handlers ) {
+            if( !m_pgconn || !handler ) {
+               continue;
+            }
+            try {
+               ( *handler )( notify );
+            }
+            catch( ... ) {
+               // Automatic delivery must not interrupt a pending database response.
+               if( mode != notification_delivery::automatic ) {
+                  throw;
+               }
+               if( !m_notification_exception ) {
+                  m_notification_exception = std::current_exception();
+               }
+            }
          }
       }
       throw pq::connection_error( "connection closed during notification delivery" );

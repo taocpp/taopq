@@ -187,7 +187,7 @@ namespace
          c.reset_log_handler();
          c.reset_poll_callback();
          c.set_notification_handler( []( const auto& ) {} );
-         c.set_notification_handler( "init", []( const char* ) {} );
+         c.set_notification_handler( "init", []( const auto& ) {} );
       };
       options.validate = [ & ]( const auto& ) {
          events.emplace_back( "validate" );
@@ -627,9 +627,9 @@ namespace
             const auto count = std::make_shared< int >( 0 );
             captures = count;
             conn->set_notification_handler( [ count ]( const auto& ) { ++*count; } );
-            conn->set_notification_handler( "taopq_pool", [ count ]( const char* ) { ++*count; } );
+            conn->set_notification_handler( "taopq_pool", [ count ]( const auto& ) { ++*count; } );
             conn->listen( "taopq_pool" );
-            conn->set_notification_handler( "another_channel", [ count ]( const char* ) { ++*count; } );
+            conn->set_notification_handler( "another_channel", [ count ]( const auto& ) { ++*count; } );
             conn->notify( "taopq_pool" );
             TEST_ASSERT( *count == 2 );
             conn->set_poll_callback( [ count, poll = conn->poll_callback() ]( auto interest, auto timeout ) {
@@ -656,7 +656,7 @@ namespace
       TEST_ASSERT( !conn->notification_handler( "taopq_pool" ) );
       TEST_ASSERT( !conn->notification_handler( "another_channel" ) );
       TEST_ASSERT( !conn->log_handler() );
-      conn->set_notification_handler( "taopq_pool", [ &received ]( const char* ) { ++received; } );
+      conn->set_notification_handler( "taopq_pool", [ &received ]( const auto& ) { ++received; } );
       conn->notify( "taopq_pool" );
       TEST_ASSERT( received == 1 );
       conn->unlisten( "taopq_pool" );

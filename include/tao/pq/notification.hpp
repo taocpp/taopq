@@ -38,11 +38,6 @@ namespace tao::pq
          return m_pgnotify->extra;
       }
 
-      [[nodiscard]] auto underlying_raw_ptr() noexcept -> PGnotify*
-      {
-         return m_pgnotify.get();
-      }
-
       [[nodiscard]] auto underlying_raw_ptr() const noexcept -> const PGnotify*
       {
          return m_pgnotify.get();

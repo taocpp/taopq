@@ -124,12 +124,11 @@ Avoid reentering libpq from native hooks while it is processing input.
 ```c++
 [[nodiscard]] auto channel() const noexcept -> const char*;
 [[nodiscard]] auto payload() const noexcept -> const char*;
-[[nodiscard]] auto underlying_raw_ptr() noexcept -> PGnotify*;
 [[nodiscard]] auto underlying_raw_ptr() const noexcept
    -> const PGnotify*;
 ```
 
-`notification::channel()` and `payload()` return borrowed `const char*`. `underlying_raw_ptr()` returns a borrowed `PGnotify*` or `const PGnotify*` for a const object.
+`notification::channel()` and `payload()` return borrowed `const char*`. `underlying_raw_ptr()` returns a borrowed `const PGnotify*`. Use `n.underlying_raw_ptr()->be_pid` to identify the sending backend.
 These accessors are `noexcept`. Copy the text during delivery if you need it later. The notification object cannot be copied or moved.
 
 PostgreSQL provides a simple [interprocess communication mechanism➚](https://www.postgresql.org/docs/current/sql-notify.html) for a collection of applications accessing the same database.
@@ -155,8 +154,8 @@ const auto channel = "report_" + std::to_string( pid );
 
 listener->set_notification_handler(
    channel,
-   [ &ready ]( const char* payload ) {
-      if( std::string_view( payload ) == "ready" ) {
+   [ &ready ]( const tao::pq::notification& n ) {
+      if( std::string_view( n.payload() ) == "ready" ) {
          ready = true;
       }
    } );
@@ -209,7 +208,7 @@ listener->listen( channel );
 sender->notify( channel, "ready" );
 ```
 
-The global handler sees `Order "Updates"` in `notification::channel()`. The matching channel handler receives `ready` when the listener processes the notification.
+Both the global and matching channel handlers see `Order "Updates"` in `channel()` and `ready` in `payload()`.
 Similarly, `unlisten( "*" )` unsubscribes only from the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
 
 taoPQ accepts **1 to 63 UTF-8 bytes** before SQL quoting, with no embedded NUL. A single character can occupy several bytes.
@@ -266,6 +265,7 @@ Use `reset_notification_handler(channel)` to release the registration when you n
 ### Handling Messages
 
 A connection owns one optional global handler and one optional handler per channel.
+Both receive the same `const tao::pq::notification&`. Use `n.channel()` to identify the channel and `n.payload()` to read the message.
 See the declarations for the [global handler](#global-handler) and [per-channel handlers](#per-channel-handlers).
 Both setters take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
 Passing an empty function removes the registration, just like calling the corresponding reset method.
@@ -276,12 +276,18 @@ They are `noexcept` and share the callable without copying it. Calling a snapsho
 A snapshot keeps the callable alive after replacement, reset, return to a pool or connection destruction.
 It does not itself keep the connection alive or extend the lifetime of objects captured by reference.
 
-Check the pointer before dereferencing it. For example, to invoke a channel handler directly, use
+Check the pointer before dereferencing it. For example, wrap the current handler to forward only notifications with a nonempty payload.
 
 ```c++
-if( const auto handler =
+if( const auto previous =
        connection->notification_handler( "events" ) ) {
-   ( *handler )( "payload" );
+   connection->set_notification_handler(
+      "events",
+      [ previous ]( const tao::pq::notification& n ) {
+         if( *n.payload() != '\0' ) {
+            ( *previous )( n );
+         }
+      } );
 }
 ```
 
@@ -303,7 +309,7 @@ void reset_notification_handler() noexcept;
 
 </details>
 
-Use `set_notification_handler(handler)` with a `std::function<void(const tao::pq::notification&)>` to receive the full notification.
+Use `set_notification_handler(handler)` to receive notifications on all channels the connection listens to.
 Use `notification_handler()` to get a [snapshot](#handling-messages) and `reset_notification_handler()` to remove the registration.
 
 ### Per Channel Handlers
@@ -315,21 +321,20 @@ Use `notification_handler()` to get a [snapshot](#handling-messages) and `reset_
 template< text_type C >
 [[nodiscard]] auto notification_handler( C&& channel )
    const noexcept -> std::shared_ptr<
-      const std::function< void( const char* payload ) > >;
+      const std::function< void( const notification& ) > >;
 template< text_type C >
 void set_notification_handler(
    C&& channel,
-   std::function< void( const char* payload ) > handler );
+   std::function< void( const notification& ) > handler );
 template< text_type C >
 void reset_notification_handler( C&& channel ) noexcept;
 ```
 
 </details>
 
-Channel handlers receive only the payload.
+Use `set_notification_handler(channel, handler)` to receive notifications for one [text channel name](#channel-names).
 Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
-Use `set_notification_handler(channel, handler)` with a [text channel name](#channel-names) and a `std::function<void(const char*)>`.
 Use `notification_handler(channel)` to get a [snapshot](#handling-messages) and `reset_notification_handler(channel)` to remove the registration.
 
 Register the handler first so it is available if the connection delivers notifications during `listen()`.
@@ -364,14 +369,13 @@ For example, a one-shot handler can unregister itself before scheduling a refres
 It uses the notification as a signal and ignores the payload. Keep payloads out of logs unless you have checked what they contain.
 
 ```c++
-const std::string channel = "events";
 const std::weak_ptr weak{ connection };
 
 connection->set_notification_handler(
-   channel,
-   [ weak, channel ]( const char* ) {
+   "events",
+   [ weak ]( const tao::pq::notification& n ) {
       if( const auto c = weak.lock() ) {
-         c->reset_notification_handler( channel );
+         c->reset_notification_handler( n.channel() );
          // Schedule a refresh on the event loop.
       }
    } );

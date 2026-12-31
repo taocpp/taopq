@@ -212,6 +212,18 @@ If your application must control all waiting, use the [nonblocking APIs](Event-L
 ### Notification delivery
 
 Replace `listen(channel, handler)` with [registration followed by subscription](Notifications.md#per-channel-handlers).
+Channel handlers now receive the same `const tao::pq::notification&` as global handlers. To keep an existing payload callback, adapt it at registration.
+
+```c++
+connection->set_notification_handler(
+   channel, [ process ]( const tao::pq::notification& n ) {
+      process( n.payload() );
+   } );
+connection->listen( channel );
+```
+
+The [native notification accessor](Notifications.md#notification-framework) now returns only `const PGnotify*`.
+
 The following delivery methods invoke callbacks synchronously.
 
 | Previous name | Current name | Input processing |
@@ -220,6 +232,7 @@ The following delivery methods invoke callbacks synchronously.
 | `get_notifications()` | `read_and_dispatch_notifications()` | Read available input first, then deliver buffered notifications. |
 
 `notification_handler()` and `notification_handler(channel)` return shared snapshots. In beta.3 both getters returned function copies.
+To [invoke a snapshot](Notifications.md#handling-messages), forward a notification during delivery. For a synthetic payload, call your payload callback directly.
 
 **Automatic notification delivery no longer propagates handler exceptions to the database operation.**
 Check [`take_notification_exception()`](Notifications.md#asynchronous-notifications) for the first saved failure. A successful commit still stands if a handler failed.

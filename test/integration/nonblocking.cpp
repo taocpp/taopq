@@ -543,8 +543,8 @@ namespace
    {
       c.listen( "taopq_nonblocking" );
       int calls = 0;
-      c.set_notification_handler( "taopq_nonblocking", [ & ]( const char* payload ) {
-         TEST_ASSERT( std::string_view( payload ) == "hello" );
+      c.set_notification_handler( "taopq_nonblocking", [ & ]( const auto& n ) {
+         TEST_ASSERT( std::string_view( n.payload() ) == "hello" );
          ++calls;
          expect< std::logic_error >( [ & ] { c.close(); } );
          throw std::runtime_error( "delivery failed" );
