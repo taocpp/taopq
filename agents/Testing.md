@@ -20,6 +20,8 @@
   runnable example would make the test fail. Exercise that code directly.
   A test helper can set up conditions or observe results, but it should
   never supply the behavior the test claims to verify.
+- If an example could hide an unnecessary restriction, test another
+  valid case that changes one assumption.
 - When removing code, remove tests that covered only that code. Keep
   independent coverage of behavior that remains. Avoid copying a deleted
   helper into the test suite just to keep its tests passing.

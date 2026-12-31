@@ -5,10 +5,14 @@
 Follow the requested scope. Use the [review roadmap](../maintenance/Release.md#release-review-roadmap)
 for comprehensive reviews and release assessments. For significant reviews,
 identify the revision, scope, assumptions, decisions and deferred work.
+In comprehensive reviews, ask “What would we build today?” Identify
+assumptions we can now drop and requirements a simpler design must meet.
 
-- Check relevant contracts against call sites, implementation and tests.
-  Look for counterexamples under documented usage. Compare related paths
-  to distinguish shared defects from intentional differences.
+- Derive expected behavior from the contracts before checking call sites,
+  implementation and tests. Look for counterexamples under documented
+  usage, especially where tests share assumptions with the implementation.
+  Compare related paths to distinguish shared defects from intentional
+  differences.
 - Review [diagnostics](Development.md#diagnostics) for common mistakes and
   significant failures. Can callers locate the cause and decide how to
   correct or recover from it? Flag misleading or lost context even when

@@ -16,7 +16,8 @@
   functionality and promises about incidental behavior.
 - Choose the simplest solution that meets the requirements. Account for
   work, state and failure paths removed or shifted to callers, including
-  costs to the API, tests, documentation and maintenance.
+  costs to the API, tests, documentation and maintenance. Count how many
+  otherwise independent components must know about a feature.
 - Keep related logic, state and invariants together for local reasoning.
   Make control flow, dependencies, ordering and side effects clear.
 - Prefer direct code. Use abstractions to improve usability, isolate
