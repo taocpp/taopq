@@ -168,7 +168,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
   set_source_files_properties(../src/lib/pq/cancel_handle.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQcancelCreate=taopq_test_cancel_create;PQcancelStart=taopq_test_cancel_start")
   set_source_files_properties(../src/lib/pq/connection_io.cpp PROPERTIES COMPILE_DEFINITIONS
-    "PQflush=taopq_test_flush;PQconsumeInput=taopq_test_consume;PQisBusy=taopq_test_busy")
+    "PQflush=taopq_test_flush;PQconsumeInput=taopq_test_consume;PQisBusy=taopq_test_busy;PQsendQueryPrepared=taopq_test_send_prepared")
   set_source_files_properties(../src/lib/pq/internal/query_state.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQsetChunkedRowsMode=taopq_test_chunk_mode")
   set_source_files_properties(../src/lib/pq/pipeline.cpp PROPERTIES COMPILE_DEFINITIONS

@@ -10,7 +10,6 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
 
 #include <libpq-fe.h>
 
@@ -21,7 +20,6 @@
 #include <tao/pq/internal/typed_rows.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
-#include <tao/pq/parameter.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
@@ -40,30 +38,28 @@ namespace tao::pq
       [[nodiscard]] auto get_row_impl() -> bool;
       [[nodiscard]] auto read_data() -> std::string_view;
 
-      template< statement_type S, typename... As >
-      table_reader( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
+      template< statement_type S >
+      table_reader( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
          const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( &end, checked.get(), std::forward< As >( as )... );
+         m_transaction->send_impl( &end, checked.get() );
          check_result( end );
          m_busy = false;
       }
 
    public:
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
-         : table_reader( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
+      template< statement_type S >
+      table_reader( const std::shared_ptr< transaction >& transaction, S&& statement )
+         : table_reader( transaction, internal::checked_statement( statement ) )
       {}
 
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as ) -> nonblocking_table_reader
+      template< statement_type S >
+      [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement ) -> nonblocking_table_reader
       {
          const internal::checked_statement checked( statement );
          nonblocking_table_reader transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( nullptr, checked.get(), std::forward< As >( as )... );
+         transfer.guard().send_impl( nullptr, checked.get() );
          transfer.activate();
          return transfer;
       }

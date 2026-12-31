@@ -170,7 +170,11 @@ The loop must never invoke synchronous waits on its connections.
 only in the test’s copies of the sources. Keep each substitution where the
 native call occurs so forwarding functions still reach libpq.
 
-- `connection_io.cpp` redirects `PQflush`, `PQconsumeInput` and `PQisBusy`.
+- `connection_io.cpp` redirects `PQsendQueryPrepared` to fail COPY submission
+  before the transfer acquires exclusive access. Check that the parent
+  transaction remains usable if retained and cleanup never blocks if
+  the last external owner releases it during submission.
+- `connection_io.cpp` also redirects `PQflush`, `PQconsumeInput` and `PQisBusy`.
   Force pending output independently of socket buffer size, or delay the
   separator and fail a read after a real result. Check that the original
   diagnostic and confirmed commit outcome survive.

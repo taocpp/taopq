@@ -62,7 +62,7 @@ An active reservation owns a shared connection reference, including any pool che
 | [Query](../src/lib/pq/query_attempt.cpp) | Allocate before binding, reserve after successful submission | The direct transaction, explicit transaction or savepoint |
 | [Prepared statement](../src/lib/pq/prepared_attempt.cpp) | During construction, before submission | The current transaction or savepoint, if any |
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
-| [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
+| [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If submission fails, drop the guard under nonblocking protection without releasing a reservation. |
 
 [`query_stream`](../include/tao/pq/query_stream.hpp) owns a query attempt. Validate `rows_per_chunk` before submission, then enable chunk mode under the reservation before any input is processed.
 If mode selection fails, the attempt closes the connection. The manual mode setter leaves its caller in charge of the pending response.

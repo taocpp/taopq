@@ -252,13 +252,9 @@ namespace
    struct copy_value
    {
       bool fail = true;
-      std::shared_ptr< transaction >* release = nullptr;
 
       auto to_taopq() const -> int
       {
-         if( release ) {
-            release->reset();
-         }
          if( fail ) {
             throw std::runtime_error( "conversion failed" );
          }
@@ -271,7 +267,6 @@ namespace
       const auto tr = c.direct();
       tr->execute( "BEGIN" );
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{} ); } );
       auto reader = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
       expect_copy_error( "connection reserved by a nonblocking COPY transfer", [ & ] { c.consume_input(); } );
       ready( reader );
@@ -280,23 +275,6 @@ namespace
       TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
       tr->execute( "ROLLBACK" );
       TEST_ASSERT( c.is_idle() );
-   }
-
-   void check_start_failure( connection& c )
-   {
-      auto tr = c.transaction();
-      const auto child = tr->subtransaction();
-      expect< std::runtime_error >( [ & ] { const table_reader reader( child, "SELECT $1::integer", copy_value{} ); } );
-      expect< std::runtime_error >( [ & ] { const table_writer writer( child, "SELECT $1::integer", copy_value{} ); } );
-      TEST_ASSERT( child->execute( "SELECT 42" ).as< int >() == 42 );
-      forbid_wait( c );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( child, "SELECT $1::integer", copy_value{} ); } );
-      expect< std::runtime_error >( [ & ] { return table_writer::start( child, "SELECT $1::integer", copy_value{} ); } );
-      TEST_ASSERT( complete_attempt( child->rollback_start() ) );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{} ); } );
-      TEST_ASSERT( c.is_open() && tr );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{ .release = &tr } ); } );
-      TEST_ASSERT( !tr && !c.is_open() );
    }
 
    void check_expansion( connection& c )
@@ -512,7 +490,7 @@ namespace
       forbid_wait( c );
       auto bad = table_reader::start( direct, "COPY no_such_nb_table TO STDOUT" );
       expect< undefined_table >( [ & ] { ready( bad ); } );
-      auto query = table_writer::start( direct, "SELECT $1::integer", 42 );
+      auto query = table_writer::start( direct, "SELECT 42" );
       expect_copy_error< error >( "COPY writer requires COPY FROM STDIN", [ & ] { ready( query ); } );
       TEST_ASSERT( c.is_idle() );
 
@@ -1135,7 +1113,6 @@ namespace
    void run()
    {
       const auto info = internal::test_database();
-      check_start_failure( *connection::create( info ) );
       check_manual_transaction( *connection::create( info ) );
       check_null_access( *connection::create( info ) );
       check_expansion( *connection::create( info ) );

@@ -64,7 +64,7 @@ concept statement_type
 </details>
 
 The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.hpp>` and `<tao/pq.hpp>`.
-It constrains the statement argument of `execute()`, `execute_start()`, `stream_start()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
+It constrains the statement argument of `execute()`, `execute_start()`, `stream_start()`, transaction and pipeline `send()`, and the constructors and `start()` functions of `table_reader` and `table_writer`.
 
 * Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
 * [Prepared execution](#prepared-statements) accepts `tao::pq::prepared` and `tao::pq::prepared_literal`.
@@ -254,10 +254,10 @@ If your SQL needs a separate position for each element, use [`bind_range()`](#bi
 
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
-taoPQ checks the limit in `execute()`, `execute_start()`, `stream_start()`, `send()` and the COPY constructors and `start()` functions, for both ordinary SQL and prepared identifiers.
+taoPQ checks the limit in `execute()`, `execute_start()`, `stream_start()` and `send()` for both ordinary SQL and prepared identifiers.
 
 If the fixed arguments alone exceed the limit, the call is rejected during overload resolution.
-Generic code can test this with a dependent `requires` expression or, for COPY constructors, `std::constructible_from`.
+Generic code can test this with a dependent `requires` expression.
 For example, a pair of scalars fits alongside 65,533 fixed positions. Adding one more scalar exceeds the limit.
 
 Dynamic lists contribute their actual bound positions at runtime. Empty lists contribute no positions.

@@ -301,7 +301,7 @@ Keep borrowed inputs alive and unchanged throughout the indicated call, includin
 
 | Input | Required until |
 |---|---|
-| Statement, prepared identifier and parameters | The constructor or `start()` returns |
+| SQL text or prepared identifier | The constructor or `start()` returns |
 | Typed row arguments | `insert()` returns |
 | Encoded bytes | `insert_raw()` returns |
 
@@ -381,8 +381,6 @@ For example, 1,000 queued rows averaging 10 KiB each occupy about 9.8 MiB of pay
 A queue length limit gives little control over memory if row sizes vary widely.
 
 ## Synopsis
-
-Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
 
 [Start a transfer](#starting-a-transfer) with the current transaction and a COPY statement.
 Both reader and writer report the COPY width with [`columns()`](#starting-a-transfer).
@@ -611,27 +609,23 @@ Use `reader.as_container<std::vector<std::string>>()` to retain the strings or `
 ## Starting a transfer
 
 <details class="custom-block details">
-<summary><code>table_writer(tr, statement, args...) → table_writer</code></summary>
+<summary><code>table_writer(tr, statement) → table_writer</code></summary>
 
 ```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
+template< statement_type S >
 table_writer( const std::shared_ptr< transaction >& transaction,
-              S&& statement,
-              As&&... as );
+              S&& statement );
 ```
 
 </details>
 
 <details class="custom-block details">
-<summary><code>table_reader(tr, statement, args...) → table_reader</code></summary>
+<summary><code>table_reader(tr, statement) → table_reader</code></summary>
 
 ```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
+template< statement_type S >
 table_reader( const std::shared_ptr< transaction >& transaction,
-              S&& statement,
-              As&&... as );
+              S&& statement );
 ```
 
 </details>
@@ -666,8 +660,8 @@ void operator=( table_reader&& ) = delete;
 
 </details>
 
-Construct `table_writer(tr, statement, args...)` for COPY FROM STDIN or `table_reader(tr, statement, args...)` for COPY TO STDOUT.
-Both take `tr` by `const std::shared_ptr<transaction>&` and wait for COPY startup. See [COPY and query parameters](#copy-and-query-parameters) before passing statement arguments.
+Construct `table_writer(tr, statement)` for COPY FROM STDIN or `table_reader(tr, statement)` for COPY TO STDOUT.
+Both take `tr` by `const std::shared_ptr<transaction>&` and wait for COPY startup. See [COPY and query parameters](#copy-and-query-parameters) for ways to filter rows by runtime values.
 
 If a synchronous writer receives COPY TO STDOUT, taoPQ requests cancellation and drains the output before reporting the mismatch.
 If a synchronous reader receives COPY FROM STDIN, taoPQ aborts the input and propagates the server error.
@@ -676,7 +670,7 @@ The reader and writer are noncopyable and nonmovable. They retain the transactio
 Destruction can block. For an event loop use [`start()`](Nonblocking-COPY.md).
 After startup, `columns() const noexcept` returns the number of COPY columns as `std::size_t`.
 
-Pass the current transaction and the COPY statement to the reader or writer. Consume all pending results on its connection before starting COPY.
+Use the current transaction and consume all pending results on its connection before starting COPY.
 Keep pipeline mode off until the transfer finishes.
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements).
@@ -685,12 +679,12 @@ Passing a completed transaction or a parent with an active subtransaction throws
 
 A direct transaction can start COPY on an idle connection or inside a valid manual transaction. A database transaction or savepoint requires an active, uncommitted database transaction without errors.
 Both constructors reject an invalid transaction or pipeline state with `std::logic_error` and a closed connection with `tao::pq::connection_error`.
-These checks run before converting statement parameters or sending SQL. Pending results remain available to the caller.
+These checks run before sending SQL. Pending results remain available to the caller.
 
 ### COPY and query parameters
 
 PostgreSQL rejects query parameters in COPY, even inside `COPY (SELECT ...) TO STDOUT`.
-The reader and writer accept statement arguments and check the [parameter limit](Statement.md#positional-parameters) locally, before PostgreSQL sees the command.
+Both constructors and both `start()` functions take only the transaction and the COPY statement.
 
 * To load data, pass values to [`writer.insert()`](#writing-rows). The transferred rows do not count toward the statement parameter limit.
 * To filter rows by a runtime value, bind it in a [streaming SELECT](Transaction.md#streaming-query-results).
@@ -919,7 +913,7 @@ void insert( As&&... as );
 Use `writer.insert(values...)` to write one row from one or more values. It returns `void`. You cannot pass a [dynamic parameter list](Statement.md#dynamic-parameters) to `insert()`.
 
 Both writers require each argument to satisfy [`parameter_type_direct`](Parameter-Type-Conversion.md#checking-parameter-support) and support [COPY serialization](Parameter-Type-Conversion.md#array-and-copy-serialization) for every column.
-Missing support excludes the call at compile time. See [COPY and query parameters](#copy-and-query-parameters) for the distinction between row data and statement arguments.
+Missing support excludes the call at compile time.
 
 `writer.columns()` returns the number of columns PostgreSQL expects for this COPY statement, even after the writer finishes.
 `insert()` counts the columns contributed by each argument. For example, `writer.insert( std::tuple( "Morgan", 42 ) )` supplies two columns.

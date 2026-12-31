@@ -299,11 +299,8 @@ namespace
    {
       c.execute( "CREATE TEMP TABLE writer_start (value integer)" );
       const auto reject = []( const auto& tr, const std::string_view detail ) {
-         bool converted = false;
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", example::conversion_probe{ converted } ); }, detail );
-         TEST_ASSERT( !converted );
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", example::conversion_probe{ converted } ); }, detail );
-         TEST_ASSERT( !converted );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN" ); }, detail );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT" ); }, detail );
       };
       const auto direct = c.direct();
       direct->send( "SELECT 42" );

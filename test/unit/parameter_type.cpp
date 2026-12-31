@@ -490,16 +490,6 @@ namespace
       tr.send( prepared, optional_value{ 1 }, pair, rvalue{ std::in_place } );
       pool.execute( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
-      // Check C++ argument forwarding only. PostgreSQL rejects placeholders in COPY.
-      const auto parent = c.direct();
-      const example::number< false, false > sql_only{ 1 };
-      const auto copy_out = "COPY (SELECT $1::int, $2::int) TO STDOUT";
-      const auto copy_in = "COPY t FROM STDIN WHERE id BETWEEN $1 AND $2";
-      (void)tao::pq::table_reader( parent, copy_out, sql_only, rvalue{ std::in_place } );
-      (void)tao::pq::table_reader::start( parent, copy_out, sql_only, rvalue{ std::in_place } );
-      (void)tao::pq::table_writer( parent, copy_in, sql_only, rvalue{ std::in_place } );
-      (void)tao::pq::table_writer::start( parent, copy_in, sql_only, rvalue{ std::in_place } );
-
       writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
 

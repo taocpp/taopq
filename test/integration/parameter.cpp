@@ -539,9 +539,7 @@ namespace
       pipeline->consume_sync();
       pipeline->finish();
 
-      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT", saved );
-      TEST_ASSERT( reader.get_row() && ( reader.row().as< int >() == 42 ) );
-      TEST_ASSERT( !reader.get_row() );
+      TEST_ASSERT( c.execute( "SELECT 42", saved ).as< int >() == 42 );
    }
 
    void check_pool_parameters( const std::string& info )

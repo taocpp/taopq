@@ -19,7 +19,6 @@
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
-#include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
@@ -44,30 +43,28 @@ namespace tao::pq
       [[nodiscard]] auto insert_deadline( std::optional< std::size_t > columns = std::nullopt ) const -> internal::deadline;
       void write_data( std::string_view data, internal::deadline end );
 
-      template< statement_type S, typename... As >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
+      template< statement_type S >
+      table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( &end, checked.get(), std::forward< As >( as )... );
+         m_transaction->send_impl( &end, checked.get() );
          check_result( end );
       }
 
    public:
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
-         : table_writer( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
+      template< statement_type S >
+      table_writer( const std::shared_ptr< transaction >& transaction, S&& statement )
+         : table_writer( transaction, internal::checked_statement( statement ) )
       {}
 
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as ) -> nonblocking_table_writer
+      template< statement_type S >
+      [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement ) -> nonblocking_table_writer
       {
          const internal::checked_statement checked( statement );
          nonblocking_table_writer transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( nullptr, checked.get(), std::forward< As >( as )... );
+         transfer.guard().send_impl( nullptr, checked.get() );
          transfer.activate();
          return transfer;
       }

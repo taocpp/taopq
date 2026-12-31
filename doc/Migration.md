@@ -502,6 +502,15 @@ Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.m
 If your custom container provides both operations, [`as_container<C>()`](Result.md#insertion-requirements) now prefers `push_back(value)` over `insert(end(), value)`.
 Check that `push_back()` handles the converted value as intended, especially if only `insert()` accepts move-only elements.
 
+### COPY startup
+
+Pass only the transaction and SQL text or prepared identifier to the [`table_reader` and `table_writer` constructors](Bulk-Transfer.md#starting-a-transfer).
+Remove any additional arguments, including empty dynamic parameter lists.
+For example, replace `table_reader reader( tr, sql, params );` with `table_reader reader( tr, sql );` when `params` is empty.
+
+For [queries that need bound values](Bulk-Transfer.md#copy-and-query-parameters), use a streaming query or populate a temporary table before COPY.
+Keep passing row values to `writer.insert()`.
+
 ### Migrating earlier COPY reader code
 
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
@@ -731,6 +740,8 @@ If you caught `tao::pq::error` for pending results, unavailable chunk mode or in
 Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier exhaustion.
 
 ### COPY handles
+
+The [COPY startup change](#copy-startup) also applies to `table_reader::start(tr, statement)` and `table_writer::start(tr, statement)`.
 
 The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
 Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).

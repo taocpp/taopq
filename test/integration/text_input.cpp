@@ -104,6 +104,8 @@ namespace
          TEST_ASSERT( !converted );
          check_invalid( [ & ] { const table_reader reader( tr, sql ); } );
          check_invalid( [ & ] { const table_writer writer( tr, sql ); } );
+         check_invalid( [ & ] { std::ignore = table_reader::start( tr, sql ); } );
+         check_invalid( [ & ] { std::ignore = table_writer::start( tr, sql ); } );
       }
       {
          const auto pl = conn.pipeline();

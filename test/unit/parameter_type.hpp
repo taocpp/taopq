@@ -9,7 +9,6 @@
 
 #include <concepts>
 #include <cstddef>
-#include <memory>
 #include <string>
 #include <utility>
 
@@ -74,11 +73,6 @@ namespace tao::pq::test
       } == Expected );
       static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == Expected );
       static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == Expected );
-      using parent = const std::shared_ptr< transaction >&;
-      static_assert( std::constructible_from< table_reader, parent, const S&, As... > == Expected );
-      static_assert( std::constructible_from< table_writer, parent, const S&, As... > == Expected );
-      static_assert( requires( parent tr, const S& s ) { table_reader::start( tr, s, std::declval< As >()... ); } == Expected );
-      static_assert( requires( parent tr, const S& s ) { table_writer::start( tr, s, std::declval< As >()... ); } == Expected );
    }
 
    template< typename T, calls Expected, std::size_t Columns = 1 >

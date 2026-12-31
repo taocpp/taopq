@@ -26,6 +26,18 @@ namespace
    using tao::pq::prepared_literal;
    using namespace tao::pq::literals;
 
+   template< typename T, typename S, bool Expected >
+   consteval void check_copy_statement()
+   {
+      using parent = const std::shared_ptr< tao::pq::transaction >&;
+      static_assert( std::constructible_from< T, parent, S > == Expected );
+      static_assert( requires( parent tr, S&& s ) { T::start( tr, std::forward< S >( s ) ); } == Expected );
+      static_assert( !std::constructible_from< T, parent, S, int > );
+      static_assert( !std::constructible_from< T, parent, S, tao::pq::parameter& > );
+      static_assert( !requires( parent tr, S&& s ) { T::start( tr, std::forward< S >( s ), 42 ); } );
+      static_assert( !requires( parent tr, S&& s, tao::pq::parameter& p ) { T::start( tr, std::forward< S >( s ), p ); } );
+   }
+
    template< typename S, bool Expected >
    consteval auto check_statement_type() -> bool
    {
@@ -44,8 +56,8 @@ namespace
       static_assert( requires( transaction& tr, S&& s ) { tr.stream_start( { .rows_per_chunk = 2 }, std::forward< S >( s ) ); } == Expected );
       static_assert( requires( transaction& tr, S&& s ) { tr.send( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( pipeline& pl, S&& s ) { pl.send( std::forward< S >( s ) ); } == Expected );
-      static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, S > == Expected );
-      static_assert( std::constructible_from< table_writer, const std::shared_ptr< transaction >&, S > == Expected );
+      check_copy_statement< table_reader, S, Expected >();
+      check_copy_statement< table_writer, S, Expected >();
       return true;
    }
 

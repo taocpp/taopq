@@ -10,10 +10,8 @@ The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_star
 
 ## Operations
 
-Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
-
 See the [transfer lifecycle](Bulk-Transfer.md#transfer-lifecycle) for completion and transaction boundaries. Check the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
-`table_reader::start(tr, statement, args...)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
+For a current transaction `tr`, `table_reader::start(tr, statement)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
 Call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
 After progress, try the next step before waiting again. After startup, `columns() const` returns `std::size_t`.
 
@@ -51,29 +49,25 @@ The [COPY borrowing rules](Bulk-Transfer.md#ownership-and-lifetimes) apply. See 
 ## Starting a transfer
 
 <details class="custom-block details">
-<summary><code>table_reader::start(tr, statement, args...) → nonblocking_table_reader</code></summary>
+<summary><code>table_reader::start(tr, statement) → nonblocking_table_reader</code></summary>
 
 ```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
+template< statement_type S >
 [[nodiscard]] static auto start(
    const std::shared_ptr< transaction >& parent,
-   S&& statement,
-   As&&... as ) -> nonblocking_table_reader;
+   S&& statement ) -> nonblocking_table_reader;
 ```
 
 </details>
 
 <details class="custom-block details">
-<summary><code>table_writer::start(tr, statement, args...) → nonblocking_table_writer</code></summary>
+<summary><code>table_writer::start(tr, statement) → nonblocking_table_writer</code></summary>
 
 ```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
+template< statement_type S >
 [[nodiscard]] static auto start(
    const std::shared_ptr< transaction >& parent,
-   S&& statement,
-   As&&... as ) -> nonblocking_table_writer;
+   S&& statement ) -> nonblocking_table_writer;
 ```
 
 </details>
@@ -92,9 +86,8 @@ The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolut
 > [!WARNING]
 > On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
 
-Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor. The same [PostgreSQL restrictions on COPY parameters](Bulk-Transfer.md#copy-and-query-parameters) apply.
-The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
-The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
+Pass the current transaction and [SQL text or a prepared identifier](Statement.md#statement-types). The same [COPY parameter restrictions](Bulk-Transfer.md#copy-and-query-parameters) apply as for the blocking constructors.
+`start()` retains the transaction and submits the command immediately. Keep the statement text or prepared identifier valid and unchanged until `start()` returns, including during logging callbacks.
 
 Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
 Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
@@ -435,7 +428,7 @@ Calling a transfer operation recursively from another transfer operation also th
 Keep an explicit transaction alive and finish it separately. If transfer completion releases its [last owner](Transaction.md#mixing-synchronous-and-nonblocking-operations), taoPQ closes the connection to avoid a blocking rollback.
 After completion, [check the transaction before reuse](Bulk-Transfer.md#connection-reuse-and-retry-decisions). Polling, reading, writing or finishing again throws `std::logic_error`.
 
-* Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
+* Invalid statement text, invalid transaction order and pipeline mode cause rejection before submission and leave existing work alone.
 * A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.
 * A direction mismatch closes the connection.
 * A transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.

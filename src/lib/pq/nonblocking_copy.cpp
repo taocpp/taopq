@@ -63,7 +63,7 @@ namespace tao::pq
             if( m_access.active() ) {
                return m_access.release();
             }
-            // Conversion can fail before successful submission activates COPY.
+            // Submission can fail before the transfer acquires exclusive access.
             return nonblocking_guard( m_guard->connection() );
          }
 

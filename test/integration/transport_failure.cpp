@@ -27,6 +27,7 @@ namespace
       flush,
       flush_pending,
       input,
+      send_prepared,
       chunk_mode,
       cancel_create,
       cancel_start,
@@ -56,6 +57,15 @@ extern "C" auto taopq_test_cancel_start( PGcancelConn* c ) -> int
       return 0;
    }
    return PQcancelStart( c );
+}
+
+extern "C" auto taopq_test_send_prepared( PGconn* c, const char* name, int count, const char* const* values, const int* lengths, const int* formats, int format ) -> int
+{
+   if( inject == fault::send_prepared ) {
+      inject = fault::none;
+      return PQsendQuery( c, nullptr );
+   }
+   return PQsendQueryPrepared( c, name, count, values, lengths, formats, format );
 }
 
 extern "C" auto taopq_test_chunk_mode( PGconn* c, int rows ) -> int
@@ -191,6 +201,27 @@ namespace
       TEST_ASSERT( c.try_flush() );
       TEST_ASSERT( status == 0 );
       c.set_log_handler( nullptr );
+   }
+
+   void check_copy_submission( connection& c )
+   {
+      const auto id = c.prepare( "copy_out", "COPY (SELECT 42) TO STDOUT" );
+      auto tr = c.transaction();
+      const auto fail = [ & ] {
+         inject = fault::send_prepared;
+         expect< connection_error >( [ & ] { return table_reader::start( tr, id ); } );
+         TEST_ASSERT( inject == fault::none );
+      };
+      fail();
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+
+      // Dropping the last owner during submission must not cause a blocking rollback.
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query_prepared.before = [ & ]( const auto&... ) { tr.reset(); };
+      c.set_log_handler( logger );
+      fail();
+      TEST_ASSERT( !tr && !c.is_open() );
    }
 
    void check_copy_flush( connection& c, const fault failure )
@@ -555,6 +586,7 @@ namespace
       for( const bool read_result : { false, true } ) {
          check_pipeline_abandonment( *pool->connection(), read_result );
       }
+      check_copy_submission( *connection::create( info ) );
       check_copy_flush( *connection::create( info ), fault::flush_pending );
       check_copy_flush( *connection::create( info ), fault::flush );
       check_copy_end_flush( *connection::create( info ), false );
