@@ -396,6 +396,9 @@ Pass the size explicitly when [writing a mutable character array](Large-Object.m
 For custom buffers that provide only `data()` and `size()`, replace `object.write(buffer)` with `object.write(buffer.data(), buffer.size())`.
 For contiguous, sized ranges, check the byte count if `std::ranges::size(buffer)` differs from `std::size(buffer)`. To preserve the previous selection, use `object.write(std::data(buffer), std::size(buffer))`.
 
+Pass byte pointers and spans directly. Replace `object.read({ptr, size})` with `object.read(ptr, size)` and `object.read({first, last})` with `object.read(std::span(first, last))`.
+Replace `object.write({ptr}, size)` with `object.write(ptr, size)`. If a wrapper relied on implicit conversion to `std::span<std::byte>` or `const std::byte*`, convert it explicitly.
+
 ## Results and COPY
 
 ### Borrowing from results

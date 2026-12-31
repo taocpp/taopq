@@ -12,7 +12,6 @@
 #include <ios>
 #include <memory>
 #include <ranges>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -81,25 +80,10 @@ namespace tao::pq
       [[nodiscard]] auto read( char* data, const std::size_t size ) -> std::size_t;
       void write( const char* data, const std::size_t size );
 
-      [[nodiscard]] auto read( std::nullptr_t, const std::size_t size ) -> std::size_t
-      {
-         return read( static_cast< char* >( nullptr ), size );
-      }
-
-      void write( std::nullptr_t, const std::size_t size )
-      {
-         write( static_cast< const char* >( nullptr ), size );
-      }
-
       template< internal::writable_byte T >
       [[nodiscard]] auto read( T* data, const std::size_t size ) -> std::size_t
       {
          return read( reinterpret_cast< char* >( data ), size );
-      }
-
-      [[nodiscard]] auto read( const std::span< std::byte > data ) -> std::size_t
-      {
-         return read( data.data(), data.size() );
       }
 
       template< internal::binary_range R >
@@ -107,11 +91,6 @@ namespace tao::pq
       [[nodiscard]] auto read( R&& data ) -> std::size_t
       {
          return read( std::ranges::data( data ), std::ranges::size( data ) );
-      }
-
-      void write( const std::byte* data, const std::size_t size )
-      {
-         write( reinterpret_cast< const char* >( data ), size );
       }
 
       template< typename T = binary >

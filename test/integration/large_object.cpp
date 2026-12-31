@@ -591,6 +591,13 @@ namespace
       TEST_ASSERT( object.read( buffer ) == 1 );
       TEST_ASSERT( object.read( buffer ) == 0 );
       TEST_ASSERT( buffer == std::vector< unsigned char >{ 0xff, 42, 42 } );
+
+      const std::array payload{ std::byte{ 0 }, std::byte{ 0xff } };
+      object.write( payload.data(), payload.size() );
+      object.seek( -2, std::ios::end );
+      std::array< std::byte, 2 > output{};
+      TEST_ASSERT( object.read( std::span( output.data(), output.size() ) ) == output.size() );
+      TEST_ASSERT( output == payload );
    }
 
    void check_buffers( tao::pq::connection& conn )

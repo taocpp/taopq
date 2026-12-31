@@ -290,8 +290,6 @@ A zero-length read returns zero or an empty result. A zero-length write does not
 
 ```c++
 void write( const char* data, const std::size_t size );
-void write( std::nullptr_t, const std::size_t size );
-void write( const std::byte* data, const std::size_t size );
 void write( std::nullptr_t );
 template< internal::binary_element T >
 void write( const T* data, const std::size_t size );
@@ -306,13 +304,13 @@ Call `write()` to [send bytes➚](https://www.postgresql.org/docs/current/lo-int
 
 | Call | Accepted input |
 |---|---|
-| `write(data, size)` | `const char*`, `const std::byte*` or a pointer to another non-volatile one-byte object, with a `std::size_t` byte count |
+| `write(data, size)` | A pointer to non-volatile one-byte elements and a `std::size_t` byte count |
 | `write(buffer)` | A C string or a contiguous, sized range of one-byte elements |
 | `write(nullptr)` | The `std::nullptr_t` overload throws `std::invalid_argument`. |
-| `write(nullptr, size)` | The `std::nullptr_t` overload accepts only a [zero count](#buffer-lifetimes-and-empty-transfers). |
+| `write(nullptr, size)` | [Zero count only](#buffer-lifetimes-and-empty-transfers) |
 
 With a pointer and a size, `write()` writes exactly `size` bytes, including any NULs.
-The pointer template accepts non-volatile object types of size one, such as `unsigned char`.
+The pointer template accepts types such as `std::byte` and `unsigned char`.
 
 The one-argument template takes a forwarding reference (`T&&`). The buffer type determines the length.
 
@@ -344,12 +342,8 @@ Some data may already have been written. Roll back the transaction to discard it
 ```c++
 [[nodiscard]] auto read( char* data, const std::size_t size )
    -> std::size_t;
-[[nodiscard]] auto read( std::nullptr_t, const std::size_t size )
-   -> std::size_t;
 template< internal::writable_byte T >
 [[nodiscard]] auto read( T* data, const std::size_t size )
-   -> std::size_t;
-[[nodiscard]] auto read( const std::span< std::byte > data )
    -> std::size_t;
 template< internal::binary_range R >
    requires std::ranges::borrowed_range< R >
@@ -386,10 +380,10 @@ Call `read()` to [fetch bytes➚](https://www.postgresql.org/docs/current/lo-int
 |---|---|---|
 | `read<T>(size)` | New owning value | `T`, default `binary` |
 | `read(data, size)` | `char*` or another writable byte pointer | `std::size_t` byte count |
-| `read(nullptr, size)` | `std::nullptr_t`, [zero count only](#buffer-lifetimes-and-empty-transfers) | `std::size_t` zero |
-| `read(buffer)` | `std::span<std::byte>` or a writable borrowed range | `std::size_t` byte count |
+| `read(nullptr, size)` | [Zero count only](#buffer-lifetimes-and-empty-transfers) | `std::size_t` zero |
+| `read(buffer)` | A contiguous, sized borrowed range of writable bytes | `std::size_t` byte count |
 
-The pointer overloads read up to `size` bytes. The span overload takes its span by value. The range template takes a forwarding reference (`R&&`). Both use the current size of a contiguous, sized buffer.
+The pointer overloads read up to `size` bytes. The range template takes a forwarding reference (`R&&`) and reads up to the current size of the range.
 Both accept writable elements of type `std::byte`, `char`, `signed char`, `unsigned char` or `char8_t`. Const or volatile elements, `bool`, enums other than `std::byte` and arbitrary one-byte structs are excluded.
 Pass an lvalue such as a built-in array, `std::array`, `std::string`, `std::vector<unsigned char>` or `tao::pq::binary`. Temporary borrowed ranges such as writable subspans also work. Temporary owning containers are rejected.
 
