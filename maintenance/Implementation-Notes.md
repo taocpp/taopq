@@ -223,9 +223,9 @@ The [result integration test](../test/integration/result.cpp) checks that those 
 [`internal::result_container`](../include/tao/pq/result_traits.hpp) checks construction, conversion of `C::value_type` from the appropriate row type and the insertion operation used by `internal::collect_row()`.
 Both paths validate the column count before collecting any rows, even for empty input.
 
-Row collection and [array decoding](../include/tao/pq/result_traits_array.hpp) share `internal::transferable_result_element`.
-For the [listed standard containers](../doc/Result.md#container-conversions) with `std::allocator`, insertion constructs a stored element from `value_type&&`. Check the complete value type, including a map's const key.
-Custom containers can consume a prvalue directly, and allocator-aware construction can work for an otherwise immovable element.
+For row collection and [array decoding](../include/tao/pq/result_traits_array.hpp), check insertion with the converted expression itself.
+A custom container can consume a prvalue directly, and allocator-aware construction can work for an otherwise immovable element.
+Callers are responsible for the [container's insertion requirements](../doc/Result.md#insertion-requirements).
 
 Use `push_back()` for `std::vector` and `std::deque` because positional insertion can require assignment even at the end.
 Keep `insert()` with an end hint for other containers, including custom containers that also provide `push_back()`.

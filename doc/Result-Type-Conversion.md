@@ -232,9 +232,8 @@ The following requirements apply at every dimension.
 * taoPQ passes each converted value directly to `c.push_back(value)` if available, otherwise to `c.insert(value)`. It ignores the return value.
   At least one call must be valid without an insertion hint. The container must not retain references to temporary elements or their input text.
 
-For the built-in array containers with `std::allocator`, taoPQ applies the same [element construction check](Result.md#container-conversions) as for row collection.
-For example, if `T` cannot be constructed from `T&&`, `tao::pq::result_type< std::vector< T > >` is false even when a single field can be converted directly to `T`.
-A custom container can consume an immovable element by value. The constraints cannot check requirements inside operation bodies, such as allocator construction, comparison or hashing.
+As with [row collection](Result.md#insertion-requirements), your types must meet the container's insertion requirements.
+For example, `tao::pq::result_type<std::vector<T>>` can be true even when the vector cannot construct an element from the converted `T`.
 
 ### Explicit array bounds
 

@@ -39,7 +39,6 @@ namespace tao::pq
       concept array_result_type = pq::is_array_result< T > &&
                                   result_type_direct< typename T::value_type > &&
                                   result_traits_self_contained< typename T::value_type > &&
-                                  transferable_result_element< T > &&
                                   std::is_default_constructible_v< T > && std::is_convertible_v< T&&, T > &&
                                   ( array_push_back< T > || requires( T& container, const char* value ) {
                                      container.insert( result_traits< typename T::value_type >::from( value ) );

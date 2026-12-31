@@ -788,21 +788,18 @@ For each row, taoPQ passes the freshly converted value directly to the container
 
 `std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
 
-For `std::vector`, `std::deque`, `std::list` and the standard set and map families (including unordered and multi variants) with `std::allocator`, taoPQ checks that `C::value_type` can be constructed from an rvalue of that type.
-This allows an explicit move constructor or a copy constructor when overload resolution selects it.
-For a map, the check applies to `std::pair< const K, V >`. A move-only key can prevent insertion even when a row can initialize the pair.
+Your types must meet the container's requirements for element construction, comparison and hashing.
+For example, `std::map<K, V>` stores `std::pair<const K, V>`. A move-only key can prevent insertion even when a row can initialize the pair.
 The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion for the entire pair can supply a reference as `V`.
-Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
 
-A custom container can consume the converted value directly, and a different allocator can supply its own construction rules.
-Your container and element types must meet any requirements inside the implementation of the operations, including allocator construction, comparison and hashing.
-The constraints cannot verify all of these requirements.
+Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
 
 <a id="checking-container-support-in-generic-code"></a>
 
 ### Container support
 
-In generic code, use a dependent `requires` expression to check whether `as_container<C>()` supports a given container.
+In generic code, use a dependent `requires` expression to check the constraints on `as_container<C>()`.
+The check can succeed even when the container's insertion code fails to compile.
 Supply a valid container type. Instantiating an invalid type such as `std::vector<const int>` can cause a compilation error even inside `requires`.
 
 ```c++

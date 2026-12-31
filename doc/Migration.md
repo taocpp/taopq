@@ -705,6 +705,9 @@ When a custom conversion returns a reference, [`rows.iter<T>()`](Result.md#typed
 A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
 Earlier revisions copied or moved the referenced object. If you relied on a copy, use `for( auto item : rows.iter< const widget& >() )` for a copyable `widget`. The view does not cache the conversion or extend the object's lifetime.
 
+If you use `requires` on [`as_container<C>()`](Result.md#container-support) or `result_type<C>` for [SQL arrays](Result-Type-Conversion.md#array-result-containers) to select a fallback, check the container's element requirements separately.
+With immovable elements or move-only map keys, these probes can now succeed even when the insertion code fails to compile.
+
 If you specialize `result_traits<std::optional<std::string>>`, array decoding now calls your conversion for non-null elements too.
 Single-element tuple result traits no longer expose `DT`. Use `std::remove_cv_t` on the element type.
 

@@ -362,7 +362,6 @@ namespace
       using value = example::allocated_int;
       using values = std::pmr::vector< value >;
       static_assert( !std::is_move_constructible_v< value > );
-      static_assert( !tao::pq::result_type< std::vector< value > > );
       static_assert( check_result< values, direct, self_contained >() );
       static_assert( check_result< example::sum, direct, self_contained >() );
       const auto check = []( const values& v ) {

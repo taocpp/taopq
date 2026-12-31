@@ -322,7 +322,6 @@ namespace example
 
       auto operator=( const immovable& ) -> immovable& = delete;
       auto operator=( immovable&& ) -> immovable& = delete;
-      auto operator<=>( const immovable& ) const = default;
 
       static auto from_taopq( int ) -> immovable
       {
@@ -346,17 +345,8 @@ namespace example
    {
       move_only() = default;
       explicit move_only( move_only&& ) = default;
-      auto operator<=>( const move_only& ) const = default;
 
       static auto from_taopq( int ) -> move_only;
-   };
-
-   struct hash
-   {
-      auto operator()( const auto& ) const noexcept -> std::size_t
-      {
-         return 0;
-      }
    };
 
    struct nullable_immovable
@@ -933,7 +923,9 @@ namespace
    static_assert( self_contained_result_type< example::wrapped_length > );
 
    static_assert( check_result< example::immovable, direct, self_contained >() );
+   static_assert( !std::move_constructible< example::move_only > );
    static_assert( check_with_optional< example::move_only, direct, self_contained >() );
+   static_assert( self_contained_result_type< std::pair< const example::move_only, int > > );
    static_assert( check_with_optional< example::nullable, nullable_direct, self_contained >() );
 
    static_assert( check_result< example::both_conversions, direct, borrowed >() );
@@ -1136,13 +1128,6 @@ static_assert( check_iteration_type< example::immovable& >() );
 static_assert( check_iteration_type< const example::immovable& >() );
 static_assert( check_iteration_type< example::immovable&& >() );
 
-static_assert( !tao::pq::result_type< std::vector< example::immovable > > );
-static_assert( !tao::pq::result_type< std::list< example::immovable > > );
-static_assert( !tao::pq::result_type< std::set< example::immovable > > );
-static_assert( !tao::pq::result_type< std::unordered_set< example::immovable, example::hash > > );
-static_assert( !tao::pq::result_type< std::vector< std::list< example::immovable > > > );
-static_assert( !std::move_constructible< example::move_only > );
-
 template< typename Reader >
 consteval auto check_containers() -> bool
 {
@@ -1151,24 +1136,6 @@ consteval auto check_containers() -> bool
       { r.template as_container< std::vector< probe > >() } -> std::same_as< std::vector< probe > >;
       { r.template as_container< std::map< int, probe > >() } -> std::same_as< std::map< int, probe > >;
    } );
-
-   using value = example::immovable;
-   static_assert( !accepts_container< Reader, std::vector< value > > );
-   static_assert( !accepts_container< Reader, std::deque< value > > );
-   static_assert( !accepts_container< Reader, std::list< value > > );
-   static_assert( !accepts_container< Reader, std::set< value, std::greater<> > > );
-   static_assert( !accepts_container< Reader, std::multiset< value > > );
-   static_assert( !accepts_container< Reader, std::unordered_set< value, example::hash > > );
-   static_assert( !accepts_container< Reader, std::unordered_multiset< value, example::hash > > );
-
-   // A row can initialize the const key, but the resulting pair cannot be moved into a map.
-   using key = example::move_only;
-   static_assert( tao::pq::self_contained_result_type< std::pair< const key, int > > );
-   static_assert( accepts_container< Reader, std::map< int, key > > );
-   static_assert( !accepts_container< Reader, std::map< key, int > > );
-   static_assert( !accepts_container< Reader, std::multimap< key, int, std::greater<> > > );
-   static_assert( !accepts_container< Reader, std::unordered_map< key, int, example::hash > > );
-   static_assert( !accepts_container< Reader, std::unordered_multimap< key, int, example::hash > > );
 
    static_assert( !accepts_container< Reader, std::array< int, 3 > > );
    static_assert( !accepts_container< Reader, std::forward_list< int > > );
@@ -1218,6 +1185,7 @@ namespace
    static_assert( collects_from_both< std::pmr::vector< int > > );
    static_assert( collects_from_both< std::pmr::map< int, int, std::greater<> > > );
    static_assert( collects_from_both< std::map< const int, const int > > );
+   static_assert( collects_from_both< std::map< int, example::move_only > > );
 
    // A custom conversion can supply the entire map entry, including a reference.
    static_assert( !result_type< example::map_key > );
