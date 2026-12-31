@@ -239,9 +239,9 @@ namespace
          using value = std::optional< array >;
          const std::vector< value > expected{ array{ 1, 0, 2, 4 }, array{ 42, 1701 }, array{ std::nullopt }, array{}, std::nullopt };
          const std::string sql = "SELECT a FROM tao_array_test ORDER BY cardinality(a) DESC NULLS LAST";
-         TEST_ASSERT( connection->execute( sql ).vector< value >() == expected );
+         TEST_ASSERT( connection->execute( sql ).as_container< std::vector< value > >() == expected );
          tao::pq::table_reader reader( connection->direct(), "COPY (" + sql + ") TO STDOUT" );
-         TEST_ASSERT( reader.vector< value >() == expected );
+         TEST_ASSERT( reader.as_container< std::vector< value > >() == expected );
       }
 
       {
@@ -349,7 +349,7 @@ namespace
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", 8 );
 
          const auto result = connection->execute( "SELECT * FROM tao_array_test WHERE a = ANY( $1 ) ORDER BY a", std::array{ 2, 3, 5, 6, 9 } );
-         TEST_ASSERT( result.vector< int >() == std::vector< int >{ 2, 3, 5, 6 } );
+         TEST_ASSERT( result.as_container< std::vector< int > >() == std::vector< int >{ 2, 3, 5, 6 } );
       }
    }
 

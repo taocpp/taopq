@@ -389,7 +389,7 @@ namespace
          TEST_ASSERT( !reader.has_row() );
          TEST_ASSERT( none.begin() == none.end() );
          TEST_ASSERT( reader.has_row() && ( reader.row().as< int >() == 1 ) );
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2, 3, 4 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 2, 3, 4 } );
       }
       {
          pq::table_reader reader( c.direct(), sql );
@@ -401,14 +401,14 @@ namespace
          // The final increment fetched the third row without yielding it.
          TEST_ASSERT( ( count == 2 ) && reader.has_row() );
          TEST_ASSERT( reader.row().as< int >() == 3 );
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 4 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 4 } );
       }
       {
          pq::table_reader reader( c.direct(), sql );
          for( int i = 0; ( i < 2 ) && reader.get_row(); ++i ) {
             TEST_ASSERT( reader.row().as< int >() == ( i + 1 ) );
          }
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 3, 4 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 3, 4 } );
       }
    }
 
@@ -520,14 +520,14 @@ namespace
       TEST_THROWS( zero_columns[ 0 ].at( 0 ) );
       TEST_THROWS( zero_columns[ 0 ].slice( 0, 1 ) );
       TEST_THROWS( zero_columns[ 0 ].slice( std::numeric_limits< std::size_t >::max(), 1 ) );
-      TEST_THROWS( zero_columns.vector< int >() );
+      TEST_THROWS( zero_columns.as_container< std::vector< int > >() );
 
       const auto command = c->execute( "RESET application_name" );
       TEST_ASSERT( command.columns() == 0 );
       TEST_ASSERT( command.empty() );
       TEST_ASSERT( command.begin() == command.end() );
       TEST_ASSERT( command.rbegin() == command.rend() );
-      TEST_THROWS( command.vector< int >() );
+      TEST_THROWS( command.as_container< std::vector< int > >() );
       TEST_THROWS( command.at( 0 ) );
 
       const auto rows = c->execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12)" );

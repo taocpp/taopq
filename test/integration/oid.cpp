@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <ios>
+#include <map>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -139,7 +140,7 @@ namespace
       }
       TEST_ASSERT( writer.commit() == ids.size() );
       tao::pq::table_reader reader( tr, "COPY (SELECT id FROM oid_values ORDER BY position) TO STDOUT" );
-      TEST_ASSERT( reader.vector< std::optional< oid > >() == ids );
+      TEST_ASSERT( reader.as_container< std::vector< std::optional< oid > > >() == ids );
    }
 
    void check_large_object( tao::pq::connection& c )
@@ -166,11 +167,12 @@ namespace
       check_copy( *connection );
       check_large_object( *connection );
       const auto version = connection->server_version();
+      using type_info = std::tuple< Oid, Oid, std::string, Oid >;
       const auto catalog = connection->execute( "SELECT t.typname, t.oid, a.oid, a.typname, a.typelem FROM pg_catalog.pg_type t "
                                                 "JOIN pg_catalog.pg_type a ON a.oid = t.typarray "
                                                 "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                                                 "WHERE n.nspname = 'pg_catalog'" )
-                              .map< std::string, std::tuple< Oid, Oid, std::string, Oid > >();
+                              .as_container< std::map< std::string, type_info > >();
 
       const auto check = [ & ]( const std::string& name, const oid type, const oid array ) {
          const auto& [ type_id, array_id, array_name, element_id ] = catalog.at( name );

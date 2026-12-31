@@ -7,12 +7,10 @@
 
 #include <cstddef>
 #include <format>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include <libpq-fe.h>
 
@@ -25,7 +23,6 @@
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_optional.hpp>
-#include <tao/pq/result_traits_pair.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/text_type.hpp>
 
@@ -265,28 +262,6 @@ namespace tao::pq
       template< typename T >
          requires( !self_contained_result_type< typename T::value_type > )
       auto as_container() const&& = delete;
-
-      template< internal::vector_element T, typename... Ts >
-         requires internal::result_container< std::vector< T, Ts... >, row >
-      [[nodiscard]] auto vector() const& -> std::vector< T, Ts... >
-      {
-         return as_container< std::vector< T, Ts... > >();
-      }
-
-      template< internal::vector_element T, typename... Ts >
-         requires( !self_contained_result_type< T > )
-      auto vector() const&& = delete;
-
-      template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires internal::result_container< std::map< K, V, Ts... >, row >
-      [[nodiscard]] auto map() const& -> std::map< K, V, Ts... >
-      {
-         return as_container< std::map< K, V, Ts... > >();
-      }
-
-      template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires( !self_contained_result_type< typename std::map< K, V, Ts... >::value_type > )
-      auto map() const&& = delete;
 
       [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*
       {

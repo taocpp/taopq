@@ -93,7 +93,7 @@ exceptions explicitly. Preserve scope in summaries and examples.
   [selecting a field](../doc/Result.md#selecting-a-field). Put call summaries
   near the start of each entry so readers can compare them quickly.
 - For expandable declarations, show the common call and its result in the
-  summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
+  summary, as in `result.as_container<C>() → C`. Include the receiver
   and arguments for member calls. Name the operations so readers can find
   them by searching. Group calls only when the same result applies. Explain
   the shorthand in the [API index](../doc/API.md#reading-the-reference).

@@ -108,12 +108,9 @@ namespace tao::pq::test
       static_assert( result_type< values > == ( result_type_direct< T > && owns ) );
       static_assert( requires( const result& rows ) {
          { rows.as_container< values >() } -> std::same_as< values >;
-         { rows.vector< T >() } -> std::same_as< values >;
       } );
       static_assert( requires( const result& rows ) { std::move( rows ).as_container< values >(); } == owns );
-      static_assert( requires( const result& rows ) { std::move( rows ).vector< T >(); } == owns );
       static_assert( requires( table_reader& reader ) { reader.as_container< values >(); } == ( copy && owns ) );
-      static_assert( requires( table_reader& reader ) { reader.vector< T >(); } == ( copy && owns ) );
       return true;
    }
 

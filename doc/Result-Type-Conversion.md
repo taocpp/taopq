@@ -70,7 +70,7 @@ const auto rows = connection->execute(
 using item = std::pair< std::string, unsigned >;
 std::vector< item > items;
 try {
-   items = rows.vector< item >();
+   items = rows.as_container< std::vector< item > >();
 }
 catch( const tao::pq::conversion_error& e ) {
    const auto& d = e.diagnostics;
@@ -270,7 +270,7 @@ For [COPY fields](Bulk-Transfer.md#sql-null-and-field-text), both conversions sc
 > Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
 > Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
 
-Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
+Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For `as_container<C>()`, this applies to the container's `value_type`.
 You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data, so use any borrowed value before the full expression ends.
 [Typed iteration](Result.md#typed-iteration) on a non-const temporary returns a view that owns the result. Keep that view alive while using values that borrow from it.
 
@@ -278,7 +278,7 @@ You can also select a row or field with `operator[]` or `at()`. Conversions thro
 const auto rows = connection->execute(
    "SELECT name FROM users" );
 // Each name borrows its storage from rows.
-const auto names = rows.vector< std::string_view >();
+const auto names = rows.as_container< std::vector< std::string_view > >();
 
 const auto array = connection->execute(
    "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
@@ -286,7 +286,7 @@ const auto values = array.as< std::vector< std::string > >();
 ```
 
 These two conversions have different lifetime requirements.
-`rows.vector<T>()` converts each row directly from the query result.
+`rows.as_container<std::vector<T>>()` converts each row directly from the query result.
 `array.as< std::vector< T > >()` decodes a single SQL array, using temporary storage for each element.
 For that reason, SQL array elements must be self-contained even when you keep the original result alive.
 This rule applies at every nesting level.
@@ -354,7 +354,7 @@ using entry = std::pair< int, std::optional< address > >;
 const auto entries = connection->execute(
    "SELECT u.id, a.street, a.city FROM users u "
    "LEFT JOIN addresses a ON a.user_id = u.id" )
-   .vector< entry >();
+   .as_container< std::vector< entry > >();
 ```
 
 | Street | City | Address |

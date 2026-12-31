@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <deque>
 #include <list>
+#include <map>
 #include <memory_resource>
 #include <optional>
 #include <string>
@@ -346,7 +347,8 @@ namespace
    {
       const std::string sql = "SELECT * FROM (VALUES (1, NULL::int), (2, 39)) AS t(id, extra) ORDER BY id";
       const auto result = connection.execute( sql );
-      const auto names = result.vector< std::pair< int, std::optional< example::named_value > > >();
+      using entry = std::pair< int, std::optional< example::named_value > >;
+      const auto names = result.as_container< std::vector< entry > >();
       TEST_ASSERT( ( names.size() == 2 ) && !names.front().second );
       const auto& extra = names.back().second;
       TEST_ASSERT( extra && ( extra->name == "extra" ) && ( extra->value == 39 ) );
@@ -373,8 +375,8 @@ namespace
       const auto collected = rows.as_container< example::sum >();
       TEST_ASSERT( ( collected.reserved == rows.size() ) && ( collected.total == 42 ) );
       TEST_ASSERT( copy().as_container< example::sum >().total == 42 );
-      check( rows.vector< value, value::allocator_type >() );
-      check( copy().vector< value, value::allocator_type >() );
+      check( rows.as_container< values >() );
+      check( copy().as_container< values >() );
 
       const auto array = connection.execute( "SELECT ARRAY[13, 29]" );
       TEST_ASSERT( array.as< example::sum >().total == 42 );
@@ -396,8 +398,8 @@ namespace
          TEST_ASSERT( ( entries[ 1 ].id == 2 ) && ( entries[ 1 ].name == "two" ) );
          TEST_ASSERT( ( entries[ 2 ].id == 2 ) && ( entries[ 2 ].name == "two" ) );
       };
-      check_entries( result.vector< entry >() );
-      check_entries( copy().vector< entry >() );
+      check_entries( result.as_container< std::vector< entry > >() );
+      check_entries( copy().as_container< std::vector< entry > >() );
       check_entries( result.as_container< std::deque< entry > >() );
       check_entries( copy().as_container< std::deque< entry > >() );
 
@@ -486,7 +488,7 @@ namespace
       for( const auto row : reader ) {
          check_row( row );
       }
-      const auto rows = tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ).vector< record >();
+      const auto rows = tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ).as_container< std::vector< record > >();
       TEST_ASSERT( ( rows.size() == 3 ) && !std::get< 1 >( rows.front() ) );
       TEST_ASSERT( std::get< 1 >( rows.back() ) == details{ { 42 }, 7 } );
 
@@ -539,7 +541,7 @@ namespace
          const auto view = result.as< example::entry< std::string_view > >();
          TEST_ASSERT( view.name == name );
          TEST_ASSERT( view.name.data() == result.get( 0, 1 ) );
-         TEST_ASSERT( result.map< int, std::string >().at( id ) == name );
+         TEST_ASSERT( result.as_container< std::map< int, std::string > >().at( id ) == name );
          TEST_ASSERT( result.as< example::label >().text == "42 Aurora" );
 
          using entries = std::list< example::entry< std::string > >;

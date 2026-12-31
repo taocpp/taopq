@@ -39,10 +39,10 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 | Zero or one row with a non-null integer | `r.optional<int>()` | An empty optional means no row. A NULL field throws. |
 | One row with a nullable integer | `r.as<std::optional<int>>()` | An empty optional means SQL NULL. |
 | Either kind of absence | `r.optional<std::optional<int>>()` | [Test the outer optional first](Result-Type-Conversion.md#composing-optional-results). |
-| One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.vector<int>()` for one integer per row. |
-| Many rows | `r.iter<T>()` or `r.vector<T>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
+| One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.as_container<std::vector<int>>()` for one integer per row. |
+| Many rows | `r.iter<T>()` or `r.as_container<C>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
 
-Both `iter<T>()` and `vector<T>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
+Both `iter<T>()` and `as_container<C>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
 
 For named fields, check [case and quoting](Result.md#column-names). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
 

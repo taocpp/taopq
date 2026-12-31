@@ -260,7 +260,7 @@ namespace
 
          table_reader reader( tr, "COPY (SELECT 42) TO STDOUT" );
          check_rejected< std::logic_error >( tr );
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
          tr->commit();
          check_rejected< std::logic_error >( tr );
       }
@@ -424,7 +424,7 @@ namespace
       pl->finish();
       table_reader reader( tr, "COPY (SELECT 42) TO STDOUT" );
       reject();
-      TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+      TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
       conn.reset_log_handler();
       TEST_ASSERT( object.tell() == 0 );
       object.close();

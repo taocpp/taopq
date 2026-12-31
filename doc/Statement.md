@@ -241,7 +241,7 @@ const auto matches = connection->execute(
    "SELECT name FROM readers "
    "WHERE name = ANY($1) ORDER BY name",
    names )
-   .vector< std::string >();  // "Ada", "Grace"
+   .as_container< std::vector< std::string > >();  // "Ada", "Grace"
 ```
 
 An empty vector matches no rows. Repeating a name does not duplicate a matching row. The `ORDER BY` clause determines the output order.

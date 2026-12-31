@@ -155,7 +155,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Check row and column counts | [`expect_rows`, `expect_columns`, `expect_rows_affected`](Result.md#explicit-result-assertions) |
 | Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
 | Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
-| Collect rows | [`as_container`](Result.md#collecting-into-a-container) · [`vector`, `map`](Result.md#vector-and-map-shortcuts) |
+| Collect rows | [`as_container`](Result.md#collecting-into-a-container) |
 | Stream rows or chunks | [Choose a streaming mode after `send()`](Transaction.md#streaming-query-results) |
 | Iterate | [`begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin`, `crend`](Result.md#row-and-field-iterators) |
 | Inspect metadata | [`parameters`, `result::parameter_type`](Result.md#prepared-statement-parameters) · [`type`, `type_modifier`, `table`, `table_column`](Result.md#column-metadata) |
@@ -250,7 +250,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Finish writing | [`commit`](Bulk-Transfer.md#checking-the-final-response) · [`abort`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | Read rows | [`get_row`, `row`, `has_row`](Bulk-Transfer.md#reading-the-next-row) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) |
 | Finish reading | [`drain`, `cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
-| Collect remaining rows | [`as_container`, `vector`, `map`](Bulk-Transfer.md#collecting-rows) |
+| Collect remaining rows | [`as_container`](Bulk-Transfer.md#collecting-rows) |
 | Decode a line | [`get_raw_data`, `parse_row`, `has_row`](Bulk-Transfer.md#accessing-copy-fields-directly) |
 | Select fields | [`table_row::fields`](Bulk-Transfer.md#accessing-copy-fields-directly) · [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |
 | Convert rows | [`as`, `get`, `optional`](Bulk-Transfer.md#converting-rows-and-slices) |

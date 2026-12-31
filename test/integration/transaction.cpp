@@ -339,7 +339,7 @@ namespace
 
       tao::pq::table_reader reader( parent, "COPY (SELECT 42) TO STDOUT" );
       expect_logic_error( "current COPY transfer", [ & ] { parent->rollback(); } );
-      TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+      TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
 
       parent->send( "SELECT 42" );
       expect_logic_error( "savepoint because results are pending", [ & ] { std::ignore = parent->subtransaction(); } );

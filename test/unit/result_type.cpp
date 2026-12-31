@@ -239,13 +239,6 @@ namespace example
    struct collection_probe
    {};
 
-   struct incomplete;
-
-   struct abstract
-   {
-      virtual ~abstract() = 0;
-   };
-
    struct map_key
    {
       int value;
@@ -792,14 +785,13 @@ consteval auto check_rejected_result() -> bool
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.optional< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.iter< T >(); } );
-   static_assert( !requires( const tao::pq::result& r ) { r.vector< T >(); } );
-   static_assert( !requires( const tao::pq::result& r ) { std::move( r ).vector< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { r.as_container< std::vector< T > >(); } );
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as_container< std::vector< T > >(); } );
    static_assert( !requires( const tao::pq::row& r ) { r.get< T >( 0 ); } );
    static_assert( !requires( const tao::pq::field& f ) { f.as< T >(); } );
    static_assert( !requires( const tao::pq::table_row& r ) { r.as< T >(); } );
    static_assert( !requires( const tao::pq::table_field& f ) { f.as< T >(); } );
-   static_assert( !requires( tao::pq::table_reader& r ) { r.vector< T >(); } );
+   static_assert( !requires( tao::pq::table_reader& r ) { r.as_container< std::vector< T > >(); } );
    return true;
 }
 
@@ -992,17 +984,16 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().template as< std::tuple< const std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template iter< std::tuple< const int, std::string > >(); } == std::ranges::viewable_range< R > );
    static_assert( requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template vector< std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::list< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::set< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::multiset< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::unordered_set< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::unordered_multiset< std::string_view > >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template map< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::map< int, std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::multimap< int, std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::unordered_map< int, std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::unordered_multimap< int, std::string_view > >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template map< std::string_view, int >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::map< std::string_view, int > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::unordered_map< std::string_view, int > >(); } == lvalue );
 
    static_assert( requires {
@@ -1013,8 +1004,8 @@ consteval auto check_result_lifetime() -> bool
       std::declval< R >().template as< std::tuple< const int > >();
       std::declval< R >().template as_container< std::vector< example::user > >();
       std::declval< R >().template as_container< std::unordered_map< int, std::string > >();
-      std::declval< R >().template vector< std::string >();
-      std::declval< R >().template map< std::string, int >();
+      std::declval< R >().template as_container< std::vector< std::string > >();
+      std::declval< R >().template as_container< std::map< std::string, int > >();
    } );
    return true;
 }
@@ -1052,10 +1043,10 @@ consteval auto check_reader_lifetime() -> bool
    static_assert( requires { std::declval< R >().has_row(); } );
    static_assert( requires { std::declval< R >().end(); } == writable );
    static_assert( requires { std::declval< R >().cend(); } == writable );
-   static_assert( requires { std::declval< R >().template vector< std::string >(); } == writable );
+   static_assert( requires { std::declval< R >().template as_container< std::vector< std::string > >(); } == writable );
    static_assert( requires { std::declval< R >().template as_container< std::list< int > >(); } == writable );
-   static_assert( requires { std::declval< R >().template map< int, std::string >(); } == writable );
-   static_assert( !requires { std::declval< R >().template vector< std::string_view >(); } );
+   static_assert( requires { std::declval< R >().template as_container< std::map< int, std::string > >(); } == writable );
+   static_assert( !requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } );
    return true;
 }
 
@@ -1064,12 +1055,8 @@ static_assert( check_reader_lifetime< const tao::pq::table_reader& >() );
 static_assert( check_reader_lifetime< tao::pq::table_reader&& >() );
 static_assert( check_reader_lifetime< const tao::pq::table_reader&& >() );
 
-template< typename T, typename U >
-concept can_copy_map = requires( tao::pq::table_reader& reader ) { reader.map< T, U >(); };
-
-static_assert( can_copy_map< int, std::string > );
-static_assert( !can_copy_map< std::string_view, int > );
-static_assert( !can_copy_map< int, std::optional< const char* > > );
+template< typename Reader, typename C >
+concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
 
 template< typename T, std::size_t Columns >
 consteval auto check_query_only() -> bool
@@ -1081,7 +1068,7 @@ consteval auto check_query_only() -> bool
    static_assert( !requires( const table_row& r ) { r.optional< T >(); } );
    static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
    static_assert( !requires( table_reader& reader ) { reader.iter< T >(); } );
-   static_assert( !can_copy_map< int, T > );
+   static_assert( !accepts_container< table_reader, std::map< int, T > > );
    return true;
 }
 
@@ -1156,61 +1143,16 @@ static_assert( !tao::pq::result_type< std::unordered_set< example::immovable, ex
 static_assert( !tao::pq::result_type< std::vector< std::list< example::immovable > > > );
 static_assert( !std::move_constructible< example::move_only > );
 
-template< typename Reader, typename C >
-concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
-
-template< typename R, typename T >
-consteval auto check_rejected_shortcuts() -> bool
-{
-   static_assert( !requires { std::declval< R >().template vector< T >(); } );
-   static_assert( !requires { std::declval< R >().template map< T, int >(); } );
-   static_assert( !requires { std::declval< R >().template map< int, T >(); } );
-   return true;
-}
-
-template< typename R >
-consteval auto check_container_shortcuts() -> bool
-{
-   static_assert( check_rejected_shortcuts< R, void >() );
-   static_assert( check_rejected_shortcuts< R, int& >() );
-   static_assert( check_rejected_shortcuts< R, int&& >() );
-   static_assert( check_rejected_shortcuts< R, void() >() );
-   static_assert( check_rejected_shortcuts< R, example::incomplete >() );
-   static_assert( check_rejected_shortcuts< R, example::abstract >() );
-   static_assert( !requires { std::declval< R >().template vector< const int >(); } );
-   static_assert( !requires { std::declval< R >().template vector< volatile int >(); } );
-
-   // A custom conversion can supply the entire map entry, including a reference.
-   using key = example::map_key;
-   static_assert( !tao::pq::result_type< key > );
-   using vector = std::pmr::vector< int >;
-   using map = std::pmr::map< int, int, std::greater<> >;
-   static_assert( requires {
-      { std::declval< R >().template vector< int, vector::allocator_type >() } -> std::same_as< vector >;
-      { std::declval< R >().template map< int, int, std::greater<>, map::allocator_type >() } -> std::same_as< map >;
-      { std::declval< R >().template map< const int, const int >() } -> std::same_as< std::map< const int, const int > >;
-      { std::declval< R >().template map< key, const int& >() } -> std::same_as< std::map< key, const int& > >;
-   } );
-   return true;
-}
-
-static_assert( check_container_shortcuts< const tao::pq::result& >() );
-static_assert( check_container_shortcuts< tao::pq::result&& >() );
-static_assert( check_container_shortcuts< tao::pq::table_reader& >() );
-
 template< typename Reader >
 consteval auto check_containers() -> bool
 {
    using probe = example::collection_probe;
    static_assert( requires( Reader& r ) {
       { r.template as_container< std::vector< probe > >() } -> std::same_as< std::vector< probe > >;
-      { r.template vector< probe >() } -> std::same_as< std::vector< probe > >;
       { r.template as_container< std::map< int, probe > >() } -> std::same_as< std::map< int, probe > >;
-      { r.template map< int, probe >() } -> std::same_as< std::map< int, probe > >;
    } );
 
    using value = example::immovable;
-   static_assert( !requires( Reader& r ) { r.template vector< value >(); } );
    static_assert( !accepts_container< Reader, std::vector< value > > );
    static_assert( !accepts_container< Reader, std::deque< value > > );
    static_assert( !accepts_container< Reader, std::list< value > > );
@@ -1222,8 +1164,7 @@ consteval auto check_containers() -> bool
    // A row can initialize the const key, but the resulting pair cannot be moved into a map.
    using key = example::move_only;
    static_assert( tao::pq::self_contained_result_type< std::pair< const key, int > > );
-   static_assert( requires( Reader& r ) { r.template map< int, key >(); } );
-   static_assert( !requires( Reader& r ) { r.template map< key, int >(); } );
+   static_assert( accepts_container< Reader, std::map< int, key > > );
    static_assert( !accepts_container< Reader, std::map< key, int > > );
    static_assert( !accepts_container< Reader, std::multimap< key, int, std::greater<> > > );
    static_assert( !accepts_container< Reader, std::unordered_map< key, int, example::hash > > );
@@ -1241,6 +1182,8 @@ consteval auto check_containers() -> bool
 
 static_assert( check_containers< tao::pq::result >() );
 static_assert( check_containers< tao::pq::table_reader >() );
+static_assert( !accepts_container< tao::pq::table_reader, std::map< std::string_view, int > > );
+static_assert( !accepts_container< tao::pq::table_reader, std::map< int, std::optional< const char* > > > );
 static_assert( !accepts_container< tao::pq::table_reader, std::unordered_map< std::string_view, int > > );
 static_assert( !accepts_container< tao::pq::table_reader, std::multimap< int, std::optional< std::string_view > > > );
 
@@ -1271,6 +1214,14 @@ namespace
       { std::move( rows ).as_container< C >() } -> std::same_as< C >;
       { reader.as_container< C >() } -> std::same_as< C >;
    };
+
+   static_assert( collects_from_both< std::pmr::vector< int > > );
+   static_assert( collects_from_both< std::pmr::map< int, int, std::greater<> > > );
+   static_assert( collects_from_both< std::map< const int, const int > > );
+
+   // A custom conversion can supply the entire map entry, including a reference.
+   static_assert( !result_type< example::map_key > );
+   static_assert( collects_from_both< std::map< example::map_key, const int& > > );
 
    // These containers collect rows but do not decode a single SQL array.
    template< typename C >

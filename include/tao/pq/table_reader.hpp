@@ -7,12 +7,10 @@
 
 #include <cstddef>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include <libpq-fe.h>
 
@@ -25,7 +23,6 @@
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/result_traits.hpp>
-#include <tao/pq/result_traits_pair.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
@@ -192,20 +189,6 @@ namespace tao::pq
             internal::collect_row( nrv, row() );
          }
          return nrv;
-      }
-
-      template< internal::vector_element T, typename... Ts >
-         requires internal::result_container< std::vector< T, Ts... >, table_row >
-      [[nodiscard]] auto vector() -> std::vector< T, Ts... >
-      {
-         return as_container< std::vector< T, Ts... > >();
-      }
-
-      template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires internal::result_container< std::map< K, V, Ts... >, table_row >
-      [[nodiscard]] auto map() -> std::map< K, V, Ts... >
-      {
-         return as_container< std::map< K, V, Ts... > >();
       }
    };
 

@@ -47,7 +47,7 @@ The tutorial catches and reports exceptions that would terminate this minimal pr
 
 ## Work with your own types
 
-Add `#include <optional>` and place this registration before `main()` to use `reader` for both parameters and results.
+Include `<optional>` and `<vector>`. Place this registration before `main()` to use `reader` for both parameters and results.
 
 <!-- source: example/aggregate_readers/main.cpp -->
 ```c++
@@ -78,10 +78,10 @@ const auto rows = connection->execute(
    reader{ "Ada", "London" },
    reader{ "Grace", std::nullopt } );
 
-const auto readers = rows.vector< reader >();
+const auto readers = rows.as_container< std::vector< reader > >();
 ```
 
-`rows.vector<reader>()` maps each returned row to a `reader` in column order.
+`as_container` converts each returned row to a `reader` in column order and collects the values in a vector.
 
 See the [complete example](example/aggregate_readers/main.cpp), [aggregate support](doc/Aggregate-Support.md) and [custom conversions](doc/Result-Type-Conversion.md#custom-data-types).
 

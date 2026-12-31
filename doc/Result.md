@@ -28,7 +28,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | [`as<T>()`](#expected-rows-and-columns) | One | `T` |
 | [`optional<T>()`](#expected-rows-and-columns) | Zero or one | `std::optional<T>` |
 | [`iter<T>()`](#typed-iteration) | Any | Lazy view that borrows or owns the result |
-| [`vector<T>()`, `map<K, V>()`, `as_container<C>()`](#container-conversions) | Any | New container, possibly holding borrows |
+| [`as_container<C>()`](#container-conversions) | Any | New container, possibly holding borrows |
 
 ### Inspecting a result
 
@@ -148,7 +148,7 @@ const auto [ id, name ] = connection->execute(
 ### Column counts
 
 `row::as<T>()` and `table_row::as<T>()` require exactly `result_traits_size<T>` columns, including for slices.
-Container conversions such as `vector()` and `map()` check the column count against the container's `value_type` before constructing the container, even for an empty result.
+`as_container<C>()` checks the column count against the container's `value_type` before constructing the container, even for an empty result.
 A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 
 ```c++
@@ -156,13 +156,14 @@ const auto rows = connection->execute(
    "SELECT $1, $2 WHERE FALSE", 1, 2 );
 
 // Two columns match the pair, so the vector is empty.
-const auto pairs = rows.vector< std::pair< int, int > >();
+using pair = std::pair< int, int >;
+const auto pairs = rows.as_container< std::vector< pair > >();
 
 // A single int requires one column. Throws result_error.
 const auto value = rows.optional< int >();
 ```
 
-Commands without a result set have zero columns, so `optional<int>()` and `vector<int>()` both throw. Use `rows_affected()` when the command reports an affected row count.
+Commands without a result set have zero columns, so `optional<int>()` and `as_container<std::vector<int>>()` both throw. Use `rows_affected()` when the command reports an affected row count.
 
 ### Reading a generated ID
 
@@ -341,7 +342,7 @@ Saving a row, field, slice or string view does not extend the result's lifetime.
 const auto rows = connection->execute(
    "VALUES ($1), ($2)", "Ada", "Grace" );
 const auto first = rows.at( 0 ).as< std::string_view >();
-const auto names = rows.vector< std::string_view >();
+const auto names = rows.as_container< std::vector< std::string_view > >();
 ```
 
 The compiler rejects direct conversions such as `connection->execute( sql ).as< std::string_view >()`.
@@ -718,19 +719,21 @@ The registered optional conversion determines how many columns to read. The buil
 Use `row.as<T>()` with a [pair or tuple](#pairs-and-tuples) or a [registered aggregate](Aggregate-Support.md#reading-an-aggregate).
 For a subset of columns, `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
 
+<a id="vector-and-map-shortcuts"></a>
+<a id="vector-and-map"></a>
+
 ## Container conversions
 
-Choose a container according to how you want to handle row order and duplicates.
-Each call converts every row to the container's `value_type`.
+[`as_container<C>()`](#as_container) converts each row to `C::value_type` and inserts it into a new `C`.
+Choose the container according to how you want to handle row order and duplicates.
 
-| Call | Returns | Order and duplicates |
-|---|---|---|
-| [`vector<T>()`](#vector-and-map) | `std::vector<T>` | Preserves row order and duplicates. |
-| [`map<K, V>()`](#vector-and-map) | `std::map<K, V>` | Sorts by key and keeps the first row for each equivalent key. |
-| [`as_container<C>()`](#as_container) | `C` | Follows the container's [insertion rules](#insertion-requirements). |
+| Container | Order and duplicates |
+|---|---|
+| `std::vector<T>` | Preserves row order and duplicates. |
+| `std::map<K, V>` | Sorts by key and keeps the first row for each equivalent key. |
+| `std::multimap<K, V>` | Sorts by key and keeps all rows. |
 
-**Duplicate keys.** If the choice of value matters, use `ORDER BY` with a tie-breaker to determine which row comes first.
-Use `as_container<std::multimap<K, V>>()` to keep all entries.
+If the choice of value for duplicate keys matters, use `ORDER BY` with a tie-breaker to determine which row comes first.
 
 For example, collect names by ID from a `users` table with an integer primary key `id` and a non-null text column `name`.
 Include `<map>` and `<string>`.
@@ -738,7 +741,7 @@ Include `<map>` and `<string>`.
 ```c++
 const auto rows = connection->execute(
    "SELECT id, name FROM users" );
-const auto users = rows.map< int, std::string >();
+const auto users = rows.as_container< std::map< int, std::string > >();
 ```
 
 To filter or transform rows before storing them, see [collecting a view with `std::ranges::to`](#stdrangesto).
@@ -763,7 +766,7 @@ auto as_container() const&& = delete;
 
 </details>
 
-**Requirements.** `as_container()`, `vector()` and `map()` require a [container that supports insertion](#insertion-requirements) and a `value_type` that supports query row conversion.
+**Requirements.** `as_container()` requires a [container that supports insertion](#insertion-requirements) and a `value_type` that supports query row conversion.
 For an rvalue result, the entire `value_type` must be [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 **Ownership.** You own the returned container. For borrowed elements, keep the original result alive and unchanged.
@@ -773,58 +776,6 @@ For an rvalue result, the entire `value_type` must be [self-contained](Result-Ty
 
 **Exception safety.** No partial container is returned. The original result and its views remain unchanged.
 Side effects of custom conversions, allocators and container operations are not rolled back.
-
-<a id="vector-and-map-shortcuts"></a>
-
-### vector() and map()
-
-<details class="custom-block details">
-<summary><code>result.vector&lt;T&gt;() → std::vector&lt;T&gt;</code></summary>
-
-```c++
-template< internal::vector_element T, typename... Ts >
-   requires internal::result_container<
-      std::vector< T, Ts... >, row >
-[[nodiscard]] auto vector() const& -> std::vector< T, Ts... >;
-
-template< internal::vector_element T, typename... Ts >
-   requires( !self_contained_result_type< T > )
-auto vector() const&& = delete;
-```
-
-</details>
-
-<details class="custom-block details">
-<summary><code>result.map&lt;K, V&gt;() → std::map&lt;K, V&gt;</code></summary>
-
-```c++
-template<
-   internal::container_object K,
-   internal::mapped_element V,
-   typename... Ts >
-   requires internal::result_container<
-      std::map< K, V, Ts... >, row >
-[[nodiscard]] auto map() const& -> std::map< K, V, Ts... >;
-
-template<
-   internal::container_object K,
-   internal::mapped_element V,
-   typename... Ts >
-   requires( !self_contained_result_type<
-                typename std::map< K, V, Ts... >::value_type > )
-auto map() const&& = delete;
-```
-
-</details>
-
-`vector<T>()` and `map<K, V>()` forward all template arguments to the corresponding standard container, including custom comparators and allocators where applicable.
-Both follow the [same ownership and failure rules](#as_container) as `as_container<C>()`.
-
-The shortcuts check the element, key and mapped types before instantiating the standard container.
-
-* `vector<T>()` requires a complete, non-abstract object type without top-level `const` or `volatile`. For example, `rows.vector< const char* >()` can borrow text from a [named result](#borrowing-and-temporaries).
-* `map<K, V>()` requires complete, non-abstract object types for `K` and `V`. A custom conversion for the entire `std::pair< const K, V >` also allows a reference as `V`.
-  The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion can supply the pair even when the key or mapped value has no separate conversion.
 
 ### Insertion requirements
 
@@ -840,6 +791,7 @@ For each row, taoPQ passes the freshly converted value directly to the container
 For `std::vector`, `std::deque`, `std::list` and the standard set and map families (including unordered and multi variants) with `std::allocator`, taoPQ checks that `C::value_type` can be constructed from an rvalue of that type.
 This allows an explicit move constructor or a copy constructor when overload resolution selects it.
 For a map, the check applies to `std::pair< const K, V >`. A move-only key can prevent insertion even when a row can initialize the pair.
+The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion for the entire pair can supply a reference as `V`.
 Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
 
 A custom container can consume the converted value directly, and a different allocator can supply its own construction rules.
@@ -850,22 +802,12 @@ The constraints cannot verify all of these requirements.
 
 ### Container support
 
-In generic code, use a dependent `requires` expression to check whether a shortcut accepts an element type.
-When using `as_container<C>()` directly, supply a valid container type. Invalid allocator or comparator arguments can still cause compilation errors with either API.
+In generic code, use a dependent `requires` expression to check whether `as_container<C>()` supports a given container.
+Supply a valid container type. Instantiating an invalid type such as `std::vector<const int>` can cause a compilation error even inside `requires`.
 
 ```c++
 #include <array>
 #include <deque>
-
-template< typename T >
-concept query_vector =
-   requires( const tao::pq::result& rows ) {
-      rows.vector< T >();
-   };
-
-static_assert( query_vector< int > );
-static_assert( !query_vector< const int > );
-static_assert( !query_vector< int& > );
 
 template< typename C >
 concept query_container =
@@ -1143,7 +1085,7 @@ const int three = last.front();   // Skips "reject".
 const int one = numbers.front();  // Still starts at 1.
 ```
 
-Use [`vector<T>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
+Use [`as_container<C>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
 
 #### Custom conversions returning references
 
@@ -1192,7 +1134,7 @@ The vector owns its integers. Collecting `std::string_view` values instead would
 For [COPY streams](Bulk-Transfer.md#range-adaptors-and-copy-consumption), borrowed values expire as the reader advances.
 
 If your standard library lacks `std::ranges::to`, iterate over the filtered view and call `push_back()` for each ID.
-To collect every ID directly, use `rows.vector<int>()`.
+To collect every ID directly, use `rows.as_container<std::vector<int>>()`.
 
 <a id="prepared-statement-parameters"></a>
 

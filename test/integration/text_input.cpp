@@ -228,7 +228,7 @@ namespace
          sql += " invalid suffix";
          table_reader reader( tr, std::string_view( sql.data(), length ) );
          sql.clear();
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
       }
    }
 
@@ -338,7 +338,7 @@ namespace
       writer.insert( trailing );
       writer.insert( bound_reference{ trailing } );
       TEST_ASSERT( writer.commit() == 2 );
-      TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).vector< std::string >() == std::vector< std::string >{ "abc", "abc" } );
+      TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).as_container< std::vector< std::string > >() == std::vector< std::string >{ "abc", "abc" } );
       tr->rollback();
    }
 

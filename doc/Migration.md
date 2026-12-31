@@ -471,20 +471,23 @@ For [field optionals](Result.md#field-data-conversion), check the widths of both
 
 The following shortcuts have been removed from both `result` and the blocking [`table_reader`](Bulk-Transfer.md).
 Pass the full container type to `as_container()`, including any additional template arguments.
-Include `<list>` for lists, `<set>` or `<unordered_set>` for sets and `<map>` or `<unordered_map>` for maps.
+Include the corresponding standard header, such as `<vector>` or `<map>`.
+If you use [individual headers](Headers.md#choosing-headers), include `<tao/pq/result_traits_pair.hpp>` for the built-in conversion of map entries.
 
 | Removed call | Replacement |
 |---|---|
+| `r.vector<T>()` | `r.as_container<std::vector<T>>()` |
 | `r.list<T>()` | `r.as_container<std::list<T>>()` |
 | `r.set<T>()` | `r.as_container<std::set<T>>()` |
 | `r.multiset<T>()` | `r.as_container<std::multiset<T>>()` |
 | `r.unordered_set<T>()` | `r.as_container<std::unordered_set<T>>()` |
 | `r.unordered_multiset<T>()` | `r.as_container<std::unordered_multiset<T>>()` |
+| `r.map<K, V>()` | `r.as_container<std::map<K, V>>()` |
 | `r.multimap<K, V>()` | `r.as_container<std::multimap<K, V>>()` |
 | `r.unordered_map<K, V>()` | `r.as_container<std::unordered_map<K, V>>()` |
 | `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` |
 
-Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `map()` keeps only the first.
+Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `std::map` keeps only the first.
 Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.md#array-result-containers) to decode a single PostgreSQL array.
 
 ### Migrating earlier COPY reader code

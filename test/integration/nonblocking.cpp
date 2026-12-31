@@ -230,7 +230,7 @@ namespace
 
       const auto chunk = next( *pl );
       TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
-      TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
+      TEST_ASSERT( chunk.as_container< std::vector< int > >() == std::vector< int >{ 5, 10 } );
 
       // The SQL error completes the streamed command.
       // The next response belongs to the skipped command.

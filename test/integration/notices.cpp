@@ -232,7 +232,7 @@ namespace
       calls = 0;
       {
          table_reader reader( tr, "COPY (SELECT pg_temp.emit_notice(i) FROM generate_series(1,3) i) TO STDOUT" );
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 1, 2, 3 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 1, 2, 3 } );
          TEST_ASSERT( calls == 3 );
       }
       {
@@ -273,7 +273,7 @@ namespace
       check_receiver();
       {
          table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT" );
-         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+         TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
          check_receiver();
       }
 

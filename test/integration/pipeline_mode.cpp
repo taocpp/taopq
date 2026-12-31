@@ -160,7 +160,7 @@ namespace
 
       parent->execute( "INSERT INTO pipeline_savepoint VALUES (4)" );
       parent->commit();
-      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_savepoint ORDER BY id" ).vector< int >() == std::vector< int >{ 1, 4 } );
+      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_savepoint ORDER BY id" ).as_container< std::vector< int > >() == std::vector< int >{ 1, 4 } );
    }
 
    void check_partial_submission( tao::pq::connection& c )
@@ -182,7 +182,7 @@ namespace
       }
 
       const auto committed_ids = [ & ] {
-         return c.execute( "SELECT id FROM pipeline_partial ORDER BY id" ).vector< int >();
+         return c.execute( "SELECT id FROM pipeline_partial ORDER BY id" ).as_container< std::vector< int > >();
       };
       const auto before = committed_ids();
       TEST_ASSERT( before == std::vector< int >{ 1, 2 } );
@@ -228,7 +228,7 @@ namespace
          else {
             const auto chunk = pl->get_result();
             TEST_ASSERT( chunk.status() == tao::pq::result_status::tuples_chunk );
-            TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
+            TEST_ASSERT( chunk.as_container< std::vector< int > >() == std::vector< int >{ 5, 10 } );
          }
 
          // libpq already has the skipped response. Mode selection must leave it pending.
@@ -356,7 +356,7 @@ namespace
       TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
       pl->consume_sync();
       pl->finish();
-      TEST_ASSERT( conn.execute( "SELECT id FROM pipeline_flush ORDER BY id" ).vector< int >() == std::vector< int >{ 4, 5 } );
+      TEST_ASSERT( conn.execute( "SELECT id FROM pipeline_flush ORDER BY id" ).as_container< std::vector< int > >() == std::vector< int >{ 4, 5 } );
       expect( [ & ] { pl->send_flush_request(); } );
       TEST_ASSERT( conn.is_idle() );
       conn.reset_timeout();

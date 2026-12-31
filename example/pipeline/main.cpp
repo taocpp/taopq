@@ -90,7 +90,8 @@ auto main() -> int
       pl->finish();
 
       // The first insert of 4 executed, but the duplicate rolled it back.
-      const auto ids = connection->execute( "SELECT id FROM items ORDER BY id" ).vector< int >();
+      const auto rows = connection->execute( "SELECT id FROM items ORDER BY id" );
+      const auto ids = rows.as_container< std::vector< int > >();
       std::cout << "Committed IDs:";
       for( const int id : ids ) {
          std::cout << ' ' << id;

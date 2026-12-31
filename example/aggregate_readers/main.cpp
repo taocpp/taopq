@@ -4,6 +4,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -34,7 +35,7 @@ auto main() -> int
          reader{ "Ada", "London" },
          reader{ "Grace", std::nullopt } );
 
-      const auto readers = rows.vector< reader >();
+      const auto readers = rows.as_container< std::vector< reader > >();
 
       // RETURNING does not guarantee row order.
       bool found_ada = false;

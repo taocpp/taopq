@@ -219,11 +219,10 @@ The [result integration test](../test/integration/result.cpp) checks that those 
 
 ## Collecting rows into containers
 
-[`result`](../include/tao/pq/result.hpp) and [`table_reader`](../include/tao/pq/table_reader.hpp) each implement `as_container<C>()`. Their `vector()` and `map()` shortcuts delegate to it.
+[`result`](../include/tao/pq/result.hpp) and [`table_reader`](../include/tao/pq/table_reader.hpp) each implement `as_container<C>()`.
 [`internal::result_container`](../include/tao/pq/result_traits.hpp) checks construction, conversion of `C::value_type` from the appropriate row type and the insertion operation used by `internal::collect_row()`.
 Both paths validate the column count before collecting any rows, even for empty input.
 
-Keep the return types of `vector()` and `map()` explicit so a `requires` expression can check the declaration without instantiating the collection loop.
 Row collection and [array decoding](../include/tao/pq/result_traits_array.hpp) share `internal::transferable_result_element`.
 For the [listed standard containers](../doc/Result.md#container-conversions) with `std::allocator`, insertion constructs a stored element from `value_type&&`. Check the complete value type, including a map's const key.
 Custom containers can consume a prvalue directly, and allocator-aware construction can work for an otherwise immovable element.
@@ -232,7 +231,7 @@ Use `push_back()` for `std::vector` and `std::deque` because positional insertio
 Keep `insert()` with an end hint for other containers, including custom containers that also provide `push_back()`.
 The [aggregate integration test](../test/integration/aggregate.cpp) exercises both paths. A `requires` expression alone can miss assignment inside the implementation of `insert()`.
 
-Ordinary results reserve space when supported. Keep the deleted rvalue overloads on all three methods so borrowed elements, including map keys and values, require an lvalue result.
+Ordinary results reserve space when supported. Keep the deleted rvalue overload of `result::as_container()` so borrowed elements, including map keys and values, require an lvalue result.
 COPY consumes the remaining rows and requires self-contained elements because each read can replace the buffer. Keep the reader guard active during container construction, conversion and insertion.
 
 ## Fixed-width parameter expansion

@@ -39,8 +39,8 @@ When combining operations, ask what keeps each object alive, what invalidates it
 | [Callback snapshot](Callbacks.md#callback-getter-ownership) | The registered callable when the getter returns a shared pointer | Referenced captures need their own lifetime through the last invocation. A polling function reference borrows the registration. |
 
 An owning container stores its converted elements. Those elements can themselves borrow storage.
-For example, `vector<std::string_view>()` owns the vector and its views but still depends on the named result.
-Choose `vector<std::string>()` to take the text away. Check the same distinction for [aggregates and user conversions](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+For example, the views in `rows.as_container<std::vector<std::string_view>>()` borrow text from `rows`.
+Collect `std::string` values to keep the text after `rows` is destroyed. Check the same distinction for [aggregates and user conversions](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 ## What a return value establishes
 

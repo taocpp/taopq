@@ -283,7 +283,7 @@ namespace
             { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
          check_count( "attempts", attempts, 1 );
          TEST_ASSERT( c.is_idle() );
-         TEST_ASSERT( c.execute( rows ).vector< int >() == std::vector< int >{ 1, 3 } );
+         TEST_ASSERT( c.execute( rows ).as_container< std::vector< int > >() == std::vector< int >{ 1, 3 } );
       }
 
       // A new error on the parent after recovery can still cause replay.

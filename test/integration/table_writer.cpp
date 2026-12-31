@@ -397,7 +397,7 @@ namespace
       filtered.insert( 0 );
       TEST_ASSERT( filtered.commit() == 0 );
       tr->commit();
-      TEST_ASSERT( c.execute( "SELECT id FROM writer_recovery ORDER BY id" ).vector< int >() == std::vector< int >{ 1, 42 } );
+      TEST_ASSERT( c.execute( "SELECT id FROM writer_recovery ORDER BY id" ).as_container< std::vector< int > >() == std::vector< int >{ 1, 42 } );
    }
 
    void test_deferred_constraint( tao::pq::connection& c )

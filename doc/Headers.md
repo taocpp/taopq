@@ -40,8 +40,9 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 | Conversion customization | `<tao/pq/parameter_traits.hpp>`, `<tao/pq/result_traits.hpp>`, `<tao/pq/bind.hpp>` |
 | Calendar and clock conversions | `<tao/pq/chrono.hpp>` |
 
-`optional<T>()` and `map<K, V>()` include the optional and pair result conversions, respectively.
-For explicit pair and tuple conversions with `as<T>()` or `iter<T>()`, include `<tao/pq/result_traits_pair.hpp>` or `<tao/pq/result_traits_tuple.hpp>`.
+Headers that provide `optional<T>()` include the optional result conversion.
+For pair and tuple conversions, include `<tao/pq/result_traits_pair.hpp>` or `<tao/pq/result_traits_tuple.hpp>`, respectively.
+The pair conversion also handles map entries in `as_container<C>()`.
 For additional conversions, include the appropriate `parameter_traits_*.hpp` or `result_traits_*.hpp` header for `optional`, `pair`, `tuple`, `array` or `aggregate`.
 For example, to read a PostgreSQL integer array from a row, use the following headers.
 

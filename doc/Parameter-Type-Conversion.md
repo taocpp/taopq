@@ -81,7 +81,7 @@ const auto names = connection->execute(
    "SELECT name FROM readers "
    "WHERE city IS NOT DISTINCT FROM $1",
    city )
-   .vector< std::string >();
+   .as_container< std::vector< std::string > >();
 ```
 
 If an empty optional should include **all** cities, [omit the filter](Statement.md#binding-and-generating-placeholders).

@@ -526,35 +526,7 @@ template< typename T >
 
 </details>
 
-<details class="custom-block details">
-<summary><code>reader.vector&lt;T&gt;() → std::vector&lt;T&gt;</code></summary>
-
-```c++
-template< internal::vector_element T, typename... Ts >
-   requires internal::result_container< std::vector< T, Ts... >,
-                                        table_row >
-[[nodiscard]] auto vector() -> std::vector< T, Ts... >;
-```
-
-</details>
-
-<details class="custom-block details">
-<summary><code>reader.map&lt;K, V&gt;() → std::map&lt;K, V&gt;</code></summary>
-
-```c++
-template< internal::container_object K,
-          internal::mapped_element V,
-          typename... Ts >
-   requires internal::result_container< std::map< K, V, Ts... >,
-                                        table_row >
-[[nodiscard]] auto map() -> std::map< K, V, Ts... >;
-```
-
-</details>
-
 Use `reader.as_container<C>()` to collect the remaining rows into a new `C`.
-The shortcuts `vector<T, Ts...>()` and `map<K, V, Ts...>()` return `std::vector<T, Ts...>` and `std::map<K, V, Ts...>` respectively.
-The optional trailing types are the container's remaining template arguments.
 
 A multimap keeps all the names for each age.
 
@@ -572,14 +544,14 @@ const auto names = reader.as_container< names_by_age >();
 ```
 
 > [!TIP]
-> Use `reader.vector< std::string >()` to collect a single text column.
+> Use `reader.as_container< std::vector< std::string > >()` to collect a single text column.
 > To count or inspect bytes without copying the text, use [typed iteration](#typed-copy-iteration) with `std::string_view`.
 
 Both blocking and nonblocking readers use `table_row` and `table_field`. Each [row conversion](Result-Type-Conversion.md#checking-conversion-support) must support `table_row`, including conversions nested inside other types.
-The blocking reader's `as_container<C>()`, `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
-For `vector<T>()` this element type is `T`. For `map<K, V>()` it is the entire `std::pair< const K, V >`, including when you provide a custom conversion for the pair.
+The blocking reader's `as_container<C>()` has the same [container requirements](Result.md#container-conversions) as ordinary results and additionally requires a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) `C::value_type`.
+For `std::map<K, V>` this means the entire `std::pair< const K, V >`, including when you provide a custom conversion for the pair.
 
-The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
+The compiler rejects `reader.as_container< std::vector< std::string_view > >()` because advancing the reader would invalidate the stored views.
 Finish using each view from `reader.iter< std::string_view >()` or `row.as< std::string_view >()` before the next read.
 
 ### Typed COPY iteration
@@ -634,7 +606,7 @@ A range-based loop keeps the temporary view alive through the loop.
 
 [Borrowed values](#keeping-data-across-reads) inside tuples and custom types also expire on the next read.
 Collecting `reader.iter<std::string_view>()` with `std::ranges::to<std::vector>()` leaves expired views.
-Use `reader.vector<std::string>()` to retain the strings or `reader.iter<std::string>()` to transform owning values before collection.
+Use `reader.as_container<std::vector<std::string>>()` to retain the strings or `reader.iter<std::string>()` to transform owning values before collection.
 
 ## Starting a transfer
 
@@ -1100,7 +1072,7 @@ for( int i = 0; ( i < 2 ) && reader.get_row(); ++i ) {
    std::cout << reader.row().as< int >() << '\n';  // 1, 2
 }
 
-const auto rest = reader.vector< int >();          // 3, 4
+const auto rest = reader.as_container< std::vector< int > >();  // 3, 4
 ```
 
 By comparison, a loop over `reader | std::views::take( 2 )` or `reader.iter<int>() | std::views::take( 2 )` fetches the third row on its final increment.
@@ -1117,7 +1089,7 @@ for( const auto row : reader | std::views::take( 2 ) ) {
 
 const int current = reader.row().as< int >();     // 3
 
-const auto rest = reader.vector< int >();          // 4
+const auto rest = reader.as_container< std::vector< int > >();  // 4
 ```
 
 Constructing the `take` view alone reads nothing. Calling its `begin()` starts a read even for `take( 0 )`.
@@ -1153,7 +1125,7 @@ A range-based loop also keeps a temporary reader alive until the loop ends. Fini
 const auto names =
    tao::pq::table_reader(
       tr, "COPY users (name) TO STDOUT" )
-      .vector< std::string >();
+      .as_container< std::vector< std::string > >();
 
 for( const auto row :
      tao::pq::table_reader(
@@ -1339,7 +1311,7 @@ The low-level [`reader.row().fields()`](#accessing-copy-fields-directly) span re
 
 See [reader recovery](#recovering-from-read-errors) for the current row and [COPY recovery](#stopping-early-and-recovering-from-failures) before reusing the connection.
 
-COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
+COPY is forward-only. If `as_container()` throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
 Before constructing the container or reading any data, the reader checks that the container's `value_type` expects exactly the number of columns announced by COPY.
 This check applies even to an empty stream and after completion or cancellation.
 A mismatch throws `tao::pq::result_error` and leaves the reader unchanged. The current row and its borrowed values remain valid, and you can retry with a matching type without losing any unread rows.
@@ -1357,7 +1329,7 @@ If conversion throws, you can inspect the same row, retry the conversion, advanc
 When converting a row or field directly or dereferencing a typed iterator, do not rely on an exception to prevent recursive reader use.
 While the reader is reading, parsing, collecting, cancelling or draining COPY, recursive calls to `get_raw_data()`, `parse_row()`, `get_row()`, `drain()` or `cancel()` throw `std::logic_error` before changing its state.
 The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
-For `as_container()`, `vector()` and `map()`, this check covers container construction, element conversion, insertion and cleanup during exception handling.
+For `as_container()`, this check covers container construction, element conversion, insertion and cleanup during exception handling.
 
 You can still inspect `columns()` and `has_row()`. A row being read becomes available only after parsing succeeds.
 

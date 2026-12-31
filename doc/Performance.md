@@ -48,11 +48,11 @@ The [streaming example](../example/streaming/main.cpp) uses `iter<int>()` to sum
 |---|---|---|
 | [`result.as<T>()`](Result.md#as-and-optional) | Once per call for a result with exactly one row | The converted value |
 | [`result.iter<T>()`](Result.md#typed-iteration) | Each time you access a row | No additional container |
-| [`result.vector<T>()`](Result.md#container-conversions) | All rows when you call it | A vector of converted values |
+| [`result.as_container<C>()`](Result.md#container-conversions) | All rows when you call it | A container of converted values |
 | [Row and field access](Result.md#field-access) | When you convert selected fields | Depends on the requested types |
 
 Reading the same row again through `iter<T>()` repeats the conversion.
-If you need every value several times, `vector<T>()` lets you convert each row once and reuse the values.
+If you need every value several times, `as_container<C>()` lets you convert each row once and reuse the values.
 Keep the result alive and unchanged while using [values that borrow its storage](Result.md#borrowing-and-temporaries).
 
 ### Scheduling
@@ -108,8 +108,8 @@ For a single non-null text column, compare these [conversion choices](#conversio
 |---|---|
 | `chunk.iter<std::string_view>()` | Each view borrows the text in the chunk. |
 | `chunk.iter<std::string>()` | Each converted string owns its text and can be released after processing that row. |
-| `chunk.vector<std::string_view>()` | The vector stores views. The text still belongs to the chunk. |
-| `chunk.vector<std::string>()` | The vector stores independent copies of all the strings. |
+| `chunk.as_container<std::vector<std::string_view>>()` | The vector stores views. The text still belongs to the chunk. |
+| `chunk.as_container<std::vector<std::string>>()` | The vector stores independent copies of all the strings. |
 
 Keep the original result alive and unchanged while using [borrowed values](Concepts.md#what-must-stay-alive), including views nested in containers or structs.
 

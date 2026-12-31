@@ -5,18 +5,16 @@
 #include <tao/pq/result.hpp>
 
 #include <tao/pq/result_traits_array.hpp>
+#include <tao/pq/result_traits_pair.hpp>
 
 #include <concepts>
-#include <functional>
 #include <list>
 #include <map>
-#include <memory>
 #include <optional>
 #include <vector>
 
 static_assert( requires( const tao::pq::result& value ) {
-   { value.vector< int, std::allocator< int > >() } -> std::same_as< std::vector< int > >;
-   { value.map< int, int, std::greater< int > >() } -> std::same_as< std::map< int, int, std::greater< int > > >;
+   { value.as_container< std::map< int, int > >() } -> std::same_as< std::map< int, int > >;
    { value.as_container< std::list< int > >() } -> std::same_as< std::list< int > >;
    value.iter< int >();
    { value.optional< int >() } -> std::same_as< std::optional< int > >;

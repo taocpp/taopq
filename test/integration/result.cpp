@@ -187,7 +187,7 @@ namespace
       }
 
       const auto rows = connection.execute( "SELECT * FROM (VALUES ($1, $2), ($3, $4)) AS items(name, quantity) ORDER BY name", "a", 1, "b", -1 );
-      const auto quantity = check_conversion( [ & ] { return rows.vector< example::item >(); }, { .row = 1, .column = 1, .column_name = "quantity" } );
+      const auto quantity = check_conversion( [ & ] { return rows.as_container< std::vector< example::item > >(); }, { .row = 1, .column = 1, .column_name = "quantity" } );
       TEST_ASSERT( std::string_view( quantity.what() ).contains( "unexpected minus sign" ) );
       TEST_ASSERT( rows[ 1 ].get< int >( 1 ) == -1 );
 
@@ -275,17 +275,15 @@ namespace
    void check_empty_results( tao::pq::connection& connection )
    {
       const auto one = connection.execute( "SELECT 1 WHERE FALSE" );
-      TEST_ASSERT( one.vector< std::optional< int > >().empty() );
+      TEST_ASSERT( one.as_container< std::vector< std::optional< int > > >().empty() );
       check_exception< tao::pq::result_error >( [ & ] { return one.optional< std::pair< int, int > >(); } );
-      check_exception< tao::pq::result_error >( [ & ] { return one.map< int, int >(); } );
-      check_exception< tao::pq::result_error >( [ & ] { return one.as_container< std::multimap< int, int > >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return one.as_container< std::map< int, int > >(); } );
 
       const auto two = connection.execute( "SELECT 1, 2 WHERE FALSE" );
       TEST_ASSERT( !two.optional< std::pair< int, int > >() );
-      TEST_ASSERT( two.map< int, int >().empty() );
-      TEST_ASSERT( two.as_container< std::multimap< int, int > >().empty() );
+      TEST_ASSERT( two.as_container< std::map< int, int > >().empty() );
       check_exception< tao::pq::result_error >( [ & ] { return two.optional< int >(); } );
-      check_exception< tao::pq::result_error >( [ & ] { return two.vector< std::optional< int > >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return two.as_container< std::vector< std::optional< int > > >(); } );
 
       const auto command = connection.execute( "RESET application_name" );
       check_exception< tao::pq::result_error >( [ & ] { return command.optional< int >(); } );
@@ -295,7 +293,7 @@ namespace
    {
       const auto values = connection.execute( "VALUES (2), (1), (2) ORDER BY 1" );
       TEST_ASSERT( values.columns() == 1 );
-      TEST_ASSERT( values.vector< int >() == std::vector< int >{ 1, 2, 2 } );
+      TEST_ASSERT( values.as_container< std::vector< int > >() == std::vector< int >{ 1, 2, 2 } );
       TEST_ASSERT( values.as_container< std::list< int > >() == std::list< int >{ 1, 2, 2 } );
       const auto descending = values.as_container< std::set< int, std::greater< int > > >();
       TEST_ASSERT( ( descending.size() == 2 ) && ( *descending.begin() == 2 ) );
@@ -306,15 +304,16 @@ namespace
       const std::string sql = "VALUES (1, 10), (1, 11), (2, 20) ORDER BY 1, 2";
       const auto pairs = connection.execute( sql );
       TEST_ASSERT( pairs.columns() == 2 );
-      const std::map< int, int, std::greater<> > expected{ { 1, 10 }, { 2, 20 } };
-      TEST_ASSERT( pairs.map< int, int, std::greater<> >() == expected );
+      using descending_map = std::map< int, int, std::greater<> >;
+      const descending_map expected{ { 1, 10 }, { 2, 20 } };
+      TEST_ASSERT( pairs.as_container< descending_map >() == expected );
       tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
-      TEST_ASSERT( reader.map< int, int, std::greater<> >() == expected );
+      TEST_ASSERT( reader.as_container< descending_map >() == expected );
       TEST_ASSERT( pairs.as_container< std::multimap< int, int > >().count( 1 ) == 2 );
       TEST_ASSERT( pairs.as_container< std::unordered_map< int, int > >().at( 1 ) == 10 );
       TEST_ASSERT( pairs.as_container< std::unordered_multimap< int, int > >().count( 1 ) == 2 );
 
-      const auto views = pairs.map< std::string_view, std::string_view >();
+      const auto views = pairs.as_container< std::map< std::string_view, std::string_view > >();
       TEST_ASSERT( ( views.size() == 2 ) && ( views.begin()->first.data() == pairs.get( 0, 0 ) ) );
       TEST_ASSERT( views.at( "1" ).data() == pairs.get( 0, 1 ) );
 
@@ -624,7 +623,7 @@ namespace
       TEST_THROWS( numbers.at( 1 )[ 1 ] );
 
       const auto text = numbers.as< std::string_view >();
-      const auto views = numbers.vector< std::string_view >();
+      const auto views = numbers.as_container< std::vector< std::string_view > >();
       TEST_ASSERT( text == "42" );
       TEST_ASSERT( ( views.size() == 1 ) && ( views.front() == text ) && ( views.front().data() == text.data() ) );
       TEST_ASSERT( numbers[ 0 ][ 0 ].as< std::string_view >() == text );

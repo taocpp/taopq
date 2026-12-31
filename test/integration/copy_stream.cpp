@@ -583,7 +583,7 @@ namespace
       filtered.insert( 0 );
       TEST_ASSERT( commit( filtered ) == 0 );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
-      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT id FROM nb_recovery ORDER BY id" ) ).vector< int >() == std::vector< int >{ 1, 42 } );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT id FROM nb_recovery ORDER BY id" ) ).as_container< std::vector< int > >() == std::vector< int >{ 1, 42 } );
    }
 
    void check_deferred_constraint( connection& c )
