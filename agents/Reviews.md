@@ -22,10 +22,11 @@ assumptions we can now drop and requirements a simpler design must meet.
   correct callers pay. Consider whether a simpler contract would suffice.
 - Lead with material findings. Distinguish confirmed defects from
   ambiguities, documented limitations, optional improvements and unverified
-  concerns. Give the location, evidence, impact and recommended remedy,
-  including uncertainty and trade-offs.
-- For defects, show the triggering sequence, resulting state and violated
-  guarantee. Distinguish caller violations from failures under supported use.
+  concerns. Give the location, evidence, impact on callers or maintainers
+  and recommended remedy, including uncertainty and trade-offs.
+- For defects, prefer a minimal reproduction through the public API.
+  Show the triggering sequence, resulting state and violated guarantee.
+  Distinguish caller violations from failures under supported use.
 
 If the current approach is sound, say so. Do not invent findings or
 recommendations to demonstrate thoroughness.

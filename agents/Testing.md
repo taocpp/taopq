@@ -4,15 +4,15 @@
 
 ## Every change
 
-- Review the diff against the request and starting state. Account for
-  pre-existing edits, omissions and unintended changes.
-- For each documentation change, identify what readers need to know or
-  do differently. Omit changes that offer no practical benefit. A
-  documentation check can conclude that no edits are needed.
+- Review the full diff against the request, starting state and applicable
+  guidelines. Look for defects, unnecessary complexity and missing coverage.
+  Account for pre-existing edits, omissions and unintended changes.
 - Update affected documentation, examples and comments in the same change.
+  Change only what helps readers understand or do something differently.
   Run the [documentation checks](../doc/Development.md#checking-documentation).
-- Report relevant checks, results and limitations. Explain material gaps
-  and distinguish new failures or findings from the baseline.
+- Verify that checks exercised the intended behavior and configuration.
+  Report checks and results. Explain material gaps, including skipped cases.
+  Distinguish new failures or findings from the baseline.
 
 ## What to test
 
@@ -20,18 +20,20 @@
   runnable example would make the test fail. Exercise that code directly.
   A test helper can set up conditions or observe results, but it should
   never supply the behavior the test claims to verify.
+- Test shared behavior where it is implemented. At other layers, focus
+  on integration and what can fail independently.
 - If an example could hide an unnecessary restriction, test another
   valid case that changes one assumption.
-- When removing code, remove tests that covered only that code. Keep
-  independent coverage of behavior that remains. Avoid copying a deleted
-  helper into the test suite just to keep its tests passing.
+- Remove tests that cover only deleted behavior. Preserve independent
+  coverage of behavior that remains.
 - Test infrastructure safeguards directly when their failure has real
   consequences. For example, verify that a missing or blank test connection
   string cannot cause tests to use an application database.
 
 ## Checks by risk
 
-Choose checks that could expose the failure modes of the change. Use
+Use the [coverage map](../maintenance/Test-Coverage.md) to find tests
+that could expose the failure modes of the change. See
 [Build and test](../doc/Development.md#build-and-test) for local setup and
 [specialized testing](../maintenance/Testing.md) for targeted checks.
 Where practical, run affected tests locally and the full suite for shared
@@ -41,8 +43,9 @@ or wide-ranging changes.
   of changed boundaries and failure paths. Add regression tests for fixes
   and, where practical, verify they fail for the expected reason before
   the fix. Keep checks active in release builds.
-- **Failure and recovery** — Check state, resource release and reuse.
-  Inject failures to reach otherwise hard-to-test paths.
+- **Failure and recovery** — If an unrelated failure could pass the test,
+  check the exception type, error code or relevant diagnostics. Check state,
+  resource release and reuse. Inject failures to reach hard-to-test paths.
 - **[Diagnostics](Development.md#diagnostics)** — For common mistakes and
   significant failures, inspect what callers see. When changing constraints
   or error handling, compare diagnostics before and after the change.
@@ -70,4 +73,5 @@ or wide-ranging changes.
   guarantees. Show work avoided through analysis or instrumentation.
   Verify speedups separately with repeated optimized runs against equivalent
   baselines on representative workloads. Report environment, absolute and
-  relative results, variability and regressions.
+  relative results, variability and regressions. Justify any conclusions
+  about workloads beyond those measured.
