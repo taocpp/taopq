@@ -5,19 +5,19 @@
 ## Design and Decision-Making
 
 - During design, ask whether the problem belongs in taoPQ and which
-  requirements are necessary. During implementation, follow settled
-  decisions. Revisit only decisions affected by new evidence, changed
-  requirements or conflicts between the contract, documentation, tests
-  and implementation.
-- Compare alternatives on the same concrete use cases. Require evidence
-  that the benefits justify the costs and risks. Consider removing
-  a restriction, composing existing facilities or relying on a documented
-  precondition before adding a feature or safeguard. Avoid speculative
-  functionality and promises about incidental behavior.
-- Choose the simplest solution that meets the requirements. Account for
-  work, state and failure paths removed or shifted to callers, including
-  costs to the API, tests, documentation and maintenance. Count how many
-  otherwise independent components must know about a feature.
+  requirements are necessary. Avoid speculative features and promises
+  about incidental behavior.
+- When writing or reviewing an implementation, follow settled decisions.
+  Revisit only those affected by new evidence, changed requirements or
+  conflicts between the contract, documentation, tests and implementation.
+- Compare alternatives on the same concrete use cases. Choose the simplest
+  solution that meets the requirements. Before adding a feature or safeguard,
+  consider removing a restriction, composing existing facilities or relying
+  on a documented precondition.
+- Show how the benefits justify the costs and risks to callers and maintainers.
+  Account for work, state and failure paths removed or shifted to callers.
+  Consider the impact on the API, tests, documentation and maintenance.
+  Count how many otherwise independent components must know about the change.
 - Make correctness easy to verify. Keep related logic, state and invariants
   together. Make control flow, dependencies, ordering and side effects clear.
 - Prefer direct code. Use abstractions to improve usability, isolate

@@ -11,22 +11,22 @@
   Change only what helps readers understand or do something differently.
   Run the [documentation checks](../doc/Development.md#checking-documentation).
 - Verify that checks exercised the intended behavior and configuration.
-  Report checks and results. Explain material gaps, including skipped cases.
-  Check whether failures and warnings predate the change. Flag uncertainty.
+  Report checks, results and material gaps, including skipped cases.
+  Check whether failures and warnings predate the change and flag uncertainty.
 
 ## What to test
 
-- Identify the behavior under test and ask what change to the library or
-  runnable example would make the test fail. Exercise that code directly.
-- Keep key inputs, setup and assertions together. Share routine setup,
-  but allow repetition when a helper would obscure the scenario. Never
-  let a helper supply the behavior under test.
+- Exercise the behavior directly. Ask what change to the library or
+  runnable example would make the test fail.
+- Keep key inputs, setup and assertions together. Share routine setup
+  unless it obscures the scenario. Never let a helper supply the behavior
+  under test.
 - Test shared behavior where it is implemented. At other layers, focus
   on integration and what can fail independently.
-- If an example could hide an unnecessary restriction, test another
+- If an example could hide an unnecessary restriction, test a second
   valid case that changes one assumption.
 - Remove tests that cover only deleted behavior. Preserve independent
-  coverage of behavior that remains.
+  coverage of remaining guarantees.
 - Test infrastructure safeguards directly when their failure has real
   consequences. For example, verify that a missing or blank test connection
   string cannot cause tests to use an application database.

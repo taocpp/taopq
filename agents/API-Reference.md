@@ -10,21 +10,16 @@ maintainer before publishing them.
 
 ## Reference layout
 
-- Group operations by purpose. Present common operations first. Separate
-  advanced and low-level facilities where this improves navigation.
-- Organize the API index by what readers want to accomplish. Make purpose
-  labels understandable before readers know the API names or which object
-  provides an operation. Link to the same entry from each place readers
-  are likely to look for it.
-- Choose the simplest useful overview. Use a summary table when readers
-  benefit from comparing operations, their purpose and important differences.
-  A linked list or synopsis may suffice. Keep detailed contracts in the
-  corresponding entries.
-- Link named operations and types directly to their authoritative entries,
-  including from indexes, tables and related chapters. Use broader links
+- Group operations by purpose. Use labels readers can understand before
+  they know the API names or owning types. Present common operations first.
+  Separate advanced and low-level facilities where this improves navigation.
+- Use a table to compare operations. For simple lookup, a list of links
+  or a synopsis may suffice. Keep overlapping summaries only when each
+  answers a distinct question or makes lookup easier.
+- Keep detailed contracts in their authoritative entries. Link each named
+  operation or type directly to the same entry wherever readers look for
+  it, including indexes, tables and related chapters. Use broader links
   for readers exploring a topic.
-- When a synopsis, call summary, table and prose overlap, keep each only
-  if it answers a distinct question or makes lookup easier.
 - Give each logical operation a descriptive heading and a stable link target.
   Document overloads together. Explain shared behavior once and identify
   differences explicitly. Group closely related operations under one heading
@@ -75,10 +70,13 @@ exceptions explicitly. Preserve scope in summaries and examples.
 
 ## Signatures and constraints
 
-- Show the exact public declarations of all overloads, including deleted
-  overloads. Preserve attributes, template parameters, constraints, defaults,
-  `explicit`, `constexpr`, cv- and ref-qualifiers and exception specifications.
-  Explain deduced return types and conditional `noexcept`.
+- In detailed entries, show the exact public declarations of all overloads,
+  including deleted ones. Preserve attributes, template parameters, constraints,
+  defaults, `explicit`, `constexpr`, cv- and ref-qualifiers and exception
+  specifications. Explain deduced return types and conditional `noexcept`.
+- Retain internal names in exact declarations. Explain constraints and
+  overload selection in public terms, linking to the relevant concepts
+  and customization requirements. Internal names remain implementation details.
 - For long or repetitive overload sets, summarize the common case first.
   Explain meaningful differences directly so readers can choose a call
   without comparing declarations.
@@ -101,14 +99,11 @@ exceptions explicitly. Preserve scope in summaries and examples.
 - Use a descriptive summary when naming the operation or guarantee tells
   readers more than a sample call. For example, group copy, move and
   destruction declarations under one label. Keep the ownership rules visible.
-- Where a declaration exposes internal machinery, identify and define any
-  exposition-only notation used in its place. Explain precise constraints
-  and overload selection in plain language. Link to public concepts and
-  customization requirements.
-- In overviews and guides, label simplified signatures and explain the
-  notation. Preserve distinctions that affect valid calls, overload selection,
-  defaults, ownership, lifetime, return types and exception guarantees.
-  Link combined overloads to the entry that explains their differences.
+- In summaries, overviews and guides, label simplified signatures and
+  define any exposition-only notation. Preserve distinctions that affect
+  valid calls, overload selection, defaults, ownership, lifetime, return
+  types and exception guarantees. Link combined overloads to the entry
+  that explains their differences.
 
 ---
 

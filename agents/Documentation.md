@@ -4,8 +4,9 @@
 
 ## Writing for the reader
 
-- Give the shortest complete answer. Preserve distinctions that affect
-  correct use, safety and recovery. Keep related information together.
+- Give the shortest complete answer that helps readers decide, act or
+  diagnose a problem. Preserve distinctions that affect correct use,
+  safety and recovery.
 - Document failure conditions, consequences and recovery. Omit diagnostic
   wording and incidental implementation details unless callers need them
   to use the API correctly.
@@ -20,9 +21,8 @@
 
 ## Audience and organization
 
-- Keep what helps the intended audience make decisions, perform tasks or
-  diagnose problems. For a broad review, check structure and coverage
-  before individual pages. Support lookup by task and API name.
+- Support lookup by task and API name. In broad reviews, check structure
+  and coverage before individual pages.
 - Keep [CONTRIBUTING.md](../CONTRIBUTING.md) a brief invitation to share
   work at any stage. Leave conventions, testing and documentation follow-up
   to maintainers. Keep build instructions in the manual, specialized checks
@@ -40,11 +40,10 @@
 
 ### Choosing the page structure
 
-- **Guides** lead with the task and a short working example where practical.
-- **Reference pages** lead with the purpose of the API. On longer pages,
-  follow it with a compact, linked overview of operations. Apply the
-  [API reference guidelines](API-Reference.md) to indexes and entries,
-  including those in mixed chapters.
+- **Guides** follow the reader's task. Link to the full contract for
+  overloads and advanced options.
+- **[Reference pages](API-Reference.md)** lead with the purpose of the API.
+  On longer pages, follow it with a compact, linked overview of operations.
 - **Mixed chapters** can explain a concept, show a procedure and document
   an API. Link to each part near the top and make it usable on its own.
 
@@ -61,13 +60,13 @@
 
 ### Onboarding
 
-- Give readers separate starting points for trying an example from a
-  checkout and for using the library in their own application. Put prerequisites
-  before the commands and expected output immediately after them. Explain
+- Give readers separate starting points for running an example from a
+  checkout and using taoPQ in their own application. Put prerequisites
+  before commands and expected output immediately after them. Explain
   intentional errors and how to recognize success.
 - Open with a short, complete program that readers can copy into `main.cpp`.
-  Include the headers, a concrete connection string without credentials,
-  a bound value and the expected output. Explain what to change locally.
+  Include the headers, a concrete connection string without credentials
+  and a bound value. Show the output and explain what to change locally.
   If the program leaves exceptions uncaught, say so and link to error handling.
 - Build the tutorial around one example. Keep code close to its explanation
   and introduce example-specific helpers before using them. Move optional
@@ -85,9 +84,9 @@
 
 - Organize tasks around problems readers recognize before they know which
   API to use. Explain alternatives through the choices readers need to make.
-- Give a usable answer or link directly to the procedure. Keep prerequisites,
-  completion conditions and essential recovery steps close to the action.
-  Leave detailed contracts and implementation costs available separately.
+- Give a usable answer or link directly to the procedure. Show how to
+  recognize completion and recover from failures. Link to detailed
+  contracts and implementation costs where relevant.
 - Follow representative tasks from the manual and task index. Check where
   each link lands and what readers must search for or infer before acting
   safely.
@@ -119,11 +118,11 @@
 
 ### Reading on screen
 
-- Design for developers on desktops and laptops. Review the rendered page
-  on a typical 14-inch laptop, both full screen and beside an editor.
-  Check that readers can find an operation, compare table entries and
-  read examples and expanded declarations in both layouts. Check that the
-  page outline and section links work with the sidebar open and closed.
+- When changes could affect the manual's layout or navigation, review
+  the rendered pages on a typical 14-inch laptop, both full screen and
+  beside an editor. Check that readers can find operations, compare table
+  entries and read examples and expanded declarations in both layouts.
+  Check the page outline and section links with the sidebar open and closed.
 - Keep identifiers intact in tables. Try shorter cells, fewer columns or
   separate tables before relying on horizontal scrolling. Check long names
   in both laptop layouts.
@@ -134,16 +133,13 @@
 
 ## Information hierarchy
 
-- Lead task-oriented sections with the simplest safe solution. State essential
-  prerequisites, then show a short working example where practical. Aim for
-  5–10 lines when that leaves room for required setup and cleanup.
-- Show recommended usage and common operations first. In guides, link to
-  the full contract for overloads and advanced options. Keep essential
-  safety advice and serious failure modes beside the affected operations,
-  even when failures are rare.
-- Keep paragraphs and lists short and focused. Group items by what readers
-  want to accomplish. Use descriptive headings to break up long lists,
-  synopses, tables and navigation menus. Keep closely related items together.
+- Lead with recommended usage and common operations. For tasks, give the
+  simplest safe solution. State essential prerequisites, then show a working
+  example where practical. Aim for 5–10 lines when setup and cleanup allow.
+- Keep essential safety advice, serious failure modes and recovery steps
+  beside the affected operations, even when failures are rare.
+- Keep paragraphs and lists short and focused. Group related items by task.
+  Use descriptive headings to break up long lists, synopses, tables and menus.
 - Use GitHub-style alerts sparingly. Place `> [!WARNING]` immediately before
   an action where a mistake could have serious consequences. Explain what
   can go wrong and how to avoid it, especially for borrowed data, concurrent
@@ -173,24 +169,24 @@ reading the whole page.
   Enforce the dedicated test database in the test launcher.
 - Use ordinary `try` and `catch` blocks inside example functions. Avoid
   function-try-blocks, including on `main()`.
-- Give each program a clear learning objective. Keep the relevant taoPQ
-  operations easy to find. Move supporting code and test-specific checks
-  out of the main flow where practical.
+- Give each program a clear learning objective. Show a realistic task
+  using the recommended APIs safely. Keep taoPQ operations easy to find
+  by moving supporting code and test-specific checks out of the main flow
+  where practical.
 - Assume readers know C++ and are new to taoPQ. Use short comments to
   explain why ordering, ownership or error recovery matters, especially
   where changing a step could break the example. Skip comments that repeat
   the code. Keep detailed explanations and alternatives in the manual.
-- List complete programs in the [examples index](../example/README.md)
-  by task. Share build and run instructions and show how to recognize success.
 - Explain non-obvious scenarios and distinguish example helpers and application
   policy from library functionality. Preserve the error handling and lifetime
   management readers need when adapting the code.
-
-Show realistic tasks using the recommended APIs safely. State prerequisites
-and expected results. Explain omitted steps and identify intentional misuse.
-Link to tested examples for complex workflows and recovery. Follow
-[Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
-to register programs and link excerpts to source files.
+- State prerequisites and expected results. Explain omitted steps and
+  identify intentional misuse. Link to tested examples for complex
+  workflows and recovery.
+- List complete programs by task in the [examples index](../example/README.md)
+  with shared build and run instructions. Follow
+  [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
+  to register programs and link excerpts to source files.
 
 ### Formatting code examples
 
@@ -210,9 +206,8 @@ to register programs and link excerpts to source files.
 - Limit lines to 80 columns including indentation. The checker expands
   tabs to eight-column stops. Label pseudocode blocks `pseudocode`.
   Reserve `text` for literal output, which is exempt from the limit.
-- Check [both laptop layouts](#reading-on-screen). Choose line breaks
-  that keep related expressions together. Keep linked excerpts in sync
-  with their source files.
+- Keep related expressions together in [both laptop layouts](#reading-on-screen).
+  Keep linked excerpts in sync with their source files.
 
 ### SQL
 
@@ -232,8 +227,9 @@ to register programs and link excerpts to source files.
 
 - Where practical, finish protocol work before unrelated conversions or
   callbacks can throw. Show how to recover or release the connection.
-- Distinguish socket waits from deadlines for the entire operation. Check
-  deadlines before submitting work and while processing buffered data.
+- Distinguish socket waits from deadlines for the entire operation. When
+  demonstrating application deadlines, check them before submitting work
+  and while processing buffered data.
 - When reporting an exception, normally print `e.what()` so readers can
   diagnose failures. Avoid reporting the same error at every layer.
   Warn readers before sharing diagnostics or logging them in production.
