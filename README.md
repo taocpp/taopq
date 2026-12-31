@@ -8,6 +8,12 @@ taoPQ is a C++23 client library for [PostgreSQL](https://www.postgresql.org/).
 Write SQL directly, bind C++ values as parameters and read query results into your own types.
 The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html) 17 or newer. Older PostgreSQL servers are supported.
 
+> **Development in progress**
+>
+> We are currently refactoring substantial parts of taoPQ, including the public API.
+> Expect frequent breaking changes on `main`.
+> If you depend on taoPQ, we recommend pinning a release or a known-good commit.
+
 [Documentation](https://taocpp.github.io/taopq/) · [Getting started](doc/Getting-Started.md) · [Installation](doc/Installation.md) · [Examples](example/README.md) · [API reference](doc/API.md)
 
 The website covers the development branch. For the version in this checkout, see the [Markdown manual](doc/TOC.md).

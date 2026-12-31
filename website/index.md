@@ -4,6 +4,15 @@ title: PostgreSQL for modern C++
 ---
 
 <div class="landing">
+<div class="vp-doc">
+
+::: warning Development in progress
+We are currently refactoring substantial parts of taoPQ, including the public API.
+Expect frequent breaking changes on `main`.
+If you depend on taoPQ, we recommend pinning a release or a known-good commit.
+:::
+
+</div>
 <section class="hero">
 <div class="intro">
 <p class="eyebrow">taoPQ &nbsp; / &nbsp; Development</p>
