@@ -166,7 +166,6 @@ namespace
       static_assert( tao::pq::is_array_parameter< container > );
       static_assert( check_scalar_arguments< container >() );
       static_assert( check_text_traits< container, Type, true >() );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< container >, const container& > );
       static_assert( std::copyable< encoded > && !std::constructible_from< encoded, std::string > );
       static_assert( check_scalar_arguments< encoded, false >() );
       static_assert( check_text_traits< encoded, Type, false >() );

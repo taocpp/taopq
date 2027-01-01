@@ -104,7 +104,6 @@ namespace
       static_assert( check_array< input, false >() );
       static_assert( traits::self_contained );
       static_assert( !std::is_convertible_v< input, traits > );
-      static_assert( !std::is_nothrow_constructible_v< traits, input&& > );
 
       input v{ 44, optional_value{ 55 } };
       check_encoding( v, numbers );

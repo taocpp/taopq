@@ -34,7 +34,6 @@ namespace
       static_assert( noexcept( std::declval< prepared& >().name() ) );
       static_assert( noexcept( std::declval< const prepared& >().name() ) );
       static_assert( noexcept( std::declval< prepared&& >().name() ) );
-      static_assert( !noexcept( std::declval< const prepared&& >().name() ) );
 
       const auto name = conn.prepare( "prepared_name_from_temporary", "SELECT 42" ).name();
       TEST_ASSERT( name == "prepared_name_from_temporary" );

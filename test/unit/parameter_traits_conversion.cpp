@@ -265,7 +265,6 @@ namespace
       static_assert( !std::is_base_of_v< parameter_traits< std::string >, parameter_traits< text > > );
       static_assert( check_text_traits< view_parameter, oid::invalid, true >() );
       static_assert( parameter_traits< std::optional< view_parameter > >::self_contained );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< view_parameter >, const view_parameter& > );
 
       // Both encodings must outlive the source, including a view into its string.
       const parameter_traits< text > saved( text{ R"(\N)" } );
@@ -296,7 +295,6 @@ namespace
       static_assert( !parameter_type< Reference< volatile char[ 4 ] > > );
       const char valid[] = "NULL";
       static_assert( std::same_as< decltype( tao::pq::to_taopq( Reference< decltype( valid ) >{ valid } ) ), const char* > );
-      static_assert( !noexcept( tao::pq::to_taopq( Reference< decltype( valid ) >{ valid } ) ) );
       check_encoding( Reference< decltype( valid ) >{ valid }, literal_null, R"("NULL")" );
 
       using buffer = Reference< char[ 8 ] >;
@@ -317,8 +315,6 @@ namespace
       throwing_copy original;
       const Reference< throwing_copy > ref{ original };
       static_assert( noexcept( tao::pq::to_taopq( original ) ) );
-      static_assert( !noexcept( tao::pq::to_taopq( ref ) ) );
-      static_assert( !noexcept( parameter_traits< Reference< throwing_copy > >( ref ) ) );
       tao::pq::parameter params( 1 );
       try {
          params.bind( ref );
@@ -338,8 +334,6 @@ namespace
       using traits = parameter_traits< input >;
       static_assert( check_single_component< converted, tao::pq::null_t >() );
       static_assert( !std::is_nothrow_constructible_v< traits, const input& > );
-      std::string data;
-      static_assert( !noexcept( std::declval< const traits& >().element< 0 >( data ) ) && !noexcept( std::declval< const traits& >().copy_to< 0 >( data ) ) );
       check_encoding( input{ tao::pq::null }, untyped_null, "NULL" );
 
       using wrapped_oid = converted< std::tuple< oid > >;

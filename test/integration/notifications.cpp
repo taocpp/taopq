@@ -402,7 +402,6 @@ namespace
    {
       static_assert( noexcept( c.reset_notification_handler() ) );
       static_assert( noexcept( c.reset_notification_handler( std::string_view{} ) ) );
-      static_assert( !noexcept( c.set_notification_handler( {} ) ) );
       c.listen( "taopq_count" );
       c.listen( "taopq_missing" );
       bool reject_copy = false;
@@ -587,7 +586,6 @@ namespace
 
    void check_connection_operations( tao::pq::connection& c, tao::pq::connection& other )
    {
-      static_assert( !noexcept( c.is_busy() ) );
       const auto prepared = c.prepare( "notification_query", "SELECT 42" );
       bool delivered = false;
       c.set_notification_handler( "taopq_operations", [ & ]( const auto& ) { delivered = true; } );

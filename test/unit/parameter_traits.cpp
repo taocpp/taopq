@@ -148,7 +148,6 @@ namespace
    void check_char()
    {
       static_assert( check_leaf< char, oid::invalid, true >() );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< char >, char > );
       constexpr parameter_traits< char > letter( 'A' );
       static_assert( std::string_view( letter.value< 0 >() ) == "A" );
 
@@ -198,7 +197,6 @@ namespace
    {
       using limits = std::numeric_limits< T >;
       static_assert( check_leaf< T, oid::invalid, true >() );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, T > );
       for( const T value : { T{ 0 }, -T{ 0 }, T{ 1.5 }, limits::max(), limits::infinity(), -limits::infinity(), limits::quiet_NaN() } ) {
          check_direct_text( value );
       }
@@ -229,6 +227,7 @@ namespace
       using traits = parameter_traits< P >;
       static_assert( check_leaf< P, oid::invalid, false >() );
       static_assert( check_argument< volatile P&, calls{} >() );
+      // Exercising the length error through a C string would require over INT_MAX bytes.
       static_assert( !std::is_nothrow_constructible_v< traits, P > );
       static_assert( !std::is_nothrow_constructible_v< traits, P& > );
       static_assert( !std::is_constructible_v< traits, std::string > );
@@ -257,8 +256,6 @@ namespace
       static_assert( check_argument< const char ( & )[], calls{} >() );
       static_assert( !std::is_constructible_v< parameter_traits< char* >, char ( & )[] > );
       static_assert( !std::is_constructible_v< parameter_traits< const char* >, const char ( & )[] > );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< char* >, buffer& > );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< const char* >, const buffer& > );
 
       char empty[ 1 ] = {};
       check_encoding( empty, empty_text, R"("")" );
@@ -321,7 +318,6 @@ namespace
 
       using traits = parameter_traits< T >;
       static_assert( check_argument< volatile T&, calls{} >() );
-      static_assert( !std::is_nothrow_constructible_v< traits, const T& > );
       static_assert( !std::is_constructible_v< traits, implicit_text > );
       static_assert( !std::is_constructible_v< traits, char* > );
       static_assert( !std::is_constructible_v< traits, const char* > );
@@ -383,6 +379,10 @@ namespace
       using tao::pq::binary;
       using tao::pq::binary_view;
 
+      // Oversized inputs must propagate length errors without allocating a gigabyte in this test.
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< binary_view >, binary_view > );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< binary >, const binary& > );
+
       // Binding a vector must work even when it cannot implicitly convert to a span.
       using pmr_bytes = std::pmr::vector< std::byte >;
       struct vector_only : parameter_traits< pmr_bytes >
@@ -394,7 +394,6 @@ namespace
 
       const auto check = []< typename T >( const T& input, const column& expected ) {
          static_assert( check_leaf< T, oid::bytea, true >() );
-         static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, const T& > );
          static_assert( !tao::pq::is_array_parameter< T > );
          static_assert( parameter_traits< std::vector< T > >::template type< 0 >() == oid::bytea_array );
          check_encoding( input, std::array{ expected }, expected.copy );

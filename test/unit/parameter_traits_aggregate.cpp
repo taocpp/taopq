@@ -303,7 +303,6 @@ namespace
       using example::bit;
       using traits = parameter_traits< example::buffers >;
       static_assert( check_parameter_adapter< example::buffers >() );
-      static_assert( !std::is_nothrow_constructible_v< traits, example::buffers& > );
       int id = 42;
       int detail = 43;
       const std::string name = "test";

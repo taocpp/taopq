@@ -441,12 +441,9 @@ namespace
    void check_row_access( tao::pq::connection& connection )
    {
       tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1, 2, 3), (4, 5, 6)) TO STDOUT" );
-      static_assert( !noexcept( reader.row() ) );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
 
       const auto it = reader.begin();
-      static_assert( !noexcept( *it ) );
-      static_assert( !noexcept( it.operator->() ) );
       const auto row = *it;
       const auto slice = row.slice( 1, 2 );
       const auto field = slice.at( 1 );
@@ -744,7 +741,6 @@ namespace
          static_assert( std::same_as< decltype( view.has_row() ), bool > );
          static_assert( std::same_as< decltype( view.row().fields() ), std::span< const char* const > > );
          static_assert( noexcept( view.has_row() ) );
-         static_assert( !noexcept( reader.parse_row() ) );
          const std::string encoded( reader.get_raw_data() );
          TEST_ASSERT( !view.has_row() );
          expect_exception< std::logic_error >( [ & ] { std::ignore = view.row(); } );

@@ -93,7 +93,7 @@ namespace
       static_assert( check_array< input, false >() );
       static_assert( !traits::self_contained && !std::is_move_constructible_v< traits > );
       static_assert( traits::type< 0 >() == oid::bytea );
-      static_assert( !noexcept( traits::format< 1 >() ) && !constant_format< traits, 1 > );
+      static_assert( !constant_format< traits, 1 > );
 
       constexpr std::array absent{
          column{ oid::bytea, 0, 0, {}, {} },
@@ -130,7 +130,6 @@ namespace
       using traits = parameter_traits< input >;
       static_assert( check_single_component< std::optional, example::optional_value >() );
       static_assert( std::is_nothrow_constructible_v< traits, const input& > );
-      static_assert( !std::is_nothrow_constructible_v< traits, input&& > );
       check_encoding( input{}, untyped_null, "NULL" );
       input v{ example::optional_value{ 42 } };
       check_plain_text( v, "42" );

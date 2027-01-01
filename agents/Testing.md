@@ -48,6 +48,10 @@ and configuration. Rerun checks invalidated by later edits or new evidence.
 - **Failure and recovery** — If an unrelated failure could pass the test,
   check the exception type, error code or relevant diagnostics. Check state,
   resource release and reuse. Inject failures to reach hard-to-test paths.
+- **Exception specifications** — Check guaranteed `noexcept` and test
+  exception propagation directly. Cover both cases of conditional
+  `noexcept`. Assert its absence only when this catches a specific failure
+  other tests would miss.
 - **[Diagnostics](Development.md#diagnostics)** — For common mistakes and
   significant failures, inspect what callers see. When changing constraints
   or error handling, compare diagnostics before and after the change.

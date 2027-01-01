@@ -139,7 +139,6 @@ namespace
    {
       auto c = tao::pq::connection::create( info );
       static_assert( std::same_as< decltype( std::as_const( *c ).error_message() ), std::string > );
-      static_assert( !noexcept( std::declval< const tao::pq::connection& >().error_message() ) );
       TEST_ASSERT( c->error_message().empty() );
 
       // Produce a localized libpq diagnostic without sending a command.

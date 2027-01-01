@@ -39,7 +39,6 @@ namespace
    static_assert( !single< std::optional< std::pair< int, int > > > );
    static_assert( !single< parameter > );
    static_assert( noexcept( std::declval< parameter& >().bind_placeholders() ) );
-   static_assert( !noexcept( std::declval< parameter& >().bind_placeholders( parameter{} ) ) );
 
    template< typename Exception >
    void reject( const auto& operation, const std::string_view detail = {} )

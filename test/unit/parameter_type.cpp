@@ -217,20 +217,15 @@ static_assert( noexcept( tao::pq::parameter::max_size() ) );
 static_assert( noexcept( std::declval< const tao::pq::parameter& >().size() ) );
 static_assert( noexcept( std::declval< const tao::pq::parameter& >().empty() ) );
 static_assert( noexcept( std::declval< tao::pq::parameter& >().bind() ) );
-static_assert( !noexcept( std::declval< tao::pq::parameter& >().bind( tao::pq::parameter{} ) ) );
 static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter > );
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter > );
 static_assert( std::copyable< tao::pq::parameter > );
-static_assert( !std::is_nothrow_copy_constructible_v< tao::pq::parameter > );
-static_assert( !std::is_nothrow_copy_assignable_v< tao::pq::parameter > );
 static_assert( std::is_nothrow_move_constructible_v< tao::pq::parameter > );
 static_assert( std::is_nothrow_move_assignable_v< tao::pq::parameter > );
 static_assert( std::constructible_from< tao::pq::parameter, tao::pq::parameter&, int > );
 static_assert( !std::constructible_from< tao::pq::parameter, missing_value, int > );
 static_assert( !std::constructible_from< tao::pq::parameter, tao::pq::parameter&, missing_value > );
-static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter, int > );
 static_assert( noexcept( std::declval< tao::pq::parameter& >().reset() ) );
-static_assert( !noexcept( std::declval< tao::pq::parameter& >().reset( 42 ) ) );
 
 static_assert( !tao::pq::parameter_type< void > );
 
@@ -549,28 +544,23 @@ namespace
       };
 
       using traits = parameter_traits< std::optional< throwing_metadata > >;
-      static_assert( !noexcept( traits::type< 0 >() ) );
-      static_assert( !noexcept( traits::format< 0 >() ) );
       static_assert( noexcept( parameter_traits< std::optional< int > >::type< 0 >() ) );
       static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
       check( traits::type< 0 >, "type" );
       check( traits::format< 0 >, "format" );
 
       using converted = parameter_traits< example::converted< throwing_metadata > >;
-      static_assert( !noexcept( converted::type< 0 >() ) && !noexcept( converted::format< 0 >() ) );
       check( converted::type< 0 >, "type" );
       check( converted::format< 0 >, "format" );
 
       using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
       const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );
-      static_assert( noexcept( composite.type< 1 >() ) && !noexcept( composite.type< 2 >() ) );
-      static_assert( noexcept( composite.format< 0 >() ) && !noexcept( composite.format< 2 >() ) );
+      static_assert( noexcept( composite.type< 1 >() ) && noexcept( composite.format< 0 >() ) );
       static_assert( noexcept( composite.value< 2 >() ) && noexcept( composite.length< 2 >() ) );
       check( [ & ] { return composite.type< 2 >(); }, "type" );
       check( [ & ] { return composite.format< 2 >(); }, "format" );
 
       using absent = parameter_traits< std::optional< nested > >;
-      static_assert( !noexcept( absent::type< 2 >() ) && !noexcept( absent::format< 2 >() ) );
       check( absent::type< 2 >, "type" );
       check( absent::format< 2 >, "format" );
       const tracked_parameter original{ std::make_shared< int >( 42 ) };
@@ -585,8 +575,6 @@ namespace
       std::string data;
       const auto check_serializers = [ & ]< typename T >( const T& input ) {
          const parameter_traits< T > wrapped( input );
-         static_assert( !noexcept( wrapped.template element< 0 >( data ) ) );
-         static_assert( !noexcept( wrapped.template copy_to< 0 >( data ) ) );
          check( [ & ] { wrapped.template element< 0 >( data ); }, "element" );
          check( [ & ] { wrapped.template copy_to< 0 >( data ); }, "copy_to" );
       };
@@ -735,6 +723,8 @@ auto main() -> int
       list.bind( empty, empty );
       TEST_ASSERT( list.bind_placeholders( empty ).empty() );
       TEST_ASSERT( list.size() == list.max_size() );
+      expect_length_error( [ & ] { list.bind( tao::pq::parameter( 1 ) ); }, "remaining: 0" );
+      expect_length_error( [ & ] { (void)list.bind_placeholders( tao::pq::parameter( 1 ) ); }, "remaining: 0" );
       expect_length_error( [ & ] { (void)list.bind_placeholder( 1 ); }, "remaining: 0" );
       expect_length_error( [ & ] { (void)list.bind_placeholders( list ); }, "remaining: 0" );
       expect_length_error( [ & ] { list.reset( list, 0 ); }, "remaining: 0" );

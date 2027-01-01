@@ -104,7 +104,6 @@ namespace tao::pq::test
    {
       using traits = parameter_traits< T >;
       static_assert( check_text_traits< T, Type, true >() );
-      static_assert( !std::is_nothrow_constructible_v< traits, const T& > );
 
       // Check the copy after both the input and the original traits are gone.
       std::optional< traits > copy;

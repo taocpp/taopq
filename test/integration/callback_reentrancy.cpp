@@ -102,8 +102,6 @@ namespace
    void check_polling( connection& c, connection& other )
    {
       static_assert( noexcept( c.poll_callback() ) );
-      static_assert( !noexcept( c.set_poll_callback( {} ) ) );
-      static_assert( !noexcept( c.reset_poll_callback() ) );
       const auto original = c.poll_callback();
       int calls = 0;
       c.set_poll_callback( [ &, count = 0 ]( auto interest, auto timeout ) mutable {
