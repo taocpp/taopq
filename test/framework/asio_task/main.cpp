@@ -26,10 +26,11 @@ using driver = tao::pq::internal::asio_driver;
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
+#include "utils/task.hpp"
 
 #include <chrono>
 #include <concepts>
-#include <cstddef>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <string>
@@ -71,45 +72,12 @@ namespace
       co_return 42;
    }
 
-   struct move_failure
-   {};
-
-   struct value
-   {
-      int remaining;
-
-      // Delivery may allocate storage, but T need not support new T.
-      static auto operator new( std::size_t ) -> void* = delete;
-
-      explicit value( const int n ) noexcept
-         : remaining( n )
-      {}
-
-      value( const value& ) = delete;
-      value( value&& other ) noexcept( false )  // NOLINT(bugprone-exception-escape)
-         : remaining( other.remaining - 1 )
-      {
-         if( remaining < 0 ) {
-            throw move_failure();
-         }
-      }
-
-      void operator=( const value& ) = delete;
-      void operator=( value&& ) = delete;
-      ~value() = default;
-   };
-
-   auto make_value( const int moves ) -> task< value >
-   {
-      co_return moves;
-   }
-
    auto empty() -> task< std::optional< int > >
    {
       co_return std::nullopt;
    }
 
-   auto mark( bool& ran ) -> task< void >
+   auto mark( bool& ran, std::shared_ptr< int > = {} ) -> task< void >
    {
       ran = true;
       co_return;
@@ -146,15 +114,15 @@ namespace
       static_assert( std::same_as< decltype( moved ), const number > );
       TEST_ASSERT( moved.n == 42 );
 
-      const auto v = co_await make_value( 10 );
-      static_assert( std::same_as< decltype( v ), const value > );
+      const auto v = co_await internal::make_value( 10 );
+      static_assert( std::same_as< decltype( v ), const internal::task_value > );
       TEST_ASSERT( v.remaining > 0 );
       // Fail in poll(), in delivery preparation and in await_resume().
       for( int i = 0; i < 3; ++i ) {
          try {
-            (void)co_await make_value( i );
+            (void)co_await internal::make_value( i );
          }
-         catch( const move_failure& ) {
+         catch( const internal::move_failure& ) {
             continue;
          }
          TEST_FAILED;
@@ -172,6 +140,43 @@ namespace
       static_assert( std::same_as< decltype( r ), const result > );
       TEST_ASSERT( ( r.as< int >() == 42 ) && c->is_idle() );
       TEST_ASSERT( strand.running_in_this_thread() );
+   }
+
+   auto cancel_before_poll( net::cancellation_signal& signal, bool& ran ) -> net::awaitable< void >
+   {
+      auto owner = std::make_shared< int >( 0 );
+      const std::weak_ptr< int > frame = owner;
+      auto op = mark( ran, std::move( owner ) );
+
+      // On the same strand, cancellation runs after initiation but before the posted poll.
+      const auto executor = co_await net::this_coro::executor;
+      net::post( executor, [ &signal, &ran, frame ] {
+         TEST_ASSERT( !ran && !frame.expired() );
+         signal.emit( net::cancellation_type::terminal );
+      } );
+      try {
+         co_await std::move( op );
+         TEST_FAILED;
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+         TEST_ASSERT( frame.expired() );
+      }
+   }
+
+   void check_cancel_before_poll()
+   {
+      net::io_context context;
+      net::cancellation_signal signal;
+      bool ran = false;
+      int completions = 0;
+      auto done = [ & ]( const std::exception_ptr& error ) {
+         TEST_ASSERT( !error );
+         ++completions;
+      };
+      net::co_spawn( net::make_strand( context ), cancel_before_poll( signal, ran ), net::bind_cancellation_slot( signal.slot(), done ) );
+      context.run();
+      TEST_ASSERT( !ran && ( completions == 1 ) );
    }
 
    enum class action : unsigned char
@@ -267,6 +272,7 @@ namespace
       auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
       context.run();
       done.get();
+      check_cancel_before_poll();
       check_either();
       check_wait( action::release );
       check_wait( action::cancel_during_poll );

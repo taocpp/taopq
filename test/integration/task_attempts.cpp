@@ -7,10 +7,13 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
+#include "utils/task.hpp"
 
 #include <memory>
 #include <string>
 #include <utility>
+
+#include <libpq-fe.h>
 
 #include <tao/pq.hpp>
 #include <tao/pq/task.hpp>
@@ -96,6 +99,56 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   auto sum( connection& first, connection& second ) -> task< int >
+   {
+      const auto a = co_await first.execute_start( "SELECT 19 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      const auto b = co_await second.execute_start( "SELECT 23 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      co_return a.as< int >() + b.as< int >();
+   }
+
+   void check_socket_switch( connection& first, connection& second, connection& control )
+   {
+      // The second connection releases the first query before starting its own.
+      const auto block_second = hold_query( second, control );
+      const auto block_first = hold_query( first, second );
+      auto op = sum( first, second );
+      TEST_ASSERT( !op.poll() );
+      const auto initial = op.interest();
+      TEST_ASSERT( ( initial.socket == first.socket() ) && initial.read );
+
+      block_first->rollback();
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !first.is_idle() ) {
+         internal::wait_for_interest( op.interest(), deadline );
+         TEST_ASSERT( !op.poll() );
+      }
+      const auto next = op.interest();
+      TEST_ASSERT( ( next.socket == second.socket() ) && next.read );
+
+      block_second->rollback();
+      TEST_ASSERT( complete_attempt( op ) == 42 );
+      TEST_ASSERT( first.is_idle() && second.is_idle() );
+   }
+
+   auto delayed_value( connection& c, const int moves ) -> task< internal::task_value >
+   {
+      (void)co_await c.execute_start( "SELECT pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      co_return moves;
+   }
+
+   void check_extraction( connection& c, connection& other )
+   {
+      // Exercise the same three moves as the unit test, after suspension.
+      for( int moves = 0; moves < 3; ++moves ) {
+         const auto blocker = hold_query( c, other );
+         auto op = internal::recover_extraction( delayed_value( c, moves ) );
+         TEST_ASSERT( !op.poll() );
+         blocker->rollback();
+         TEST_ASSERT( complete_attempt( op ) );
+         TEST_ASSERT( c.is_idle() );
+      }
+   }
+
    void check_failure( connection& c, connection& other )
    {
       const auto blocker = hold_query( c, other );
@@ -147,6 +200,8 @@ namespace
       TEST_ASSERT( complete_attempt( op ) == 42 );
       TEST_ASSERT( pool->statistics().idle == 1 );
       check_pending( *c, *other );
+      check_socket_switch( *c, *other, *connection::create( info ) );
+      check_extraction( *c, *other );
       check_failure( *c, *other );
       check_abandonment( *c, *other );
       TEST_ASSERT( complete_attempt( dispatch( other->make_cancel_handle() ) ) );
