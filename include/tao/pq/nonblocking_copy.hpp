@@ -74,22 +74,22 @@ namespace tao::pq
 
       [[nodiscard]] auto try_drain() -> bool;
 
-      [[nodiscard]] auto ready() & noexcept
+      [[nodiscard]] auto co_ready() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::poll >( *this );
       }
 
-      [[nodiscard]] auto get_row() & noexcept
+      [[nodiscard]] auto co_get_row() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::poll_row >( *this );
       }
 
-      [[nodiscard]] auto get_raw_data() & noexcept
+      [[nodiscard]] auto co_get_raw_data() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::try_get_raw_data >( *this );
       }
 
-      [[nodiscard]] auto drain() & noexcept
+      [[nodiscard]] auto co_drain() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::try_drain >( *this );
       }
@@ -138,17 +138,17 @@ namespace tao::pq
       [[nodiscard]] auto try_commit() -> std::optional< std::size_t >;
       [[nodiscard]] auto try_abort() -> bool;
 
-      [[nodiscard]] auto ready() & noexcept
+      [[nodiscard]] auto co_ready() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::poll >( *this );
       }
 
-      [[nodiscard]] auto commit() & noexcept
+      [[nodiscard]] auto co_commit() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_commit >( *this );
       }
 
-      [[nodiscard]] auto abort() & noexcept
+      [[nodiscard]] auto co_abort() & noexcept
       {
          return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_abort >( *this );
       }

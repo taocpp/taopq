@@ -47,7 +47,7 @@ namespace tao::pq
          return m_query.poll();
       }
 
-      [[nodiscard]] auto next() & noexcept
+      [[nodiscard]] auto co_next() & noexcept
       {
          return internal::borrowed_operation< query_stream, &query_stream::poll_next >( *this );
       }

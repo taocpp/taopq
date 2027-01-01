@@ -109,17 +109,17 @@ namespace
 
    auto receive( query_stream& stream ) -> task< result >
    {
-      co_return co_await stream.next();
+      co_return co_await stream.co_next();
    }
 
    auto stream_rows( connection& c ) -> task< void >
    {
       auto stream = c.stream_start( { .rows_per_chunk = 2 }, "SELECT generate_series(1, 3) FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
-      const auto first = co_await stream.next();
+      const auto first = co_await stream.co_next();
       TEST_ASSERT( ( first.status() == result_status::tuples_chunk ) && ( first.size() == 2 ) );
-      const auto last = co_await stream.next();
+      const auto last = co_await stream.co_next();
       TEST_ASSERT( ( last.status() == result_status::tuples_chunk ) && ( last.as< int >() == 3 ) );
-      const auto end = co_await stream.next();
+      const auto end = co_await stream.co_next();
       TEST_ASSERT( ( end.status() == result_status::tuples_ok ) && end.empty() );
       TEST_ASSERT( ( first[ 0 ].as< int >() == 1 ) && ( first[ 1 ].as< int >() == 2 ) );
    }
@@ -141,15 +141,15 @@ namespace
    {
       constexpr stream_options options{ .rows_per_chunk = 3 };
       auto command = c.stream_start( options, "CREATE TEMP TABLE task_stream (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
-      const auto created = co_await command.next();
+      const auto created = co_await command.co_next();
       TEST_ASSERT( created.status() == result_status::command_ok );
 
       // Even a short chunk can precede a deferred constraint violation.
       auto insert = c.stream_start( options, "INSERT INTO task_stream VALUES (1), (1) RETURNING id" );
-      const auto chunk = co_await insert.next();
+      const auto chunk = co_await insert.co_next();
       TEST_ASSERT( ( chunk.status() == result_status::tuples_chunk ) && ( chunk.size() == 2 ) );
       try {
-         (void)co_await insert.next();
+         (void)co_await insert.co_next();
          TEST_FAILED;
       }
       catch( const unique_violation& ) {
@@ -157,7 +157,7 @@ namespace
       }
 
       auto empty = c.stream_start( options, "SELECT id FROM task_stream" );
-      const auto end = co_await empty.next();
+      const auto end = co_await empty.co_next();
       TEST_ASSERT( ( end.status() == result_status::tuples_ok ) && end.empty() );
    }
 

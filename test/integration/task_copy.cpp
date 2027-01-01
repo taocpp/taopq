@@ -25,25 +25,25 @@ namespace
    {
       auto writer = table_writer::start(
          c.direct(), "COPY samples (id) FROM STDIN" );
-      co_await writer.ready();
+      co_await writer.co_ready();
 
       for( int id = 1; id <= 3; ++id ) {
          writer.insert( id );
          // Resume the insertion without submitting the row again.
-         co_await writer.ready();
+         co_await writer.co_ready();
       }
-      co_return co_await writer.commit();
+      co_return co_await writer.co_commit();
    }
 
    auto sum_ids( connection& c ) -> task< int >
    {
       auto reader = table_reader::start(
          c.direct(), "COPY samples (id) TO STDOUT" );
-      co_await reader.ready();
+      co_await reader.co_ready();
 
       int total = 0;
       // The final read checks the server response.
-      while( co_await reader.get_row() ) {
+      while( co_await reader.co_get_row() ) {
          total += reader.row().as< int >();
       }
       co_return total;
@@ -52,16 +52,16 @@ namespace
    auto check_raw( connection& c ) -> task< void >
    {
       auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN WHERE id > 0" );
-      co_await writer.ready();
+      co_await writer.co_ready();
       writer.insert_raw( "0\n-1\n" );
-      const auto count = co_await writer.commit();
+      const auto count = co_await writer.co_commit();
       TEST_ASSERT( count == 0 );
 
       auto reader = table_reader::start( c.direct(), "COPY (SELECT id FROM samples ORDER BY id) TO STDOUT" );
-      co_await reader.ready();
+      co_await reader.co_ready();
       std::string bytes;
       while( true ) {
-         const auto data = co_await reader.get_raw_data();
+         const auto data = co_await reader.co_get_raw_data();
          if( data.empty() ) {
             break;
          }
@@ -73,17 +73,17 @@ namespace
    auto check_cleanup( connection& c ) -> task< void >
    {
       auto reader = table_reader::start( c.direct(), "COPY samples TO STDOUT" );
-      co_await reader.ready();
-      const auto first = co_await reader.get_row();
+      co_await reader.co_ready();
+      const auto first = co_await reader.co_get_row();
       TEST_ASSERT( first && reader.has_row() );
-      co_await reader.drain();
+      co_await reader.co_drain();
       TEST_ASSERT( !reader.has_row() && c.is_idle() );
 
       const auto tr = co_await c.transaction_start();
       auto writer = table_writer::start( tr, "COPY samples FROM STDIN" );
-      co_await writer.ready();
+      co_await writer.co_ready();
       writer.insert( 42 );
-      co_await writer.abort();
+      co_await writer.co_abort();
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
       co_await tr->rollback_start();
       const auto total = co_await sum_ids( c );
@@ -93,11 +93,11 @@ namespace
    auto check_errors( connection& c ) -> task< void >
    {
       auto reader = table_reader::start( c.direct(), "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
-      co_await reader.ready();
-      const auto first = co_await reader.get_row();
+      co_await reader.co_ready();
+      const auto first = co_await reader.co_get_row();
       TEST_ASSERT( first && ( reader.row().as< int >() == 5 ) );
       try {
-         co_await reader.drain();
+         co_await reader.co_drain();
          TEST_FAILED;
       }
       catch( const division_by_zero& ) {
@@ -105,10 +105,10 @@ namespace
       }
 
       auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN" );
-      co_await writer.ready();
+      co_await writer.co_ready();
       writer.insert_raw( "invalid\n" );
       try {
-         (void)co_await writer.commit();
+         (void)co_await writer.co_commit();
          TEST_FAILED;
       }
       catch( const invalid_text_representation& ) {
@@ -118,7 +118,7 @@ namespace
 
    auto read_one( nonblocking_table_reader& reader ) -> task< bool >
    {
-      co_return co_await reader.get_row();
+      co_return co_await reader.co_get_row();
    }
 
    void check_pending_read( connection& c, connection& other )

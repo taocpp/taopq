@@ -134,7 +134,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Submit and read | [`send`, `get_result`](Transaction.md#sending-and-receiving-separately) |
 | Poll one statement | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Check buffered input | [`try_get_result`](Transaction.md#nonblocking-result-retrieval) · [Driving a query](Event-Loop.md#driving-a-query) |
-| Stream without blocking | [`stream_start`, `stream_options::rows_per_chunk`, `query_stream::poll_next`, `interest`](Event-Loop.md#streaming-a-query) · [`query_stream::next`](Event-Loop.md#awaiting-stream-results) |
+| Stream without blocking | [`stream_start`, `stream_options::rows_per_chunk`, `query_stream::poll_next`, `interest`](Event-Loop.md#streaming-a-query) · [`query_stream::co_next`](Event-Loop.md#awaiting-stream-results) |
 | Stream rows manually | [`set_chunk_mode`, `stream_options::rows_per_chunk`](Transaction.md#streaming-query-results) |
 | Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
 | Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
@@ -266,8 +266,8 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Write rows | [`insert`, `insert_raw`](Nonblocking-COPY.md#writing-without-waiting) |
 | Read and drain | [`copy_read_status`, `try_get_row`, `try_get_raw_data`, `try_drain`](Nonblocking-COPY.md#reading-without-waiting) |
 | Finish writing | [`try_commit`, `try_abort`](Nonblocking-COPY.md#writing-without-waiting) |
-| Await reader operations | [`ready`, `get_row`, `get_raw_data`, `drain`](Nonblocking-COPY.md#copy-await-expressions) |
-| Await writer operations | [`ready`, `commit`, `abort`](Nonblocking-COPY.md#copy-await-expressions) |
+| Await reader operations | [`co_ready`, `co_get_row`, `co_get_raw_data`, `co_drain`](Nonblocking-COPY.md#copy-await-expressions) |
+| Await writer operations | [`co_ready`, `co_commit`, `co_abort`](Nonblocking-COPY.md#copy-await-expressions) |
 
 ### Large objects
 
@@ -293,7 +293,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Limit waits | [`timeout`, `set_timeout`, `reset_timeout`](Connection.md#timeouts) |
 | Share a deadline | [`deadline`, `set_deadline`, `reset_deadline`](Connection.md#sharing-a-deadline) |
-| Stream a query | [`stream_start`, `stream_options`, `query_stream`](Event-Loop.md#streaming-a-query) · [`co_await stream.next()`](Event-Loop.md#awaiting-stream-results) |
+| Stream a query | [`stream_start`, `stream_options`, `query_stream`](Event-Loop.md#streaming-a-query) · [`co_await stream.co_next()`](Event-Loop.md#awaiting-stream-results) |
 | Run a query without blocking | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Drive query I/O manually | [`socket`, `try_flush`, `consume_input`](Event-Loop.md#manual-socket-operations) · [`try_get_result`](Transaction.md#nonblocking-result-retrieval) |
 | Poll an attempt | [`socket_interest`, `interest`](Event-Loop.md#socket-interest) · [`poll`](Event-Loop.md#polling-an-attempt) |

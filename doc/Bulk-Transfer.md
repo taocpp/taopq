@@ -89,7 +89,7 @@ COPY reserves the connection until the transfer finishes. [Keep your own handle]
 | COPY completed successfully | taoPQ consumed and validated the [final response](#checking-the-final-response). |
 | The database transaction committed | You can no longer roll back the changes. In autocommit mode successful COPY completion includes this step. |
 
-The synchronous constructors wait for the startup response. Nonblocking `start()` submits the command. Before transferring data, call `poll()` until it returns `true` or [await `ready()` in a task](Nonblocking-COPY.md#copy-await-expressions).
+The synchronous constructors wait for the startup response. Nonblocking `start()` submits the command. Before transferring data, call `poll()` until it returns `true` or [await `co_ready()` in a task](Nonblocking-COPY.md#copy-await-expressions).
 
 | Operation | Synchronous | [Nonblocking](Nonblocking-COPY.md#operations) |
 |---|---|---|

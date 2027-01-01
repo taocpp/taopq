@@ -608,6 +608,17 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Coroutine operation names
+
+Add the `co_` prefix to these methods and keep the `co_await` at each call site.
+For example, replace `co_await writer.commit()` with `co_await writer.co_commit()`.
+
+- [Query stream](Event-Loop.md#awaiting-stream-results) — `next()`
+- [Nonblocking COPY reader](Nonblocking-COPY.md#copy-await-expressions) — `ready()`, `get_row()`, `get_raw_data()` and `drain()`
+- [Nonblocking COPY writer](Nonblocking-COPY.md#copy-await-expressions) — `ready()`, `commit()` and `abort()`
+
+Keep the existing names for synchronous calls, manual polling, `*_start()`, `insert()` and `insert_raw()`.
+
 ### Coroutine result ownership
 
 Replace `task<row>`, `task<field>` and tasks returning borrowed conversions such as `task<std::string_view>` with an [owning task result](Event-Loop.md#task-results-and-lifetime).

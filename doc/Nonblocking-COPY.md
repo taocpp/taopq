@@ -90,7 +90,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolut
 Pass the current transaction and [SQL text or a prepared identifier](Statement.md#statement-types). The same [COPY parameter restrictions](Bulk-Transfer.md#copy-and-query-parameters) apply as for the blocking constructors.
 `start()` retains the transaction and submits the command immediately. You can release [borrowed statement inputs](Bulk-Transfer.md#transfer-handles-and-input-buffers) as soon as `start()` returns, before the first `poll()`.
 
-Call `poll()` immediately or [await `ready()`](#awaiting-copy-operations) to read the initial server response. Once startup succeeds, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
+Call `poll()` immediately or [await `co_ready()`](#awaiting-copy-operations) to read the initial server response. Once startup succeeds, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
 Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
 Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
 If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
@@ -115,14 +115,14 @@ Checking a budget or deadline between calls cannot interrupt a call already in p
 
 ## Awaiting COPY operations
 
-Include `<tao/pq.hpp>` and `<tao/pq/task.hpp>`. Inside a [taoPQ task](Event-Loop.md#composing-attempts-with-coroutines), keep the handle returned by `start()` and await `ready()` before transferring data.
+Include `<tao/pq.hpp>` and `<tao/pq/task.hpp>`. Inside a [taoPQ task](Event-Loop.md#composing-attempts-with-coroutines), keep the handle returned by `start()` and await `co_ready()` before transferring data.
 The [examples below](../test/integration/task_copy.cpp) use names from `tao::pq` and an empty table created with `CREATE TEMP TABLE samples (id integer)`.
 Run both tasks on the same connection, writing first.
 
 ### Writing in a task
 
-Submit each row once. Await `ready()` before the next insertion, including after `insert_raw()`.
-The writer owns the submitted data while the task is suspended. The server confirms the row count at `co_await writer.commit()`, which returns `3` here.
+Submit each row once. Await `co_ready()` before the next insertion, including after `insert_raw()`.
+The writer owns the submitted data while the task is suspended. The server confirms the row count at `co_await writer.co_commit()`, which returns `3` here.
 
 <!-- source: test/integration/task_copy.cpp -->
 ```c++
@@ -130,14 +130,14 @@ auto write_ids( connection& c ) -> task< std::size_t >
 {
    auto writer = table_writer::start(
       c.direct(), "COPY samples (id) FROM STDIN" );
-   co_await writer.ready();
+   co_await writer.co_ready();
 
    for( int id = 1; id <= 3; ++id ) {
       writer.insert( id );
       // Resume the insertion without submitting the row again.
-      co_await writer.ready();
+      co_await writer.co_ready();
    }
-   co_return co_await writer.commit();
+   co_return co_await writer.co_commit();
 }
 ```
 
@@ -151,11 +151,11 @@ auto sum_ids( connection& c ) -> task< int >
 {
    auto reader = table_reader::start(
       c.direct(), "COPY samples (id) TO STDOUT" );
-   co_await reader.ready();
+   co_await reader.co_ready();
 
    int total = 0;
    // The final read checks the server response.
-   while( co_await reader.get_row() ) {
+   while( co_await reader.co_get_row() ) {
       total += reader.row().as< int >();
    }
    co_return total;
@@ -163,7 +163,7 @@ auto sum_ids( connection& c ) -> task< int >
 ```
 
 The next read or drain invalidates [borrowed data](Bulk-Transfer.md#what-invalidates-borrowed-data) as soon as the step starts, even if it suspends.
-Copy any text or raw bytes that you need later. To stop early, use `co_await reader.drain()` to discard the remaining data and check the response.
+Copy any text or raw bytes that you need later. To stop early, use `co_await reader.co_drain()` to discard the remaining data and check the response.
 
 ### COPY await expressions
 
@@ -172,25 +172,25 @@ Awaiting it tries the step immediately and suspends only when the step needs soc
 
 | Expression | Awaited value | Operation |
 |---|---|---|
-| `co_await reader.ready()` | `void` | Finish [startup](#starting-a-transfer). |
-| `co_await reader.get_row()` | `bool` | `true` makes `reader.row()` available. `false` confirms completion. |
-| `co_await reader.get_raw_data()` | `std::string_view` | Borrow a [raw chunk](#reading-without-waiting). An empty view confirms completion. |
-| `co_await reader.drain()` | `void` | [Discard](#stopping-a-transfer) the remaining data and check completion. |
-| `co_await writer.ready()` | `void` | Finish startup or resume the previous [insertion](#writing-without-waiting) until the writer can accept another. |
-| `co_await writer.commit()` | `std::size_t` | Finish any pending insertion and COPY. Return the server's row count, including zero. |
-| `co_await writer.abort()` | `void` | [Abort](#stopping-a-transfer) before commit begins and check the response. |
+| `co_await reader.co_ready()` | `void` | Finish [startup](#starting-a-transfer). |
+| `co_await reader.co_get_row()` | `bool` | `true` makes `reader.row()` available. `false` confirms completion. |
+| `co_await reader.co_get_raw_data()` | `std::string_view` | Borrow a [raw chunk](#reading-without-waiting). An empty view confirms completion. |
+| `co_await reader.co_drain()` | `void` | [Discard](#stopping-a-transfer) the remaining data and check completion. |
+| `co_await writer.co_ready()` | `void` | Finish startup or resume the previous [insertion](#writing-without-waiting) until the writer can accept another. |
+| `co_await writer.co_commit()` | `std::size_t` | Finish any pending insertion and COPY. Return the server's row count, including zero. |
+| `co_await writer.co_abort()` | `void` | [Abort](#stopping-a-transfer) before commit begins and check the response. |
 
 ```c++
 // nonblocking_table_reader
-[[nodiscard]] auto ready() & noexcept;
-[[nodiscard]] auto get_row() & noexcept;
-[[nodiscard]] auto get_raw_data() & noexcept;
-[[nodiscard]] auto drain() & noexcept;
+[[nodiscard]] auto co_ready() & noexcept;
+[[nodiscard]] auto co_get_row() & noexcept;
+[[nodiscard]] auto co_get_raw_data() & noexcept;
+[[nodiscard]] auto co_drain() & noexcept;
 
 // nonblocking_table_writer
-[[nodiscard]] auto ready() & noexcept;
-[[nodiscard]] auto commit() & noexcept;
-[[nodiscard]] auto abort() & noexcept;
+[[nodiscard]] auto co_ready() & noexcept;
+[[nodiscard]] auto co_commit() & noexcept;
+[[nodiscard]] auto co_abort() & noexcept;
 ```
 
 **Ownership and recovery.** Keep the handle alive and in place until the await finishes. Only one operation may advance the transfer at a time.

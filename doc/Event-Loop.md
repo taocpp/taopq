@@ -120,7 +120,10 @@ On success, this example returns an optional containing `42`.
 
 ### Awaiting operations
 
-Within a task, `co_await` takes ownership of a temporary or a non-const rvalue. Individual stream and COPY operations borrow their handles.
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue.
+Methods with the `co_` prefix create operations exclusively for `co_await`. They borrow the stream or COPY handle and perform no I/O until awaited.
+
+You can [poll](#polling-an-attempt) a `*_start()` attempt directly.
 Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
 Remove any socket registration first. The operation continues from its current state.
 
@@ -129,9 +132,9 @@ Remove any socket registration first. The operation continues from its current s
 | `connect_start`, `connection_start` | `std::shared_ptr<connection>` |
 | `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
 | `execute_start`, `describe_start` | `result` |
-| [`stream.next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
-| [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `ready()` and `drain()`, `bool` for `get_row()`, `std::string_view` for `get_raw_data()` |
-| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `ready()` and `abort()`, `std::size_t` for `commit()` |
+| [`stream.co_next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
+| [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_drain()`, `bool` for `co_get_row()`, `std::string_view` for `co_get_raw_data()` |
+| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_abort()`, `std::size_t` for `co_commit()` |
 | `prepare_start` | `prepared` |
 | `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
 | `task<T>` | `T`, including `void` |
@@ -230,7 +233,7 @@ auto stream = connection->stream_start(
    { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", 100000 );
 ```
 
-Call `stream.poll_next()` immediately or use [`co_await stream.next()`](#awaiting-stream-results) inside a task.
+Call `stream.poll_next()` immediately or use [`co_await stream.co_next()`](#awaiting-stream-results) inside a task.
 The [multiplexed example](../example/multiplexed/main.cpp) shows how to share the loop with another transfer.
 
 | Outcome | Next step |
@@ -300,7 +303,7 @@ auto sum( tao::pq::connection& c ) -> tao::pq::task< int >
 
    int total = 0;
    while( true ) {
-      const auto r = co_await stream.next();
+      const auto r = co_await stream.co_next();
       // Even a short chunk can be followed by a SQL error.
       if( r.status() != tao::pq::result_status::tuples_chunk ) {
          co_return total;
@@ -314,11 +317,11 @@ auto sum( tao::pq::connection& c ) -> tao::pq::task< int >
 
 ```c++
 // query_stream
-[[nodiscard]] auto next() & noexcept;
+[[nodiscard]] auto co_next() & noexcept;
 ```
 
-`next()` creates an operation that borrows a non-const lvalue stream. It performs no I/O.
-Await the operation directly with `co_await stream.next()`. The task calls `poll_next()` immediately and suspends only when it needs I/O.
+`co_next()` creates an operation that borrows a non-const lvalue stream. It performs no I/O.
+Await the operation directly with `co_await stream.co_next()`. The task calls `poll_next()` immediately and suspends only when it needs I/O.
 The await expression returns an owning `result` with the [same statuses as manual polling](#streaming-a-query), including the final empty `tuples_ok` or `command_ok`.
 Errors propagate at the await expression. Awaiting a finished or moved-from stream throws `std::logic_error`.
 
@@ -709,7 +712,8 @@ Closing it cannot establish whether a write took effect. For a submitted commit,
 
 ### Start functions
 
-Use the same protocol for every attempt and for COPY startup. A query stream uses `poll_next()` because it can deliver multiple results.
+Use the same protocol for every attempt and for COPY startup.
+A query stream can deliver multiple results. Use `poll_next()` or [`co_await stream.co_next()`](#awaiting-stream-results) for each one.
 
 | Start | Handle | Ready result |
 |---|---|---|
@@ -718,7 +722,7 @@ Use the same protocol for every attempt and for COPY startup. A query stream use
 | [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-control) | `transaction_attempt` | Shared transaction |
 | [`commit_start` or `rollback_start`](Transaction.md#nonblocking-control) | `transaction_finish_attempt` | `true` |
 | [`execute_start`](#running-one-statement) | `query_attempt` | Optional with `result` |
-| [`stream_start`](#streaming-a-query) | `query_stream` | One chunk or terminal result per successful `poll_next()` or [`co_await stream.next()`](#awaiting-stream-results) |
+| [`stream_start`](#streaming-a-query) | `query_stream` | One chunk or terminal result |
 | [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
 | [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
 | [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |

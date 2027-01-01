@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_TASK_HPP
 #define TAO_PQ_TASK_HPP
 
+#include <cassert>
 #include <concepts>
 #include <coroutine>
 #include <exception>
@@ -173,6 +174,7 @@ namespace tao::pq
                return;
             }
             else if constexpr( optional_response ) {
+               assert( m_response.has_value() );
                return typename response::value_type( std::move( *m_response ) );
             }
             else {

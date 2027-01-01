@@ -762,7 +762,7 @@ namespace
 
    auto finish_insert( nonblocking_table_writer& writer ) -> task< void >
    {
-      co_await writer.ready();
+      co_await writer.co_ready();
    }
 
    void check_backpressure( connection& c, connection& other, const pending_write action )

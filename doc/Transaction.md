@@ -99,7 +99,7 @@ Pipeline synchronization and COPY completion do not commit an enclosing explicit
 | [`transaction()`](#creating-transactions) | Start on a connection | Waits for the server |
 | [`execute()`](#statement-execution) | Run a statement | Waits for a result |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
-| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Use `poll_next()` or [`co_await stream.next()`](Event-Loop.md#awaiting-stream-results) through completion |
+| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Use `poll_next()` or [`co_await stream.co_next()`](Event-Loop.md#awaiting-stream-results) through completion |
 | [`subtransaction()`](#child-transactions) | Isolate child work | Finish the child first |
 | [`commit()`](#committing-a-transaction) | Accept changes | A savepoint release is provisional |
 | [`rollback()`](#aborting-a-transaction) | Undo pending changes | Can drain unread results |

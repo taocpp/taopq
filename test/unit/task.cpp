@@ -106,14 +106,32 @@ namespace
    static_assert( !accepted< unrelated > && !accepted< std::suspend_always > );
 
    static_assert( !accepted< query_stream > && !accepted< query_stream& > );
-   static_assert( borrowed_step< result >( &query_stream::next ) );
-   static_assert( borrowed_step< void >( &nonblocking_table_reader::ready ) );
-   static_assert( borrowed_step< bool >( &nonblocking_table_reader::get_row ) );
-   static_assert( borrowed_step< std::string_view >( &nonblocking_table_reader::get_raw_data ) );
-   static_assert( borrowed_step< void >( &nonblocking_table_reader::drain ) );
-   static_assert( borrowed_step< void >( &nonblocking_table_writer::ready ) );
-   static_assert( borrowed_step< std::size_t >( &nonblocking_table_writer::commit ) );
-   static_assert( borrowed_step< void >( &nonblocking_table_writer::abort ) );
+
+   template< typename Stream, typename Reader, typename Writer >
+   consteval auto check_borrowed_steps() -> bool
+   {
+      // An unprefixed call could silently discard the operation instead of performing it.
+      static_assert( !requires( Stream& s ) { s.next(); } );
+      static_assert( !requires( Reader& r ) { r.ready(); } );
+      static_assert( !requires( Reader& r ) { r.get_row(); } );
+      static_assert( !requires( Reader& r ) { r.get_raw_data(); } );
+      static_assert( !requires( Reader& r ) { r.drain(); } );
+      static_assert( !requires( Writer& w ) { w.ready(); } );
+      static_assert( !requires( Writer& w ) { w.commit(); } );
+      static_assert( !requires( Writer& w ) { w.abort(); } );
+
+      static_assert( borrowed_step< result >( &Stream::co_next ) );
+      static_assert( borrowed_step< void >( &Reader::co_ready ) );
+      static_assert( borrowed_step< bool >( &Reader::co_get_row ) );
+      static_assert( borrowed_step< std::string_view >( &Reader::co_get_raw_data ) );
+      static_assert( borrowed_step< void >( &Reader::co_drain ) );
+      static_assert( borrowed_step< void >( &Writer::co_ready ) );
+      static_assert( borrowed_step< std::size_t >( &Writer::co_commit ) );
+      static_assert( borrowed_step< void >( &Writer::co_abort ) );
+      return true;
+   }
+
+   static_assert( check_borrowed_steps< query_stream, nonblocking_table_reader, nonblocking_table_writer >() );
 
    void inactive( auto& op )
    {
