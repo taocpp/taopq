@@ -298,6 +298,11 @@ taoPQ's [container conversions](#collecting-rows) require self-contained element
 Synchronous readers and writers cannot be copied or moved. [Nonblocking handles](Nonblocking-COPY.md#copy-ownership-and-recovery) are move-only.
 Move them only between calls, after [callbacks](Callbacks.md#lifetime-during-calls) and conversions return. Moving a writer preserves pending data.
 
+Keep the handle in a named variable when working one row at a time.
+The synchronous reader's `get_row()` and `parse_row()` require a non-const lvalue because the reader holds the decoded row.
+Both writers require a non-const lvalue for `insert()` and `insert_raw()`. Keep the writer until you [finish the transfer](#finishing-a-transfer).
+You can still use a temporary synchronous reader with `as_container<T>()`, which reads through the final response and returns self-contained values.
+
 Keep borrowed inputs alive and unchanged throughout the indicated call, including callbacks.
 
 | Input | Required until |
@@ -907,7 +912,7 @@ Keep a [pool checkout](Connection-Pool.md#borrowing-connections) until you have 
 ```c++
 template< typename... As >
    requires internal::copy_parameters< As... >
-void insert( As&&... as );
+void insert( As&&... as ) &;
 ```
 
 </details>
@@ -935,8 +940,8 @@ Even a small insertion can wait for earlier output to flush. The [1 MiB payload 
 
 ```c++
 template< text_type T >
-void insert_raw( T&& data );
-void insert_raw( binary_view data );
+void insert_raw( T&& data ) &;
+void insert_raw( binary_view data ) &;
 ```
 
 </details>
@@ -1134,7 +1139,7 @@ for( const auto row :
 ### Reading the next row
 
 ```c++
-[[nodiscard]] auto get_row() -> bool;
+[[nodiscard]] auto get_row() & -> bool;
 [[nodiscard]] auto has_row() const noexcept -> bool;
 [[nodiscard]] auto row() const& -> table_row;
 auto row() const&& -> table_row = delete;
@@ -1341,7 +1346,7 @@ Keep the reader [alive throughout each call](Callbacks.md#lifetime-during-calls)
 
 ```c++
 [[nodiscard]] auto get_raw_data() & -> std::string_view;
-[[nodiscard]] auto parse_row() -> bool;
+[[nodiscard]] auto parse_row() & -> bool;
 ```
 
 </details>

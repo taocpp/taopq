@@ -66,18 +66,18 @@ namespace tao::pq
       }
 
       template< text_type T >
-      void insert_raw( T&& data )
+      void insert_raw( T&& data ) &
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = insert_deadline();
          write_data( internal::copy_input_view( data ), end );
       }
 
-      void insert_raw( binary_view data );
+      void insert_raw( binary_view data ) &;
 
       template< typename... As >
          requires internal::copy_parameters< As... >
-      void insert( As&&... as )
+      void insert( As&&... as ) &
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = insert_deadline( internal::copy_columns< As... > );

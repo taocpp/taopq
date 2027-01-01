@@ -511,6 +511,33 @@ For example, replace `table_reader reader( tr, sql, params );` with `table_reade
 For [queries that need bound values](Bulk-Transfer.md#copy-and-query-parameters), use a streaming query or populate a temporary table before COPY.
 Keep passing row values to `writer.insert()`.
 
+### Synchronous COPY handles
+
+Use a [named reader or writer](Bulk-Transfer.md#transfer-handles-and-input-buffers) for `get_row()`, `parse_row()`, `insert()` and both `insert_raw()` overloads.
+These methods require a non-const lvalue. You can still pass temporary values to the writer.
+
+Replace `tao::pq::table_writer( tr, sql ).insert( 42 );` with a named writer and call `commit()` to finish COPY.
+Destroying an unfinished synchronous writer attempts to abort COPY.
+
+```c++
+tao::pq::table_writer writer( tr, sql );
+writer.insert( 42 );
+writer.commit();
+```
+
+Commit any enclosing transaction separately.
+
+If you used `tao::pq::table_reader( tr, sql ).get_row()` to check for any rows, check the final response too.
+An error can arrive after the first row, and destructor cleanup cannot propagate it.
+
+```c++
+tao::pq::table_reader reader( tr, sql );
+const bool found = reader.get_row();
+reader.drain();
+```
+
+If you store explicitly typed pointers to the affected member functions, add the `&` qualifier to their types.
+
 ### Migrating earlier COPY reader code
 
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.

@@ -117,7 +117,7 @@ namespace tao::pq
       return m_transaction->m_connection->operation_deadline();
    }
 
-   void table_writer::insert_raw( const binary_view data )
+   void table_writer::insert_raw( const binary_view data ) &
    {
       insert_raw( internal::copy_input_view( data ) );
    }

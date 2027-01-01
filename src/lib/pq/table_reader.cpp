@@ -113,7 +113,7 @@ namespace tao::pq
       return read_data();
    }
 
-   auto table_reader::get_row() -> bool
+   auto table_reader::get_row() & -> bool
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       check_text_format();
@@ -149,7 +149,7 @@ namespace tao::pq
       return {};
    }
 
-   auto table_reader::parse_row() -> bool
+   auto table_reader::parse_row() & -> bool
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       return parse_if_buffered();

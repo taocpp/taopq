@@ -67,9 +67,9 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto get_raw_data() & -> std::string_view;
-      [[nodiscard]] auto parse_row() -> bool;
+      [[nodiscard]] auto parse_row() & -> bool;
 
-      [[nodiscard]] auto get_row() -> bool;
+      [[nodiscard]] auto get_row() & -> bool;
 
       [[nodiscard]] auto has_row() const noexcept -> bool
       {

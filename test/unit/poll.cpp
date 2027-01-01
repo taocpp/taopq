@@ -9,6 +9,7 @@
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/cancel_attempt.hpp>
@@ -20,6 +21,8 @@
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/socket_interest.hpp>
+#include <tao/pq/table_reader.hpp>
+#include <tao/pq/table_writer.hpp>
 #include <tao/pq/task.hpp>
 #include <tao/pq/transaction_attempt.hpp>
 
@@ -74,6 +77,23 @@ namespace
    static_assert( can_insert< writer& > && !can_insert< writer > );
    static_assert( can_insert_raw< writer&, const char* > && !can_insert_raw< writer, const char* > );
    static_assert( can_insert_raw< writer&, tao::pq::binary_view > && !can_insert_raw< writer, tao::pq::binary_view > );
+
+   using tao::pq::table_reader;
+   using tao::pq::table_writer;
+   static_assert( lvalue_step< table_reader, &table_reader::get_row > );
+   static_assert( lvalue_step< table_reader, &table_reader::parse_row > );
+   static_assert( can_insert< table_writer& > && !can_insert< table_writer > );
+   static_assert( can_insert_raw< table_writer&, const char* > && !can_insert_raw< table_writer, const char* > );
+   static_assert( can_insert_raw< table_writer&, tao::pq::binary_view > && !can_insert_raw< table_writer, tao::pq::binary_view > );
+
+   // Synchronous operations that finish the transfer still accept temporaries.
+   static_assert( requires( table_reader&& r, table_writer&& w ) {
+      std::move( r ).as_container< std::vector< int > >();
+      std::move( r ).drain();
+      std::move( r ).cancel();
+      std::move( w ).commit();
+      std::move( w ).abort();
+   } );
 
    static_assert( std::is_same_v< tao::pq::poll::callback, tao::pq::poll::status( tao::pq::socket_interest, std::optional< milliseconds > ) > );
 
