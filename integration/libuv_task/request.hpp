@@ -45,6 +45,13 @@ namespace
          static_cast< request* >( handle->data )->advance();
       }
 
+      static void on_idle( uv_idle_t* handle ) noexcept
+      {
+         // Idle callbacks repeat. Each yield requests just one more turn.
+         uv_idle_stop( handle );
+         static_cast< request* >( handle->data )->advance();
+      }
+
       void advance( const int status = 0 ) noexcept
       {
          // A poll can replace or close the socket.
@@ -52,10 +59,15 @@ namespace
          try {
             check_uv( "uv_poll callback", status );
             check_deadline( deadline );
-            if( auto result = op.poll() ) {
-               check_deadline( deadline );
-               answer = *result;
+            const auto step = op.poll_step();
+            check_deadline( deadline );
+            if( step.completed() ) {
+               answer = step.value();
                wait.finish();
+               return;
+            }
+            if( step.yielded() ) {
+               wait.resume_later( on_idle );
                return;
             }
 

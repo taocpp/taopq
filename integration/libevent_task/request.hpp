@@ -41,33 +41,44 @@ namespace
          static_cast< request* >( data )->advance();
       }
 
+      void schedule( event* next, const timeval& timeout )
+      {
+         handle.reset( next );
+         if( !handle ) {
+            throw std::runtime_error( "event_new() failed" );
+         }
+         if( event_add( handle.get(), &timeout ) != 0 ) {
+            throw std::runtime_error( "event_add() failed" );
+         }
+      }
+
       void advance() noexcept
       {
          // Release the one-shot event before polling can change the socket.
          handle.reset();
          try {
             check_deadline( deadline );
-            if( auto result = op.poll() ) {
-               check_deadline( deadline );
-               answer = *result;
+            const auto step = op.poll_step();
+            check_deadline( deadline );
+            if( step.completed() ) {
+               answer = step.value();
+               return;
+            }
+            if( step.yielded() ) {
+               // A zero timeout schedules another turn without a socket.
+               schedule( evtimer_new( base, on_ready, this ), timeval{} );
                return;
             }
 
             const auto interest = op.interest();
             const short events = ( interest.read ? EV_READ : 0 ) | ( interest.write ? EV_WRITE : 0 );
-            handle.reset( event_new( base, interest.socket, events, on_ready, this ) );
-            if( !handle ) {
-               throw std::runtime_error( "event_new() failed" );
-            }
 
             // event_add() takes a relative timeout. Keep the original deadline.
             using namespace std::chrono;
             const auto remaining = ceil< microseconds >( check_deadline( deadline ) );
             const auto whole = duration_cast< seconds >( remaining );
             const timeval timeout{ whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
-            if( event_add( handle.get(), &timeout ) != 0 ) {
-               throw std::runtime_error( "event_add() failed" );
-            }
+            schedule( event_new( base, interest.socket, events, on_ready, this ), timeout );
          }
          catch( ... ) {
             error = std::current_exception();
@@ -84,7 +95,7 @@ namespace
 
       request state{ op, deadline, base.get() };
       state.advance();
-      // The private loop returns when no callback schedules another wait.
+      // The private loop returns when no callback schedules another event.
       if( event_base_dispatch( base.get() ) < 0 ) {
          throw std::runtime_error( "event_base_dispatch() failed" );
       }

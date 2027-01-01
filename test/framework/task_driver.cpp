@@ -4,6 +4,7 @@
 
 #include "framework/task_queries.hpp"
 #include "request.hpp"
+#include "turns.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -25,8 +26,9 @@ namespace
       const auto info = tao::pq::internal::test_database();
       const auto c = tao::pq::connection::create( info );
       const auto other = tao::pq::connection::create( info );
+      check_yields( *c, *other );
       try {
-         (void)run( divide( *c, 0 ), clock_type::now() + 5s );
+         (void)run( after_yield( divide( *c, 0 ) ), clock_type::now() + 5s );
          TEST_FAILED;
       }
       catch( const tao::pq::division_by_zero& e ) {
@@ -41,7 +43,7 @@ namespace
       TEST_ASSERT( !op.poll() );
       const auto deadline = clock_type::now() + 100ms;
       try {
-         (void)run( std::move( op ), deadline );
+         (void)run( after_yield( std::move( op ) ), deadline );
          TEST_FAILED;
       }
       catch( const std::runtime_error& e ) {

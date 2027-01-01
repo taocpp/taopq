@@ -32,7 +32,7 @@ signals:
 
 private:
    void advance();
-   auto pollTask() -> std::optional< int >;
+   auto pollTask() -> tao::pq::task_step< int >;
    void waitForSocket();
 
    // Destroy the notifiers before abandoning a pending task can close its socket.

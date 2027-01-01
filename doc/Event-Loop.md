@@ -273,7 +273,7 @@ The task makes no cancellation request. Destructors of objects in the frame stil
 ### Yielding to the event loop
 
 Use `co_await tao::pq::yield()` inside a task to give other work a chance to run while keeping local state in the coroutine.
-The [Asio adapters](Integrations.md#results-and-execution) post the next step automatically. For a custom driver, use `poll_step()`.
+The [Asio adapters and example task drivers](Integrations.md#driving-a-task) schedule the next step automatically. For a custom driver, use `poll_step()`.
 **Ordinary `poll()` continues inline through every yield.** Use [batch tasks](#batch-tasks) if the driver only supports `poll()` and you need a scheduling opportunity.
 
 This task sums 512 integers and requests a break every 256 rows. It still reads the final COPY response after the second yield before returning `131328`.

@@ -19,6 +19,34 @@ namespace
 {
    using namespace std::chrono_literals;
 
+   void check_yields( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
+   {
+      int phase = 0;
+      int completions = 0;
+      Request request( yielding_query( c, phase ), clock_type::now() + 5s );
+      QObject::connect( &request, &Request::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &Request::finished, &loop, [ & ]( const int answer ) {
+         TEST_ASSERT( answer == 42 );
+         ++completions;
+      } );
+      QCoreApplication::processEvents();
+      check_turns( phase, c, other, [] { QCoreApplication::processEvents(); } );
+      TEST_ASSERT( completions == 1 );
+
+      // Destroy the receiver while the continuation is queued.
+      phase = 0;
+      {
+         QObject parent;
+         auto* child = new Request( yielding_query( c, phase ), clock_type::now() + 5s, &parent );
+         QObject::connect( child, &Request::finished, &loop, [] { TEST_FAILED; } );
+         QObject::connect( child, &Request::failed, &loop, [] { TEST_FAILED; } );
+         QCoreApplication::processEvents();
+         TEST_ASSERT( phase == 1 );
+      }
+      QCoreApplication::processEvents();
+      TEST_ASSERT( phase == 1 );
+   }
+
    auto nested_loop( tao::pq::connection& c, bool& nested_loop_exited ) -> tao::pq::task< int >
    {
       const auto answer = co_await blocked( c );
@@ -63,8 +91,9 @@ namespace
       const auto other = tao::pq::connection::create( info );
       QEventLoop loop;
       QTimer::singleShot( 15'000, &loop, [] { TEST_FAILED; } );
+      check_yields( *c, *other, loop );
       int completions = 0;
-      Request failure( divide( *c, 0 ), clock_type::now() + 5s );
+      Request failure( after_yield( divide( *c, 0 ) ), clock_type::now() + 5s );
       QObject::connect( &failure, &Request::finished, &loop, [] { TEST_FAILED; } );
       QObject::connect( &failure, &Request::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
@@ -90,7 +119,7 @@ namespace
       auto op = blocked( *c );
       TEST_ASSERT( !op.poll() );
       const auto deadline = clock_type::now() + 100ms;
-      Request timeout( std::move( op ), deadline );
+      Request timeout( after_yield( std::move( op ) ), deadline );
       QObject::connect( &timeout, &Request::finished, &loop, [] { TEST_FAILED; } );
       QObject::connect( &timeout, &Request::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message == "operation deadline expired" );

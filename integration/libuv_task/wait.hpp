@@ -27,6 +27,17 @@ namespace
    {
       uv_timer_t timer{};
       uv_poll_t* poll = nullptr;
+      uv_idle_t idle{};
+
+      void resume_later( const uv_idle_cb callback )
+      {
+         // Initialize the handle on the first yield and reuse it thereafter.
+         if( !idle.data ) {
+            check_uv( "uv_idle_init", uv_idle_init( timer.loop, &idle ) );
+            idle.data = timer.data;
+         }
+         check_uv( "uv_idle_start", uv_idle_start( &idle, callback ) );
+      }
 
       void watch( const tao::pq::socket_interest interest, const uv_poll_cb callback )
       {
@@ -44,6 +55,7 @@ namespace
       {
          // Closing the watch stops polling immediately. libpq owns the socket.
          if( auto* handle = std::exchange( poll, nullptr ) ) {
+            uv_timer_stop( &timer );
             uv_close( reinterpret_cast< uv_handle_t* >( handle ), []( uv_handle_t* closed ) {
                delete reinterpret_cast< uv_poll_t* >( closed );
             } );
@@ -53,6 +65,9 @@ namespace
       void finish() noexcept
       {
          stop_watching();
+         if( idle.data ) {
+            uv_close( reinterpret_cast< uv_handle_t* >( &idle ), nullptr );
+         }
          uv_close( reinterpret_cast< uv_handle_t* >( &timer ), nullptr );
       }
    };

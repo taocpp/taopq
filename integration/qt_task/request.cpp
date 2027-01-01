@@ -49,11 +49,17 @@ void Request::advance()
    std::optional< int > answer;
    QString message;
    try {
-      answer = pollTask();
-      if( !answer ) {
+      const auto step = pollTask();
+      if( step.yielded() ) {
+         // Queue one more turn only while this request is alive.
+         QTimer::singleShot( 0, this, &Request::advance );
+         return;
+      }
+      if( step.waiting() ) {
          waitForSocket();
          return;
       }
+      answer = step.value();
    }
    catch( const tao::pq::sql_error& e ) {
       message = QStringLiteral( "SQLSTATE %1: " ).arg( QString::fromStdString( e.sqlstate ) ) + QString::fromUtf8( e.what() );
@@ -75,18 +81,18 @@ void Request::advance()
    }
 }
 
-auto Request::pollTask() -> std::optional< int >
+auto Request::pollTask() -> tao::pq::task_step< int >
 {
    // Socket readiness can beat the timer, and a poll can run past the deadline.
    check_deadline( deadline );
-   const auto result = task->poll();
+   const auto result = task->poll_step();
    check_deadline( deadline );
    return result;
 }
 
 void Request::waitForSocket()
 {
-   // Each suspension can request a different socket or direction.
+   // Each I/O wait can request a different socket or direction.
    const auto interest = task->interest();
    readNotifier.setSocket( interest.socket );
    writeNotifier.setSocket( interest.socket );

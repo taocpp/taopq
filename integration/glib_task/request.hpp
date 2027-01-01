@@ -44,10 +44,16 @@ namespace
          }
          try {
             check_deadline( deadline );
-            if( auto result = op.poll() ) {
-               check_deadline( deadline );
-               answer = *result;
+            const auto step = op.poll_step();
+            check_deadline( deadline );
+            if( step.completed() ) {
+               answer = step.value();
                return G_SOURCE_REMOVE;
+            }
+            if( step.yielded() ) {
+               // Dispatch this source again without waiting for socket activity.
+               g_source_set_ready_time( source, 0 );
+               return G_SOURCE_CONTINUE;
             }
 
             const auto interest = op.interest();
@@ -71,19 +77,25 @@ namespace
       return callback( data );
    }
 
-   auto run( tao::pq::task< int > op, const clock_type::time_point deadline ) -> int
+   auto attach( request& state, GMainContext* context )
    {
-      const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
-      request state{ op, deadline };
       static GSourceFuncs functions{ nullptr, nullptr, dispatch, nullptr, nullptr, nullptr };
-      const std::unique_ptr< GSource, decltype( &g_source_unref ) > source( g_source_new( &functions, sizeof( GSource ) ), g_source_unref );
+      std::unique_ptr< GSource, decltype( &g_source_unref ) > source( g_source_new( &functions, sizeof( GSource ) ), g_source_unref );
       g_source_set_callback(
          source.get(),
          []( gpointer data ) noexcept { return static_cast< request* >( data )->advance( g_main_current_source() ); },
          &state,
          nullptr );
       g_source_set_ready_time( source.get(), 0 );
-      g_source_attach( source.get(), context.get() );
+      g_source_attach( source.get(), context );
+      return source;
+   }
+
+   auto run( tao::pq::task< int > op, const clock_type::time_point deadline ) -> int
+   {
+      const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
+      request state{ op, deadline };
+      const auto source = attach( state, context.get() );
 
       // Keep the task and callback data alive until the source removes itself.
       while( !g_source_is_destroyed( source.get() ) ) {

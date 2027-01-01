@@ -239,8 +239,12 @@ The GLib, libevent and libuv projects build [the same test](../test/framework/ta
 against each example's `request.hpp`. The [Qt test](../test/framework/qt_task/task.cpp)
 uses the same [database operations](../test/framework/task_queries.hpp) and
 checks the completion signals and destruction of a pending request by its parent.
-Each test checks SQL error propagation, reuses the connection in a task that
-switches sockets and holds an advisory lock to keep a query pending until expiry.
+Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
+across two consecutive yields, an advisory-lock wait and another yield.
+Checking only the final answer would also pass if the driver consumed yields inline.
+Qt also checks destruction with a continuation queued.
+Each test checks SQL error propagation after a yield, reuses the connection in a task that
+switches sockets and holds an advisory lock to keep a query pending across a yield until expiry.
 Check that abandonment closes the connection.
 
 With `TAOPQ_TEST_CONNECTION_STRING` set for a dedicated database, run

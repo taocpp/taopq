@@ -9,7 +9,7 @@ Each uses a single ten-second deadline for connection setup and the query.
 
 Choose **individual attempts** to see how the event loop moves from connecting to executing a statement.
 Choose **coroutine tasks** to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
-All five query examples use the same `query()` coroutine. Only the code that drives it depends on the framework.
+All five task examples use the same `query()` coroutine. Their [drivers also support explicit yields](#driving-a-task) for longer operations.
 For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostasio).
 
 | Framework | Individual attempts | Coroutine tasks | Socket readiness | Deadline |
@@ -41,6 +41,45 @@ The commands below use a POSIX shell in the taoPQ checkout root. Replace `$HOME/
 Set [`TAOPQ_TEST_CONNECTION_STRING`](Getting-Started.md#build-and-run) for a dedicated test database.
 The [launcher](../test/run_example.cmake) checks that setting and passes it to the example.
 When running an executable directly, set `TAOPQ_CONNECTION_STRING` or use libpq's defaults.
+
+## Driving a task
+
+Once the connection is ready, `query()` can submit the statement in the same poll. It does little work between these operations, so it has no explicit yield.
+For a longer transfer, you can [yield between batches of COPY rows](Event-Loop.md#yielding-to-the-event-loop) without changing the driver.
+Both Asio adapters and the four callback examples queue another turn when the task yields, including inside a nested task.
+
+If you write your own driver, choose how it handles `co_await tao::pq::yield()`.
+The following sketches use a named `task<int>` called `op`. Remove any old socket watch and check the [original deadline](#handling-failures) before polling.
+
+With `poll()`, each incomplete call needs a socket wait. This is the simplest driver if you want to run through yields inline.
+
+```c++
+if( const auto answer = op.poll() ) {
+   finish( *answer );
+}
+else {
+   watch( op.interest() );
+}
+```
+
+With `poll_step()`, the driver can distinguish a yield from a socket wait.
+Have `schedule()` queue one more call to the driver and return to the event loop. Waiting for socket readiness here could stall work already buffered in libpq.
+
+```c++
+const auto step = op.poll_step();
+if( step.completed() ) {
+   finish( step.value() );
+}
+else if( step.yielded() ) {
+   schedule();
+}
+else {
+   watch( op.interest() );
+}
+```
+
+Keep the task and callback data alive until the continuation runs or is removed.
+Yielding gives other handlers a chance to run. The event loop decides which handler runs next.
 
 ## Awaiting tasks in Asio
 
@@ -214,7 +253,8 @@ cmake -DEXAMPLE="$PWD/build/glib_task/glib_task" -P test/run_example.cmake
 In [main.cpp](../integration/glib_task/main.cpp), `query()` awaits the connection and the statement. Pass the resulting task and its deadline to [`run()`](../integration/glib_task/request.hpp).
 It attaches one source to a private `GMainContext` and iterates until the source removes itself. An iteration can wake without dispatching the source.
 
-The first dispatch polls immediately. Later dispatches remove the old descriptor before polling again.
+The first dispatch polls immediately. Later dispatches remove any old descriptor before polling again.
+On a [yield](#driving-a-task), `advance()` sets the same source's ready time to zero so GLib can dispatch it again without a descriptor.
 When the task needs I/O, `advance()` registers its current socket and converts the remaining time to a GLib ready time. The two clocks can have different origins.
 
 In a shared main context, let the application drive the loop. Keep the task and callback data alive until source removal and deliver completion from the callback.
@@ -256,7 +296,9 @@ cmake -DEXAMPLE="$PWD/build/libevent_task/libevent_task" \
 ```
 
 In [main.cpp](../integration/libevent_task/main.cpp), `query()` awaits both database operations.
-[`run()`](../integration/libevent_task/request.hpp) polls the task before entering the private event loop. Each pending poll arms a one-shot event for the current socket with the time left until the original deadline.
+[`run()`](../integration/libevent_task/request.hpp) polls the task before entering the private event loop.
+On a [yield](#driving-a-task), `advance()` schedules a one-shot timer with a zero timeout.
+For I/O it arms a one-shot event for the current socket with the time left until the original deadline.
 
 The callback frees the old event before polling again. On completion or failure it schedules no further event, so dispatch returns and `run()` returns the answer or rethrows.
 In a shared loop, keep the request at a stable address and remove its event before destroying a pending task.
@@ -295,11 +337,16 @@ cmake -DEXAMPLE="$PWD/build/libuv_task/libuv_task" -P test/run_example.cmake
 Compare [`query()` in the libuv example](../integration/libuv_task/main.cpp) with [the same coroutine in Boost.Asio](../integration/boost_asio_task/main.cpp).
 Both await connection setup and the query in a `tao::pq::task<int>`. You can add another statement to `query()` without changing the libuv callbacks.
 
-The [libuv driver](../integration/libuv_task/request.hpp) owns the task in `run()`. It calls `advance()` immediately and again on socket readiness or timeout.
-Each call stops the old watch before polling can change the socket. If the task is pending, the driver watches its current `interest()` and arms the timer for the remaining time.
+The [libuv driver](../integration/libuv_task/request.hpp) owns the task in `run()`. It calls `advance()` immediately and again on socket readiness, timeout or a scheduled continuation.
+Each call stops the old watch and its timer before polling can change the socket. For I/O the driver watches the current `interest()` and arms the timer for the remaining time.
+
+On the first [yield](#driving-a-task), the driver initializes a reusable `uv_idle_t` handle.
+This avoids a [busy loop with zero-timeout timers in libuv versions before 1.48](https://github.com/libuv/libuv/releases/tag/v1.48.0).
+The idle callback stops the handle before polling again. Leaving it active during a socket wait would keep the loop busy.
+On completion or failure, the driver closes every initialized handle and drains the close callbacks before releasing the request.
 
 The driver and `query()` check the same deadline. A single poll can start both operations before libuv gets to run the timer.
-On timeout, `run()` drains the close callbacks and closes the loop before propagating the exception. [Abandoning the task](Event-Loop.md#task-deadlines-and-abandonment) can close the connection.
+On timeout, `run()` closes the loop before propagating the exception. [Abandoning the task](Event-Loop.md#task-deadlines-and-abandonment) can close the connection.
 
 ## Qt
 
@@ -346,6 +393,7 @@ The constructor schedules the first poll for the event loop, giving you time to 
 This prevents a timeout from reentering `advance()` if the task opens a nested event loop, for example through a modal dialog.
 A poll can also close or replace the socket.
 `pollTask()` checks the same steady-clock deadline as `query()` before and after each poll.
+On a [yield](#driving-a-task), `QTimer::singleShot( 0, this, &Request::advance )` queues another turn. Binding the callback to the request prevents it from running after the request is destroyed.
 If the task needs I/O, `waitForSocket()` enables the requested directions on the current socket and starts the timer for the remaining time.
 On completion or failure, `advance()` releases the task before a connected slot can run.
 
@@ -363,7 +411,7 @@ Checks are cooperative. They cannot interrupt a libpq call, conversion or callba
 
 ## Adapting the examples
 
-- [Poll each attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events after every incomplete step.
+- [Poll each attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events whenever the task or attempt needs I/O.
 - A pending query attempt keeps its transaction and connection alive. Remove the watch before polling again or abandoning the attempt. Only libpq reads, writes or closes its socket.
 - [Choose a deadline policy](Event-Loop.md#notifications-and-deadlines). On expiry the examples abandon pending attempts, closing the connection without requesting [server-side cancellation](Cancellation.md#query-cancellation). Losing a response leaves the outcome of an autocommit write uncertain.
 
