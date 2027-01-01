@@ -10,14 +10,17 @@
 #include "utils/run.hpp"
 #include "utils/task.hpp"
 
+#include <array>
 #include <concepts>
 #include <coroutine>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/query_attempt.hpp>
@@ -70,6 +73,15 @@ namespace
    static_assert( !valid_result< std::tuple< int, std::string_view > > );
    static_assert( !valid_result< std::optional< std::pair< int, std::string_view > > > );
    static_assert( valid_result< label< std::string > > && !valid_result< label< std::string_view > > );
+
+   static_assert( valid_result< std::vector< std::string > > );
+   static_assert( !valid_result< std::vector< std::string_view > > );
+   static_assert( !valid_result< const std::vector< std::tuple< int, std::string_view > > > );
+   static_assert( valid_result< std::map< int, std::string > > );
+   static_assert( !valid_result< std::map< int, std::string_view > > );
+   static_assert( !valid_result< std::map< std::string_view, int > > );
+   // A value_type alone does not make a type an as_container() target.
+   static_assert( valid_result< std::array< std::string_view, 2 > > );
 
    static_assert( accepted< query_attempt > && accepted< task< int > > );
    static_assert( !accepted< query_attempt& > && !accepted< const query_attempt > );

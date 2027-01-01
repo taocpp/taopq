@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -58,6 +59,12 @@ namespace
    auto receive( query_attempt op ) -> task< result >
    {
       co_return co_await std::move( op );
+   }
+
+   auto names( connection& c ) -> task< std::vector< std::string > >
+   {
+      const auto r = co_await c.execute_start( "VALUES ('Ada'), ('Grace') ORDER BY 1" );
+      co_return r.as_container< std::vector< std::string > >();
    }
 
    auto nested( task< result > child ) -> task< int >
@@ -196,6 +203,7 @@ namespace
       const auto other = connection::create( info );
       c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       TEST_ASSERT( complete_attempt( prepared_query( *c ) ) == 42 );
+      TEST_ASSERT( complete_attempt( names( *c ) ) == std::vector< std::string >{ "Ada", "Grace" } );
       {
          const auto r = complete_attempt( receive( c->execute_start( "SELECT 'hello'::text" ) ) );
          TEST_ASSERT( r.as< std::string_view >() == "hello" );
