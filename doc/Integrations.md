@@ -6,11 +6,12 @@ To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experiment
 
 Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
-Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. Poll it immediately, then wait on its current socket interest whenever it needs I/O.
+Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. The Boost.Asio task adapter handles polling and socket waits for you. The other examples poll each attempt immediately and wait on its current socket interest whenever it needs I/O.
 
 | Framework | Programming model | Event loop | Socket readiness | Deadline |
 |---|---|---|---|---|
-| [Boost.Asio](#boostasio) | Coroutines | `io_context` | `stream_descriptor` | `steady_timer` |
+| [Boost.Asio tasks](#boostasio-task-example) | Direct task awaits (experimental) | `io_context` | Task adapter | `steady_timer` |
+| [Boost.Asio](#boostasio) | Coroutines with explicit polling | `io_context` | `stream_descriptor` | `steady_timer` |
 | [GLib](#glib) | Custom event source | `GMainLoop` | Unix descriptor on a `GSource` | Same source's ready time |
 | [libevent](#libevent) | One-shot callbacks | `event_base` | `EV_READ` and `EV_WRITE` | Same event's timeout |
 | [libuv](#libuv) | C callbacks | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
@@ -18,6 +19,7 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 
 | Start reading | Operation state | Completion and errors | Cleanup |
 |---|---|---|---|
+| [Boost.Asio task `query()`](../integration/boost_asio_task/main.cpp) | taoPQ task frame | `future::get()` returns or rethrows | Adapter releases the descriptor |
 | [Boost.Asio `query()`](../integration/boost_asio/main.cpp) | Coroutine frame | `future::get()` returns or rethrows | Scope guard releases the descriptor |
 | [GLib `request::advance()`](../integration/glib/main.cpp) | Source callback data | Read the answer or rethrow after the loop returns | Source removal releases the request |
 | [libevent `request::advance()`](../integration/libevent/main.cpp) | Stack-allocated `request` | `run()` returns or rethrows after dispatch | Each callback frees its one-shot event before polling |
@@ -88,6 +90,26 @@ Exceptions from initiating Asio operations, such as allocation failure, can esca
 
 Abandonment can close the connection and leave the outcome of a write unknown. If you need a [commit outcome](Event-Loop.md#handling-an-in-flight-commit), drive the commit separately.
 For control over every socket wait and deadline, see the [explicit Boost.Asio example](#boostasio).
+
+### Boost.Asio task example
+
+Build the [task project](../integration/boost_asio_task/CMakeLists.txt) on POSIX with Boost 1.85 or newer.
+
+```sh
+cmake -S integration/boost_asio_task -B build/boost_asio_task \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/boost_asio_task
+cmake -DEXAMPLE="$PWD/build/boost_asio_task/boost_asio_task" \
+  -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/boost_asio_task/main.cpp), `query()` owns the connection string and awaits both database operations without using Asio.
+The Asio coroutine `run()` awaits the whole task. You can use the same `co_await` expression in an existing Asio coroutine.
+
+`request()` starts `run()` and a ten-second timer together. `wait_for_one()` cancels the other operation even when the first one fails, so a connection error returns promptly.
+If the timer wins, Asio requests cancellation of the pending task. The timer cannot interrupt a poll, so `query()` checks the same deadline before each start and `request()` checks it before returning the answer.
+
+For standalone Asio, keep `query()` unchanged. Use the standalone adapter and Asio headers, replace `boost::asio` with `asio` and use `std::system_error` from `<system_error>`. Remove the Boost namespace alias and replace the Boost dependency in CMake with the standalone headers.
 
 ## Boost.Asio
 

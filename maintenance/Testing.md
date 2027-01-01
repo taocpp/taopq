@@ -155,7 +155,8 @@ ctest --preset dev -R \
 
 For examples that require another framework, use a standalone project in
 `integration/<name>/` instead. Give each integration its own CMake project
-and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt),
+and sources, including any wait helpers. The [Boost.Asio polling](../integration/boost_asio/CMakeLists.txt),
+[Boost.Asio task](../integration/boost_asio_task/CMakeLists.txt),
 [GLib](../integration/glib/CMakeLists.txt),
 [libevent](../integration/libevent/CMakeLists.txt), [libuv](../integration/libuv/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
 directories can each be copied and built on their own. Find only the
@@ -169,7 +170,8 @@ Link each project from the [examples index](../example/README.md). Update
 the [framework comparison](../doc/Integrations.md), prerequisites, CI coverage,
 build commands and expected output together. Where practical, use the same
 query and deadline so readers can compare how each event loop handles them.
-Drive `connect_start()` and `execute_start()` through `poll()` and `interest()`.
+Drive `connect_start()` and `execute_start()` through `poll()` and `interest()`
+or await them in a taoPQ task.
 Use manual I/O for examples that teach streaming, pipelines or socket handling.
 
 Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
