@@ -98,10 +98,9 @@ If you yield after a batch, schedule a continuation to resume reading even if no
 The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
 See [work per turn](#work-per-turn) when sharing the event loop with other operations.
 
-The following examples use the [polling helpers](../example/attempt.hpp) with one absolute `deadline` in libpq microseconds.
-`complete()` checks the clock before each poll. `wait_for_socket()` checks before and after each blocking wait.
-Check before submission and between rows too. A transfer can make progress entirely from buffered data.
-In an event loop register the same interests and your own timer.
+The [read](#reading-without-waiting) and [write](#writing-without-waiting) examples with manual polling use [blocking waits](Event-Loop.md#waiting-in-the-examples) and one absolute `deadline` in libpq microseconds.
+Check the deadline before submission and between rows, even when all data is buffered.
+In an event loop, register the same interests and your own timer.
 
 On expiry these examples let the exception unwind through the active handle. See [cleanup and recovery](#copy-ownership-and-recovery).
 
@@ -526,7 +525,8 @@ auto operator=( nonblocking_table_writer&& ) noexcept
 
 </details>
 
-You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
+While a [coroutine operation](#copy-await-expressions) borrows a handle, keep the handle in place across suspensions.
+When polling manually, you can move a handle between calls, even after a step returns pending. Continue the same step on the new handle.
 Moving a reader preserves its borrowed views. Overwriting a handle invalidates views into the destination’s previous transfer.
 Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
 

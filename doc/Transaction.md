@@ -1590,7 +1590,8 @@ Keep a parent alive while finishing its child. If finishing the child releases t
 Use a bounded number of attempts and one [absolute deadline](Timeouts.md#deadlines-in-an-event-loop) across checkout, work, cleanup and backoff.
 Only retry [work that is safe to repeat](#replay-safety). Start a **new top-level transaction** each time and repeat the reads and decisions that determine the writes.
 
-The following pseudocode describes event-loop transitions. Advance them through callbacks, coroutines or explicit state changes. Yield to the loop whenever an operation needs I/O or a timer.
+The event loop can drive each attempt through callbacks or a [taoPQ task](Event-Loop.md#composing-attempts-with-coroutines).
+Let the loop [schedule backoff](#deadlines-and-backoff) between attempts. [`yield()`](Event-Loop.md#yielding-to-the-event-loop) does not wait for a timer.
 
 ```pseudocode
 while attempts and time remain:

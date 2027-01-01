@@ -643,8 +643,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
-| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | [Use `poll( stop_on_yield )`](#yielding-to-the-event-loop), [limit chunks per task](#batch-tasks) or use `poll_next()` directly |
-| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Use `poll( stop_on_yield )`](#yielding-to-the-event-loop), [limit rows per task](#batch-tasks) or [poll COPY directly](Nonblocking-COPY.md#work-per-turn) |
+| `task::poll()` during [streaming](#awaiting-stream-results) or [COPY](Nonblocking-COPY.md#copy-await-expressions) | Up to the entire transfer | Pair [`co_await yield()`](#yielding-to-the-event-loop) in the task with `poll( stop_on_yield )` in the driver, use [batch tasks](#batch-tasks) or poll [streams](#streaming-a-query) or [COPY](Nonblocking-COPY.md#work-per-turn) directly |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
