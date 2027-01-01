@@ -42,7 +42,8 @@ For graceful cancellation, prefer [polling the query directly](Event-Loop.md#run
 Inside a [task](Event-Loop.md#awaiting-operations), start a named query, give the controller `query.make_cancel_handle()`, then `co_await std::move( query )`.
 The task takes ownership and exposes no cancellation handle.
 
-Keep the checkout outside the task. [Drive cancellation and the task independently](#graceful-cancellation) until both finish.
+Keep the checkout outside the task. To cancel a pending query, the controller calls `cancel_start()` on the retained handle.
+Follow the [numbered steps below](#graceful-cancellation), polling the task in place of the query.
 One poll can submit the next command before a late cancellation arrives. Start subsequent work only after [recovery](#recovering-the-connection).
 
 ### Graceful cancellation

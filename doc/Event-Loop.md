@@ -119,6 +119,7 @@ auto run( std::string info ) -> tao::pq::task< int >
 
 To wait synchronously, use the [example helper](#waiting-in-the-examples) from `example/attempt.hpp` in the checkout.
 With a connection string `info` and an absolute deadline in libpq microseconds, `complete( run( info ), deadline )` returns `42`.
+The helper checks the deadline between polls. A [submission deadline](#task-deadlines-and-abandonment) also needs checks inside the task.
 
 ### Polling and completion
 
@@ -149,9 +150,7 @@ public:
    auto operator=( task&& ) noexcept -> task&;
    ~task();
 
-   [[nodiscard]] auto poll() &
-      -> std::conditional_t< std::same_as< T, void >,
-                             bool, std::optional< T > >;
+   [[nodiscard]] auto poll() & -> internal::task_response< T >;
    [[nodiscard]] auto poll( stop_on_yield_t ) & -> task_step< T >;
    [[nodiscard]] auto interest() const -> socket_interest;
 };
@@ -665,7 +664,7 @@ The continuation should try buffered work immediately. Register socket interest 
 ### Batch tasks
 
 Prefer [explicit yields](#yielding-to-the-event-loop) within one task when the driver supports them.
-Use separate tasks if the caller owns the transfer state or the driver only calls `poll()`.
+Use separate tasks when the caller needs control between batches or the driver only calls `poll()`.
 
 Let each task borrow the stream or COPY handle and process a bounded number of chunks, rows or bytes.
 Drive it through any socket waits. At the limit, **post the next batch** even if the socket is quiet. libpq may already have buffered data.
