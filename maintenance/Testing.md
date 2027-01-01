@@ -376,6 +376,15 @@ ctest --test-dir build/asio_task --no-tests=error --output-on-failure
 
 Set `ASIO_INCLUDE_DIR` to the directory containing `asio.hpp` if needed.
 Expect one test per library. With Boost 1.92 or newer, two more tests enable a version namespace and include both headers in opposite orders.
+
+The [Linux integration job](../.github/workflows/linux.yml) runs the individual tests with Boost 1.82.0 and standalone Asio 1.27.0.
+Both include orders use Boost 1.92.0 with the same standalone Asio 1.27.0.
+To reproduce these four builds, export `RUNNER_TEMP` pointing to an empty temporary directory, run
+[`.github/scripts/prepare-asio.sh`](../.github/scripts/prepare-asio.sh) and add
+`-DTAOPQ_TEST_ASIO_ROOT="$RUNNER_TEMP/asio"` to the configure command above.
+The script verifies the archives on every run, including cache hits.
+When changing versions, update the script's checksums and the [expected versions](../test/framework/asio_task/CMakeLists.txt) together.
+
 When updating Asio, verify the [result type and exception checks](../test/framework/asio_task/main.cpp) as well as successful queries.
 The [implementation](Implementation-Notes.md#direct-task-awaits-in-asio) relies on an undocumented property of Asio's transformed awaiter.
 

@@ -49,6 +49,16 @@ using driver = tao::pq::internal::asio_driver;
 
 #include <tao/pq.hpp>
 
+// Catch accidental use of the runner's system headers in the pinned builds.
+#ifdef TAOPQ_TEST_ASIO_VERSION
+#include <asio/version.hpp>
+static_assert( ASIO_VERSION == TAOPQ_TEST_ASIO_VERSION );
+#endif
+#ifdef TAOPQ_TEST_BOOST_VERSION
+#include <boost/version.hpp>
+static_assert( BOOST_VERSION == TAOPQ_TEST_BOOST_VERSION );
+#endif
+
 namespace
 {
    using namespace tao::pq;
