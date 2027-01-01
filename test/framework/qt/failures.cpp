@@ -26,24 +26,33 @@ namespace
 {
    using namespace std::chrono_literals;
 
-   void check_sql_error()
+   void check_sql_error_recovery()
    {
       const auto info = tao::pq::internal::test_database();
       QEventLoop loop;
       SumQuery query;
-      int failures = 0;
-      QObject::connect( &query, &SumQuery::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &query, &SumQuery::failed, &loop, [ & ]( const QString& message ) {
+      bool saw_error = false;
+      int successes = 0;
+      const auto failed = [ & ]( const QString& message ) {
+         TEST_ASSERT( !saw_error );
          TEST_ASSERT( message.startsWith( "SQLSTATE 22003:" ) );
-         ++failures;
+         saw_error = true;
+         // The failed query must be released before this slot runs.
+         query.start( info.c_str(), 19, 23 );
+      };
+      QObject::connect( &query, &SumQuery::failed, &loop, failed, Qt::DirectConnection );
+      QObject::connect( &query, &SumQuery::finished, &loop, [ & ]( const int answer ) {
+         TEST_ASSERT( saw_error );
+         TEST_ASSERT( answer == 42 );
+         ++successes;
          loop.quit();
       } );
 
+      QTimer::singleShot( 25s, &loop, [] { TEST_FAILED; } );
       // Both parameters fit PostgreSQL integer, but their sum does not.
-      QTimer::singleShot( 15s, &loop, [] { TEST_FAILED; } );
       query.start( info.c_str(), 2'147'483'647, 1 );
       loop.exec();
-      TEST_ASSERT( failures == 1 );
+      TEST_ASSERT( successes == 1 );
    }
 
    enum class scenario
@@ -101,7 +110,7 @@ namespace
 
    void run()
    {
-      check_sql_error();
+      check_sql_error_recovery();
       check_pending( scenario::destruction );
       check_pending( scenario::expiry );
    }

@@ -28,6 +28,35 @@ namespace
       co_return r.as< int >();
    }
 
+   void check_answer( tao::pq::task< int > operation, QEventLoop& loop )
+   {
+      int completions = 0;
+      TaskRunner request( std::move( operation ), clock_type::now() + 5s );
+      QObject::connect( &request, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
+         TEST_ASSERT( answer == 42 );
+         ++completions;
+         loop.quit();
+      } );
+      loop.exec();
+      TEST_ASSERT( completions == 1 );
+   }
+
+   void check_sql_error( tao::pq::connection& c, QEventLoop& loop )
+   {
+      int failures = 0;
+      TaskRunner request( after_yield( divide( c, 0 ) ), clock_type::now() + 5s );
+      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
+         TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
+         TEST_ASSERT( c.is_idle() );
+         ++failures;
+         loop.quit();
+      } );
+      loop.exec();
+      TEST_ASSERT( failures == 1 );
+   }
+
    void check_yields( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
    {
       int phase = 0;
@@ -69,8 +98,7 @@ namespace
 
    void check_nested_timeout( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
    {
-      const auto blocker = other.transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c.backend_pid() );
+      const auto blocker = hold_query( c, other );
       bool nested_loop_exited = false;
       int failures = 0;
       const auto deadline = clock_type::now() + 1s;
@@ -93,6 +121,27 @@ namespace
       TEST_ASSERT( c.is_idle() && ( c.execute( "SELECT 42" ).as< int >() == 42 ) );
    }
 
+   void check_timeout( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
+   {
+      const auto blocker = hold_query( c, other );
+      auto op = blocked( c );
+      TEST_ASSERT( !op.poll() );
+      int failures = 0;
+      const auto deadline = clock_type::now() + 100ms;
+      TaskRunner request( after_yield( std::move( op ) ), deadline );
+      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
+         TEST_ASSERT( message == "operation deadline expired" );
+         TEST_ASSERT( clock_type::now() >= deadline );
+         TEST_ASSERT( !c.is_open() );
+         ++failures;
+         loop.quit();
+      } );
+      loop.exec();
+      TEST_ASSERT( failures == 1 );
+      blocker->rollback();
+   }
+
    void check_tasks()
    {
       const auto info = tao::pq::internal::test_database();
@@ -101,58 +150,16 @@ namespace
       QEventLoop loop;
       QTimer::singleShot( 15'000, &loop, [] { TEST_FAILED; } );
       check_yields( *c, *other, loop );
-      int completions = 0;
       // Keep the newly connected session alive across a queued continuation.
-      TaskRunner connected( connect_and_yield( info ), clock_type::now() + 5s );
-      QObject::connect( &connected, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &connected, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
-         TEST_ASSERT( answer == 42 );
-         ++completions;
-         loop.quit();
-      } );
-      loop.exec();
-
-      TaskRunner failure( after_yield( divide( *c, 0 ) ), clock_type::now() + 5s );
-      QObject::connect( &failure, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &failure, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
-         TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
-         TEST_ASSERT( c->is_idle() );
-         ++completions;
-         loop.quit();
-      } );
-      loop.exec();
-
-      TaskRunner success( sum( *c, *other ), clock_type::now() + 5s );
-      QObject::connect( &success, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &success, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
-         TEST_ASSERT( answer == 42 );
-         ++completions;
-         loop.quit();
-      } );
-      loop.exec();
-
+      check_answer( connect_and_yield( info ), loop );
+      check_sql_error( *c, loop );
+      check_answer( sum( *c, *other ), loop );
       check_nested_timeout( *c, *other, loop );
-
-      const auto blocker = other->transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c->backend_pid() );
-      auto op = blocked( *c );
-      TEST_ASSERT( !op.poll() );
-      const auto deadline = clock_type::now() + 100ms;
-      TaskRunner timeout( after_yield( std::move( op ) ), deadline );
-      QObject::connect( &timeout, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &timeout, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
-         TEST_ASSERT( message == "operation deadline expired" );
-         TEST_ASSERT( clock_type::now() >= deadline );
-         TEST_ASSERT( !c->is_open() );
-         ++completions;
-         loop.quit();
-      } );
-      loop.exec();
-      TEST_ASSERT( completions == 4 );
+      check_timeout( *c, *other, loop );
 
       // Destroy the parent after Qt has armed the pending task's notifiers.
       const auto pending = tao::pq::connection::create( info );
-      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", pending->backend_pid() );
+      const auto blocker = hold_query( *pending, *other );
       {
          QObject parent;
          auto* child = new TaskRunner( blocked( *pending ), clock_type::now() + 5s, &parent );

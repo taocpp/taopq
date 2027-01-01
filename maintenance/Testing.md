@@ -324,8 +324,9 @@ the idle and timer callbacks to check deadlines without sleeping.
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `SumQuery`
 with different operands directly from both completion slots. Queued delivery
 would hide a reset that happens after signal emission.
-The [failure test](../test/framework/qt/failures.cpp) checks SQLSTATE `22003`
-by overflowing an integer sum on PostgreSQL. A silent loopback server checks
+The [failure test](../test/framework/qt/failures.cpp) overflows an integer
+sum on PostgreSQL, checks SQLSTATE `22003` and starts a successful query
+directly from the failure slot. A silent loopback server checks
 that destroying the parent closes a pending connection without a signal
 and that the ten-second deadline reports one failure.
 

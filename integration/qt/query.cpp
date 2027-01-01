@@ -46,7 +46,7 @@ void SumQuery::start( const char* info, const int a, const int b )
    advance();
 }
 
-bool SumQuery::connectDatabase()
+bool SumQuery::tryStartQuery()
 {
    const auto connection = connecting->poll();
    if( !connection ) {
@@ -73,7 +73,7 @@ void SumQuery::advance()
    QString error;
    try {
       checkDeadline();
-      if( connecting && !connectDatabase() ) {
+      if( connecting && !tryStartQuery() ) {
          return;
       }
 

@@ -32,7 +32,7 @@ signals:
 
 private:
    void checkDeadline() const;
-   bool connectDatabase();
+   bool tryStartQuery();
    void advance();
    void waitFor( tao::pq::socket_interest interest );
 

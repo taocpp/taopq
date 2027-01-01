@@ -406,7 +406,7 @@ In a GUI application, give `SumQuery` a parent on the event-loop thread and conn
 
 [query.cpp](../integration/qt/query.cpp) uses separate [socket notifiers](https://doc.qt.io/qt-6/qsocketnotifier.html) for reading and writing.
 Either activation calls `advance()`, which disables both notifiers before polling.
-Once connected, `connectDatabase()` releases the connection attempt and starts the query with the two operands.
+Once connected, `tryStartQuery()` releases the connection attempt and starts the query with the two operands.
 `advance()` polls the query attempt and calls `waitFor()` to arm the requested notifiers while the response is pending.
 `QTimer` wakes the loop on expiry. `QDeadlineTimer` checks the same time budget during local work.
 

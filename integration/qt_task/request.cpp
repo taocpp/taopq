@@ -27,9 +27,8 @@ TaskRunner::TaskRunner( tao::pq::task< int > operation,
      task( std::move( operation ) ),
      deadline( end )
 {
-   const auto ready = &QSocketNotifier::activated;
-   connect( &reader, ready, this, &TaskRunner::advance );
-   connect( &writer, ready, this, &TaskRunner::advance );
+   connect( &reader, &QSocketNotifier::activated, this, &TaskRunner::advance );
+   connect( &writer, &QSocketNotifier::activated, this, &TaskRunner::advance );
    timeout.setSingleShot( true );
    timeout.setTimerType( Qt::PreciseTimer );
    connect( &timeout, &QTimer::timeout, this, &TaskRunner::advance );
