@@ -259,6 +259,7 @@ See [event-loop control flow](Event-Loop.md#execution-and-cleanup-deadlines) for
 | Cancellation dispatch deadline | A request may already have reached PostgreSQL. | Resolve the [query outcome](Cancellation.md#cancellation-outcomes). Discard the connection if a late request could affect later work. |
 | Application cleanup deadline | Recovery may be incomplete. | Remove watches and discard the connection if work remains. For a submitted commit, [close and poll once more](Transaction.md#reporting-a-nonblocking-commit). |
 
+An [experimental task group](Task-Groups.md#deadlines) reports `timeout_reached` to the completion callback on expiry.
 An application timer alone never raises `tao::pq::timeout_reached`. The [example helpers](Event-Loop.md#waiting-in-the-examples) throw `std::runtime_error` on expiry.
 In the cancellation example, `wait_until()` returns `false` instead so the caller can start cancellation.
 

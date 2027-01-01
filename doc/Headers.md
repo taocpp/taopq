@@ -32,6 +32,7 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 |---|---|
 | Standard operations and built-in conversions | `<tao/pq.hpp>` |
 | [Coroutine tasks](Event-Loop.md#composing-attempts-with-coroutines) | `<tao/pq/task.hpp>` |
+| [Task groups (experimental)](Task-Groups.md#choose-a-framework) | Choose the GLib, libevent, libuv or Qt header under `tao/pq/experimental/`. |
 | [Direct Asio awaits (experimental)](Integrations.md#awaiting-tasks-in-asio) | `<tao/pq/experimental/boost_asio.hpp>` or `<tao/pq/experimental/asio.hpp>` |
 | Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
 | [Transaction settings](Connection.md#creating-a-database-transaction) and [retry options](Transaction.md#options-and-ownership) | `<tao/pq/transaction_options.hpp>`, `<tao/pq/transaction_retry_options.hpp>` |

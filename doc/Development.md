@@ -117,7 +117,7 @@ This covers public headers, APIs, customization points, version macros and docum
 
 Documented public requirements and guarantees are commitments. Stronger preconditions, weaker guarantees, higher minimum requirements and dropped support break compatibility, even through documentation alone.
 Internal headers and `tao::pq::internal` are excluded. Transitive includes and exact diagnostic wording can change unless guaranteed.
-The [experimental Asio headers and direct task awaiting in Asio](Integrations.md#awaiting-tasks-in-asio) are also excluded. They can change or stop working in any release of taoPQ or Asio.
+The headers under `tao/pq/experimental/`, including [direct Asio awaits](Integrations.md#awaiting-tasks-in-asio) and [task groups](Task-Groups.md), are also excluded. These integrations can change or stop working in any release of taoPQ or the framework.
 
 Binary compatibility across versions is not guaranteed. Rebuild taoPQ and dependent code with matching headers.
 

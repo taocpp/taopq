@@ -93,6 +93,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Use COPY in a coroutine | [Await startup, reads, writer progress and completion](Nonblocking-COPY.md#awaiting-copy-operations). |
 | Give other handlers a turn during a transfer | [Yield from a task](Event-Loop.md#yielding-to-the-event-loop) or [schedule separate batches](Event-Loop.md#batch-tasks). |
 | Use an existing event loop | [Compare Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) and build a standalone example. |
+| Run tasks with callbacks on GLib, libevent, libuv or Qt | [Create a task group](Task-Groups.md#choose-a-framework), [share error handling](Task-Groups.md#share-error-handling) or [abandon a request](Task-Groups.md#abandonment-and-shutdown). |
 | Await a task in Boost.Asio or standalone Asio | [Enable experimental direct awaiting](Integrations.md#awaiting-tasks-in-asio). |
 
 ## Observe a session

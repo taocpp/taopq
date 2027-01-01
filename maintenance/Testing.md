@@ -379,6 +379,30 @@ When run directly, each example uses `TAOPQ_CONNECTION_STRING` if set to a nonem
 Otherwise it passes an empty connection string to libpq, which reads its [environment variables](https://www.postgresql.org/docs/17/libpq-envars.html).
 For example, set `PGDATABASE=taopq_test` to select a database by name.
 
+### Callback task groups
+
+Install all four [framework dependencies](../doc/Task-Groups.md#choose-a-framework)
+and set `TAOPQ_TEST_CONNECTION_STRING` for a dedicated database.
+The [shared test](../test/framework/task_group/main.cpp) includes all four
+adapters in one translation unit. Build it against installed headers.
+
+```sh
+dir=build/task_group_test
+cmake -S test/framework/task_group -B "$dir" \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build "$dir"
+G_DEBUG=fatal-warnings QT_FATAL_WARNINGS=1 \
+  cmake -DEXAMPLE="$PWD/$dir/task_group_test" -P test/run_example.cmake
+```
+
+Check that destroying a group inside a poll suppresses delivery and that
+a completion callback can destroy the group or submit another task.
+For libuv, destroy the group before running close callbacks and check
+`uv_loop_close()` after draining them. For Qt, process events after
+destroying the context and destroy a group from a nested event loop.
+The test registration also injects scheduling and rearming failures and
+an early timeout without relying on the framework's clock.
+
 ### Direct task awaits in Asio
 
 The [Asio task tests](../test/framework/asio_task/CMakeLists.txt) use the installed package on POSIX.

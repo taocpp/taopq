@@ -34,7 +34,7 @@ Choose a more specific handler when your application can respond to that failure
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
 | The default polling function reports a network failure | `tao::pq::network_error` |
-| A synchronous taoPQ wait or deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
+| A synchronous taoPQ wait or deadline expires outside commit, or a [task group deadline](Task-Groups.md#deadlines) expires | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
 
 ### SQL and cancellation

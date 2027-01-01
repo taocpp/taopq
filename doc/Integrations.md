@@ -2,13 +2,15 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+For GLib, libevent, libuv and Qt, [submit tasks to a group](Task-Groups.md) to let taoPQ manage socket watches, timers and cleanup.
 To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experimental Asio support](#awaiting-tasks-in-asio).
 
 Choose the example that matches your application's event loop. The examples in the table connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
 
 Choose **individual attempts** to see how the event loop moves from connecting to executing a statement.
-Choose **coroutine tasks** to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
+The **coroutine tasks** column shows how to write your own callback driver or use the Asio adapter.
+Choose these examples to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
 The [task drivers support explicit yields](#driving-a-task) for longer operations.
 For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostasio).
 
@@ -21,7 +23,7 @@ For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostas
 | Qt | [Reusable query](#qt) | [One runner per task](#qt-task-example) | `QSocketNotifier` | `QTimer` |
 
 Poll each attempt or task immediately and wait on its current socket interest whenever it needs I/O.
-The Boost.Asio task adapter handles polling and socket waits for you.
+The [task group examples](Task-Groups.md#build-an-example) and the Boost.Asio task example delegate polling and socket waits to taoPQ.
 
 | Event loop | Attempt driver | Task driver | Completion and errors |
 |---|---|---|---|

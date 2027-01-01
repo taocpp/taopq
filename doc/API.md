@@ -300,6 +300,9 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Compose attempts with coroutines | [`task<T>`, `task<void>`](Event-Loop.md#composing-attempts-with-coroutines) |
 | Yield to the event loop | [`yield`, `task::poll( stop_on_yield )`, `stop_on_yield_t`, `task_step<T>`](Event-Loop.md#yielding-to-the-event-loop) |
 | Await a task in Asio (experimental) | [`co_await` in Boost.Asio or standalone Asio](Integrations.md#awaiting-tasks-in-asio) |
+| Run tasks on callback frameworks (experimental) | [`glib::task_group`, `libevent::task_group`, `libuv::task_group`, `qt::task_group`](Task-Groups.md#choose-a-framework) · [`submit`](Task-Groups.md#submit-a-task) |
+| Route task failures (experimental) | [`with_error_handler`, `on_completion_error`](Task-Groups.md#share-error-handling) |
+| Inspect or abandon submitted tasks (experimental) | [`request_handle`, `done`, `empty`, `abandon`](Task-Groups.md#abandonment-and-shutdown) |
 | Choose a poller | [`poll::callback`, `poll::status`](Callbacks.md#customizable-poll-callback) |
 | Configure polling | [`poll_callback`, `set_poll_callback`, `reset_poll_callback`](Callbacks.md#customizable-poll-callback) |
 

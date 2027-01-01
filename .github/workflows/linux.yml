@@ -155,6 +155,13 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/glib_task glib_task database
 
+    - name: Build and run the GLib task group example
+      if: matrix.integrations
+      env:
+        G_DEBUG: fatal-warnings
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/glib_group glib_group database
+
     - name: Build and run the standalone libevent example
       if: matrix.integrations
       timeout-minutes: 5
@@ -165,6 +172,11 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/libevent_task libevent_task database
 
+    - name: Build and run the libevent task group example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/libevent_group libevent_group database
+
     - name: Build and run the standalone libuv example
       if: matrix.integrations
       timeout-minutes: 5
@@ -174,6 +186,11 @@ jobs:
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/libuv_task libuv_task database
+
+    - name: Build and run the libuv task group example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/libuv_group libuv_group database
 
     - name: Build and run the standalone Qt example
       if: matrix.integrations
@@ -188,6 +205,13 @@ jobs:
         QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/qt_task qt_task database
+
+    - name: Build and run the Qt task group example
+      if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/qt_group qt_group database
 
     - name: Test Boost.Asio socket waits
       if: matrix.integrations
@@ -270,6 +294,14 @@ jobs:
         QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/qt_task qt_task_test database
+
+    - name: Test task groups across all four callback frameworks
+      if: matrix.integrations
+      env:
+        G_DEBUG: fatal-warnings
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/task_group task_group_test database
 
   minimum-cmake:
     runs-on: ubuntu-24.04

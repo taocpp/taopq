@@ -34,7 +34,11 @@
 
 ### Framework integrations
 
-Compare the same query driven by individual attempts or a portable `task<int>`.
+To let taoPQ drive a task on your loop, [build a task group example](../doc/Task-Groups.md#build-an-example) for
+[GLib](../integration/glib_group/main.cpp), [libevent](../integration/libevent_group/main.cpp),
+[libuv](../integration/libuv_group/main.cpp) or [Qt](../integration/qt_group/main.cpp).
+
+For direct Asio awaits or manual drivers, compare the same query driven by individual attempts or a portable `task<int>`.
 
 | Framework | Individual attempts | Coroutine task |
 |---|---|---|

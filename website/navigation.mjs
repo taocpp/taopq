@@ -45,6 +45,7 @@ export const sections = {
     Performance: 'Performance',
     'Event-Loop': 'Event loop',
     Integrations: 'Framework integrations',
+    'Task-Groups': 'Task groups',
     Timeouts: 'Timeouts and deadlines',
     Cancellation: 'Query cancellation'
   },
