@@ -44,10 +44,10 @@ namespace
          TEST_ASSERT( !state.error && state.handle );
          const auto interest = state.op.interest();
          TEST_ASSERT( event_get_fd( state.handle.get() ) == interest.socket );
-         const auto events = event_get_events( state.handle.get() );
+         const auto events = event_pending( state.handle.get(), EV_READ | EV_WRITE | EV_TIMEOUT, nullptr );
          TEST_ASSERT( ( ( events & EV_READ ) != 0 ) == interest.read );
          TEST_ASSERT( ( ( events & EV_WRITE ) != 0 ) == interest.write );
-         TEST_ASSERT( event_pending( state.handle.get(), EV_TIMEOUT, nullptr ) );
+         TEST_ASSERT( ( events & EV_TIMEOUT ) != 0 );
       };
       check_wait();
 

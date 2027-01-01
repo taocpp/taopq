@@ -284,7 +284,8 @@ For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
 For libevent, install `libevent-dev` on the marked Linux runner and use
 `libevent_core` through pkg-config. In both tests, check expiry at
 `time_point::min()` and use `event_active()` to deliver an early
-`EV_TIMEOUT` without waiting for the clock.
+`EV_TIMEOUT` without waiting for the clock. Verify that the rearmed event
+still has a pending timeout.
 
 - In the [socket test](../test/framework/libevent/wait.cpp), check that a
   one-shot wait leaves the private event base empty before rearming.

@@ -75,7 +75,7 @@ namespace
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
       TEST_ASSERT( events == EV_TIMEOUT );
       TEST_ASSERT( !wait.resume( events ) );
-      TEST_ASSERT( event_pending( wait.handle.get(), EV_READ, nullptr ) );
+      TEST_ASSERT( event_pending( wait.handle.get(), EV_TIMEOUT, nullptr ) );
 
       TEST_ASSERT( write( socket, "y", 1 ) == 1 );
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
