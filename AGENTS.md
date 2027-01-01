@@ -19,9 +19,9 @@ Leave application policy and architecture to callers.
 ## Priorities
 
 1. Correctness under documented usage
-2. Simple, safe, consistent and predictable APIs with clear, actionable
-   [diagnostics](agents/Development.md#diagnostics)
-3. Simple, readable and maintainable implementation
+2. Simple, safe, expressive, consistent and predictable APIs with clear,
+   actionable [diagnostics](agents/Development.md#diagnostics)
+3. Simple, expressive, readable and maintainable implementation
 4. Efficiency
 5. Additional functionality and convenience
 

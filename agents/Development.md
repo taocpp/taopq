@@ -19,6 +19,8 @@
   Account for work, state and failure paths removed or shifted to callers.
   Consider the impact on the API, tests, documentation and maintenance.
   Count how many otherwise independent components must know about the change.
+- Prefer APIs and implementations that make intent clear through names,
+  types and structure.
 - Make correctness easy to verify. Keep related logic, state and invariants
   together. Make control flow, dependencies, ordering and side effects clear.
 - Prefer direct code. Use abstractions to improve usability, isolate
