@@ -14,16 +14,24 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QObject>
 #include <QTimer>
 
 namespace
 {
    using namespace std::chrono_literals;
 
+   // The loop owns completed runners across scenarios. Each local context
+   // disconnects slots that capture test state when the scenario ends.
+   void reject_late_signals( TaskRunner* request )
+   {
+      QObject::connect( request, &TaskRunner::finished, request, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::failed, request, [] { TEST_FAILED; } );
+   }
+
    void run_and_process_pending_events( QEventLoop& loop )
    {
       loop.exec();
-      // Destroying the runner would cancel queued callbacks and hide a second signal.
       QCoreApplication::processEvents();
    }
 
@@ -38,23 +46,26 @@ namespace
    void check_answer( tao::pq::task< int > operation, QEventLoop& loop )
    {
       int completions = 0;
-      TaskRunner request( std::move( operation ), clock_type::now() + 5s );
-      QObject::connect( &request, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
+      QObject context;
+      auto* request = new TaskRunner( std::move( operation ), clock_type::now() + 5s, &loop );
+      QObject::connect( request, &TaskRunner::failed, &context, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::finished, &context, [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++completions;
          loop.quit();
       } );
       run_and_process_pending_events( loop );
       TEST_ASSERT( completions == 1 );
+      reject_late_signals( request );
    }
 
    void check_sql_error( tao::pq::connection& c, QEventLoop& loop )
    {
       int failures = 0;
-      TaskRunner request( after_yield( divide( c, 0 ) ), clock_type::now() + 5s );
-      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
+      QObject context;
+      auto* request = new TaskRunner( after_yield( divide( c, 0 ) ), clock_type::now() + 5s, &loop );
+      QObject::connect( request, &TaskRunner::finished, &context, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::failed, &context, [ & ]( const QString& message ) {
          TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
          TEST_ASSERT( c.is_idle() );
          ++failures;
@@ -62,15 +73,17 @@ namespace
       } );
       run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
+      reject_late_signals( request );
    }
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
    {
       int phase = 0;
       int completions = 0;
-      TaskRunner request( yielding_query( c, phase ), clock_type::now() + 5s );
-      QObject::connect( &request, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
+      QObject context;
+      auto* request = new TaskRunner( yielding_query( c, phase ), clock_type::now() + 5s, &loop );
+      QObject::connect( request, &TaskRunner::failed, &context, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::finished, &context, [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++completions;
       } );
@@ -91,6 +104,7 @@ namespace
       QCoreApplication::processEvents();
       TEST_ASSERT( phase == 1 );
       TEST_ASSERT( completions == 1 );
+      reject_late_signals( request );
    }
 
    auto nested_loop( tao::pq::connection& c, bool& nested_loop_exited ) -> tao::pq::task< int >
@@ -110,9 +124,10 @@ namespace
       bool nested_loop_exited = false;
       int failures = 0;
       const auto deadline = clock_type::now() + 1s;
-      TaskRunner request( nested_loop( c, nested_loop_exited ), deadline );
-      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
+      QObject context;
+      auto* request = new TaskRunner( nested_loop( c, nested_loop_exited ), deadline, &loop );
+      QObject::connect( request, &TaskRunner::finished, &context, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::failed, &context, [ & ]( const QString& message ) {
          TEST_ASSERT( nested_loop_exited );
          TEST_ASSERT( message == "operation deadline expired" );
          TEST_ASSERT( clock_type::now() >= deadline );
@@ -126,6 +141,7 @@ namespace
       blocker->rollback();
       run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
+      reject_late_signals( request );
       TEST_ASSERT( c.is_idle() && ( c.execute( "SELECT 42" ).as< int >() == 42 ) );
    }
 
@@ -136,9 +152,10 @@ namespace
       TEST_ASSERT( !op.poll() );
       int failures = 0;
       const auto deadline = clock_type::now() + 100ms;
-      TaskRunner request( after_yield( std::move( op ) ), deadline );
-      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
+      QObject context;
+      auto* request = new TaskRunner( after_yield( std::move( op ) ), deadline, &loop );
+      QObject::connect( request, &TaskRunner::finished, &context, [] { TEST_FAILED; } );
+      QObject::connect( request, &TaskRunner::failed, &context, [ & ]( const QString& message ) {
          TEST_ASSERT( message == "operation deadline expired" );
          TEST_ASSERT( clock_type::now() >= deadline );
          TEST_ASSERT( !c.is_open() );
@@ -147,6 +164,7 @@ namespace
       } );
       run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
+      reject_late_signals( request );
       blocker->rollback();
    }
 
