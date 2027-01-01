@@ -20,6 +20,7 @@
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/result_data.hpp>
 #include <tao/pq/internal/typed_rows.hpp>
+#include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -86,7 +87,7 @@ namespace tao::pq
 
       [[nodiscard]] auto columns() const noexcept -> std::size_t
       {
-         return m_data->columns();
+         return m_data->m_columns;
       }
 
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string
@@ -122,7 +123,7 @@ namespace tao::pq
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {
-         return m_data->size();
+         return m_data->m_rows;
       }
 
       [[nodiscard]] auto empty() const noexcept -> bool
@@ -137,19 +138,19 @@ namespace tao::pq
       using reference = value_type;
       using const_reference = value_type;
 
-      using const_iterator = internal::result_data::const_iterator;
+      using const_iterator = internal::view_iterator< result, value_type, const internal::result_data* >;
       using iterator = const_iterator;
-      using const_reverse_iterator = internal::result_data::const_reverse_iterator;
+      using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const internal::result_data* >;
       using reverse_iterator = const_reverse_iterator;
 
       [[nodiscard]] auto begin() const& noexcept -> const_iterator
       {
-         return m_data->begin();
+         return { m_data.get(), 0 };
       }
 
       [[nodiscard]] auto end() const& noexcept -> const_iterator
       {
-         return m_data->end();
+         return { m_data.get(), static_cast< difference_type >( size() ) };
       }
 
       [[nodiscard]] auto cbegin() const& noexcept

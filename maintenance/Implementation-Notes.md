@@ -225,10 +225,12 @@ Check the component types before using [`internal::composite_result_size`](../in
 Each component consumes at least one column, so zero signals an empty or overflowing total. A representable total also guarantees that every column offset fits.
 The [result type test](../test/unit/result_type.cpp) uses custom widths near `SIZE_MAX` to check that overflow cannot make a composite eligible for single-field conversion.
 
-[`internal::typed_rows<T>()`](../include/tao/pq/internal/typed_rows.hpp) checks the width once, even for an empty range, then uses `get<T>(0)` on each dereference.
-For an lvalue result, pass a `std::ranges::subrange` of result iterators to `std::views::transform` and supply the column count separately.
-The iterators borrow the shared [`result_data`](../include/tao/pq/internal/result_data.hpp), so the view survives replacement of one handle while another retains the data.
-Storing both iterators keeps `base()` from exposing a reference to the storage object.
+[`result`](../include/tao/pq/result.hpp) constructs its iterators with a pointer to the shared [`result_data`](../include/tao/pq/internal/result_data.hpp).
+This keeps them valid across assignment while another owner retains the original data.
+Indexing a result and dereferencing an iterator both construct rows through `result_data::operator[]`.
+
+[`internal::typed_rows<T>()`](../include/tao/pq/internal/typed_rows.hpp) checks the supplied column count once, even for an empty range, then uses `get<T>(0)` on each dereference.
+For an lvalue result, pass a `std::ranges::subrange` of result iterators so `base()` returns the unconverted rows without exposing a reference to the storage object.
 Forward rvalue results and lvalue COPY readers directly so the transform view owns the former and borrows the latter.
 The conversion returns `T` directly, including references and immovable values.
 

@@ -526,6 +526,7 @@ namespace
       const auto field = row.at( 0 );
       const auto text = field.view();
       const auto it = source.begin();
+      const auto last = source.end();
       const auto typed = source.iter< std::tuple< std::string_view, int > >();
       const auto slice = row.slice( 0, 1 );
       const auto column = slice.begin();
@@ -593,6 +594,7 @@ namespace
       TEST_ASSERT( source.as< int >() == 42 );
       TEST_ASSERT( it == copy.begin() );
       TEST_ASSERT( ( copy.end() - it ) == 2 );
+      TEST_ASSERT( ( last - 1 )->get( 0 ) == copy.get( 1, 0 ) );
       check_views();
    }
 
