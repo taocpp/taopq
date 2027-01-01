@@ -140,7 +140,7 @@ namespace tao::pq::internal
       Self self;
       task< T > op;
       // Asio moves this handler when initiating a wait. Keep the socket in place.
-      std::unique_ptr< asio_borrowed_socket< descriptor > > watch;
+      std::shared_ptr< asio_borrowed_socket< descriptor > > watch;
 
       // Asio queries this scheduling hint separately from its associators.
       friend auto asio_handler_is_continuation( asio_task_pending* handler ) -> bool
@@ -154,11 +154,30 @@ namespace tao::pq::internal
          self( *this, error );
       }
 
+      void wait_either()
+      {
+         // Initiation can destroy this handler or leave it with a running wait.
+         // Observe the registration without extending its lifetime past the task.
+         const std::weak_ptr rollback = watch;
+         try {
+            Asio::wait_either( watch->socket, *this );
+         }
+         catch( ... ) {
+            if( const auto pending = rollback.lock() ) {
+               pending->release();
+            }
+            throw;
+         }
+      }
+
       template< typename Order >
       void operator()( const Order& order, const error_code& read, const error_code& write )
       {
-         // The first event cancelled the other wait.
-         ( *this )( ( order.front() == 0 ) ? read : write );
+         // Setup can throw after both waits start. Ignore a rolled-back group.
+         if( watch->socket.is_open() ) {
+            // The first event cancelled the other wait.
+            ( *this )( ( order.front() == 0 ) ? read : write );
+         }
       }
    };
 
@@ -225,7 +244,7 @@ namespace tao::pq::internal
                if( !yielded ) {
                   interest = op.interest();
                   if( !watch ) {
-                     watch = std::make_unique< asio_borrowed_socket< descriptor > >( self.get_executor() );
+                     watch = std::make_shared< asio_borrowed_socket< descriptor > >( self.get_executor() );
                   }
                   watch->socket.assign( interest.socket );
                }
@@ -242,12 +261,11 @@ namespace tao::pq::internal
             return;
          }
          if( !failure && ( interest.read || interest.write ) ) {
-            auto& socket = watch->socket;
             if( interest.read && interest.write ) {
-               Asio::wait_either( socket, next );
+               next.wait_either();
             }
             else {
-               socket.async_wait( interest.read ? descriptor::wait_read : descriptor::wait_write, std::move( next ) );
+               watch->socket.async_wait( interest.read ? descriptor::wait_read : descriptor::wait_write, std::move( next ) );
             }
             return;
          }

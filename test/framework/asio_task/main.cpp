@@ -474,6 +474,71 @@ namespace
       TEST_ASSERT( c->execute( "SELECT max(length(value)) FROM slow_copy" ).as< std::size_t >() == bytes );
    }
 
+   struct initiation_failure
+   {};
+
+   struct failed_wait
+   {
+      int started;
+
+      void operator()( auto&, const driver::error_code& ) const
+      {
+         TEST_FAILED;  // A failed initiation must never resume the task.
+      }
+   };
+
+   struct failing_driver : driver
+   {
+      static void wait_either( descriptor& socket, auto& next )
+      {
+         const auto started = next.self.started;
+         auto handler = net::bind_executor( socket.get_executor(), std::move( next ) );
+         if( started == 1 ) {
+            // Throw from the second operation while the first waits for input.
+            net::deferred_t token;
+            auto fail = net::async_initiate< net::deferred_t, void( error_code ) >(
+               []( auto ) { throw initiation_failure(); }, token );
+            auto group = net::experimental::make_parallel_group(
+               socket.async_wait( descriptor::wait_read, net::deferred ), std::move( fail ) );
+            group.async_wait( net::experimental::wait_for_one(), std::move( handler ) );
+            TEST_FAILED;
+         }
+         if( started == 2 ) {
+            // The group can still deliver a completion after setup throws.
+            driver::wait_either( socket, handler );
+         }
+         throw initiation_failure();
+      }
+   };
+
+   void check_failure_after_waits( const int started )
+   {
+      using namespace std::chrono_literals;
+      int sockets[ 2 ];
+      TEST_ASSERT( socketpair( AF_UNIX, SOCK_STREAM, 0, sockets ) == 0 );
+      net::io_context context;
+      auto watch = std::make_shared< internal::asio_borrowed_socket< driver::descriptor > >( context.get_executor() );
+      watch->socket.assign( sockets[ 0 ] );
+      const std::weak_ptr registration = watch;
+      bool ran = false;
+      auto owner = std::make_shared< int >( 0 );
+      const std::weak_ptr< int > frame = owner;
+      net::post( context, [ & ] {
+         internal::asio_task_pending< void, failing_driver, failed_wait > next{ { started }, mark( ran, std::move( owner ) ), std::move( watch ) };
+         next.wait_either();
+      } );
+      internal::expect< initiation_failure >( [ & ] { context.run(); } );
+      if( const auto remaining = registration.lock() ) {
+         TEST_ASSERT( !remaining->socket.is_open() );
+      }
+      // Drain cancellation without making the socket readable.
+      context.run_for( 1s );
+      TEST_ASSERT( context.stopped() && registration.expired() );
+      TEST_ASSERT( frame.expired() && !ran );
+      TEST_ASSERT( close( sockets[ 0 ] ) == 0 );
+      TEST_ASSERT( close( sockets[ 1 ] ) == 0 );
+   }
+
    void check_either()
    {
       // Reproduce a write-ready socket with no readable input independently
@@ -500,6 +565,9 @@ namespace
    void run()
    {
       check_associations();
+      check_failure_after_waits( 0 );
+      check_failure_after_waits( 1 );
+      check_failure_after_waits( 2 );
       check_shutdown( suspension::queued );
       check_shutdown( suspension::yielded );
       check_shutdown( suspension::waiting );
