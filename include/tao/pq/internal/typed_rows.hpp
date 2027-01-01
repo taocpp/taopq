@@ -22,12 +22,6 @@ namespace tao::pq::internal
       return std::views::transform( std::forward< R >( rows ), []( const auto& r ) -> T { return r.template get< T >( 0 ); } );
    }
 
-   template< typename T, typename R >
-   [[nodiscard]] auto typed_rows( R&& rows, const std::string_view source )
-   {
-      return typed_rows< T >( std::forward< R >( rows ), rows.columns(), source );
-   }
-
 }  // namespace tao::pq::internal
 
 #endif

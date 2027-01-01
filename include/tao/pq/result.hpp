@@ -201,7 +201,7 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto iter() &&
       {
-         return internal::typed_rows< T >( std::move( *this ), "result" );
+         return internal::typed_rows< T >( std::move( *this ), columns(), "result" );
       }
 
       template< result_type T >

@@ -157,7 +157,7 @@ namespace tao::pq
       [[nodiscard]] auto iter() &
       {
          check_text_format();
-         return internal::typed_rows< T >( *this, "table_reader" );
+         return internal::typed_rows< T >( *this, columns(), "table_reader" );
       }
 
       template< typename T >
