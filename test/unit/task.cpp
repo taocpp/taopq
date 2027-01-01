@@ -292,10 +292,26 @@ namespace
       throw failure();
    }
 
-   auto value_after_yield( const int moves ) -> task< internal::task_value >
+   auto value_after_yield( const int moves, std::shared_ptr< int > ) -> task< internal::task_value >
    {
       co_await yield();
       co_return moves;
+   }
+
+   auto extract_after_yield( task< internal::task_value > child, std::weak_ptr< int > owner ) -> task< bool >
+   {
+      // Check inside the same expression, before the awaiter's destructor runs.
+      const auto consume = [ & ]( const internal::task_value& result ) {
+         TEST_ASSERT( owner.expired() && ( result.remaining == 0 ) );
+      };
+      try {
+         consume( co_await std::move( child ) );
+      }
+      catch( const internal::move_failure& ) {
+         TEST_ASSERT( owner.expired() );
+         co_return true;
+      }
+      co_return false;
    }
 
    void check_steps()
@@ -336,11 +352,20 @@ namespace
       expect< internal::move_failure >( [ & ] { return throwing.poll( stop_on_yield ); } );
       inactive( throwing );
 
-      // Move out of the child successfully, then fail in the suspended parent's awaiter.
-      auto parent = internal::recover_extraction( value_after_yield( 1 ) );
-      TEST_ASSERT( parent.poll( stop_on_yield ).yielded() );
-      TEST_ASSERT( parent.poll() == true );
-      inactive( parent );
+      auto success = internal::make_value( 1 );
+      TEST_ASSERT( success.poll( stop_on_yield ).value().remaining == 0 );
+      auto consumed = internal::recover_extraction( std::move( success ) );
+      expect( [ & ] { return consumed.poll(); } );
+      inactive( consumed );
+
+      for( int moves = 0; moves <= 1; ++moves ) {
+         auto resource = std::make_shared< int >( 0 );
+         const std::weak_ptr< int > observer = resource;
+         auto parent = extract_after_yield( value_after_yield( moves, std::move( resource ) ), observer );
+         TEST_ASSERT( parent.poll( stop_on_yield ).yielded() && !observer.expired() );
+         TEST_ASSERT( parent.poll() == ( moves == 0 ) );
+         inactive( parent );
+      }
 
       auto owner = std::make_shared< int >( 0 );
       const std::weak_ptr< int > weak = owner;
@@ -405,13 +430,11 @@ namespace
       expect< internal::move_failure >( [ & ] { return throwing.poll(); } );
       inactive( throwing );
 
-      // Fail in the child poll, parent awaiter storage and await_resume().
-      for( int moves = 0; moves < 3; ++moves ) {
+      // One move from the child promise must suffice, including for non-assignable results.
+      for( int moves = 0; moves <= 1; ++moves ) {
          auto parent = internal::recover_extraction( internal::make_value( moves ) );
-         TEST_ASSERT( parent.poll() == true );
+         TEST_ASSERT( parent.poll() == ( moves == 0 ) );
       }
-      auto success = internal::recover_extraction( internal::make_value( 3 ) );
-      TEST_ASSERT( success.poll() == false );
 
       task< void >* self = nullptr;
       auto recursive = reenter( self );

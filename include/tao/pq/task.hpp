@@ -99,6 +99,12 @@ namespace tao::pq
          void operator=( const task_pending& ) = delete;
          void operator=( task_pending&& ) = delete;
 
+         template< typename Promise >
+         void await_suspend( const std::coroutine_handle< Promise > parent ) noexcept
+         {
+            parent.promise().pending = this;
+         }
+
          virtual auto advance() noexcept -> bool = 0;
          [[nodiscard]] virtual auto interest() const -> socket_interest = 0;
 
@@ -114,22 +120,8 @@ namespace tao::pq
          A m_attempt;
          using response = decltype( m_attempt.poll() );
 
-         static constexpr bool optional_response = requires( const response& r ) { r.has_value(); };
-
          response m_response{};
          std::exception_ptr m_error;
-
-         auto accept_step( auto step ) -> bool
-         {
-            if( !step.completed() ) {
-               yielded = step.yielded();
-               return false;
-            }
-            if constexpr( optional_response ) {
-               m_response.emplace( std::move( step ).value() );
-            }
-            return true;
-         }
 
       public:
          explicit task_awaiter( A&& attempt ) noexcept
@@ -143,20 +135,8 @@ namespace tao::pq
 
          [[nodiscard]] auto await_ready() -> bool
          {
-            if constexpr( is_task< A > ) {
-               // Only the outermost driver decides whether to honor yields.
-               return accept_step( m_attempt.poll( stop_on_yield ) );
-            }
-            else {
-               m_response = m_attempt.poll();
-               return static_cast< bool >( m_response );
-            }
-         }
-
-         template< typename Promise >
-         void await_suspend( const std::coroutine_handle< Promise > parent ) noexcept
-         {
-            parent.promise().pending = this;
+            m_response = m_attempt.poll();
+            return static_cast< bool >( m_response );
          }
 
          auto advance() noexcept -> bool override
@@ -179,7 +159,7 @@ namespace tao::pq
             if constexpr( std::same_as< response, bool > ) {
                return;
             }
-            else if constexpr( optional_response ) {
+            else if constexpr( requires { m_response.has_value(); } ) {
                assert( m_response.has_value() );
                return typename response::value_type( std::move( *m_response ) );
             }
@@ -312,6 +292,8 @@ namespace tao::pq
       };
 
    private:
+      friend class internal::task_awaiter< task >;
+
       using handle = std::coroutine_handle< promise_type >;
       handle m_frame;
 
@@ -342,41 +324,66 @@ namespace tao::pq
       }
 
    private:
+      void check_active() const
+      {
+         if( !m_frame ) {
+            throw std::logic_error( "inactive task or recursive poll" );
+         }
+      }
+
+      enum class status
+      {
+         waiting,
+         yielded,
+         completed
+      };
+
+      // Stop at every yield. Only the outermost poll decides whether to continue.
+      auto advance() noexcept -> status
+      {
+         auto& pending = m_frame.promise().pending;
+         if( !pending || pending->advance() ) {
+            pending = nullptr;
+            m_frame.resume();
+            if( m_frame.done() ) {
+               return status::completed;
+            }
+         }
+         // Only yield() suspends without installing a pending operation.
+         return ( !pending || pending->yielded ) ? status::yielded : status::waiting;
+      }
+
+      auto completed_promise() const -> promise_type&
+      {
+         auto& promise = m_frame.promise();
+         if( promise.error ) {
+            std::rethrow_exception( promise.error );
+         }
+         return promise;
+      }
+
       template< bool Step >
       auto poll_impl()
       {
          using response = std::conditional_t< Step, task_step< T >, internal::task_response< T > >;
-         if( !m_frame ) {
-            throw std::logic_error( "inactive task or recursive poll" );
-         }
+         check_active();
          // Detach while running to reject reentry and destroy the frame on
          // every terminal path, including a throwing move of the result.
          task running( std::move( *this ) );
-         auto& promise = running.m_frame.promise();
-         for( ;; ) {
-            if( !promise.pending || promise.pending->advance() ) {
-               promise.pending = nullptr;
-               running.m_frame.resume();
-               if( running.m_frame.done() ) {
-                  break;
-               }
-            }
-            // Only yield() suspends without installing a pending operation.
-            const bool yielded = !promise.pending || promise.pending->yielded;
-            if( !Step && yielded ) {
-               continue;
-            }
+         auto state = running.advance();
+         while( !Step && ( state == status::yielded ) ) {
+            state = running.advance();
+         }
+         if( state != status::completed ) {
             m_frame = std::exchange( running.m_frame, {} );
             if constexpr( Step ) {
-               return response( std::nullopt, yielded );
+               return response( std::nullopt, state == status::yielded );
             }
             else {
                return response();
             }
          }
-         if( promise.error ) {
-            std::rethrow_exception( promise.error );
-         }
+         auto& promise = running.completed_promise();
          if constexpr( std::same_as< T, void > ) {
             return response( true );
          }
@@ -408,6 +415,48 @@ namespace tao::pq
       auto operator()( Token&& token ) && -> decltype( internal::task_initiation< T, Token >::start( std::move( *this ), token ) )
       {
          return internal::task_initiation< T, Token >::start( std::move( *this ), token );
+      }
+   };
+
+   // A child keeps its result or exception in its own frame until await_resume().
+   template< typename T >
+   class internal::task_awaiter< task< T > > final
+      : public internal::task_pending
+   {
+      task< T > m_child;
+
+   public:
+      explicit task_awaiter( task< T >&& child ) noexcept
+         : m_child( std::move( child ) )
+      {}
+
+      [[nodiscard]] auto interest() const -> socket_interest override
+      {
+         return m_child.interest();
+      }
+
+      [[nodiscard]] auto await_ready() -> bool
+      {
+         m_child.check_active();
+         return advance();
+      }
+
+      auto advance() noexcept -> bool override
+      {
+         const auto state = m_child.advance();
+         yielded = ( state == task< T >::status::yielded );
+         return state == task< T >::status::completed;
+      }
+
+      auto await_resume() -> T
+      {
+         // Release the frame before the parent continues, even if extraction throws.
+         task< T > finished( std::move( m_child ) );
+         auto& promise = finished.completed_promise();
+         if constexpr( !std::same_as< T, void > ) {
+            assert( promise.value.has_value() );
+            return T( std::move( *promise.value ) );
+         }
       }
    };
 
