@@ -269,9 +269,13 @@ For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
   descriptor readable after switching. Verify that only the new one
   triggers dispatch and that the destroy notifier runs on completion,
   timeout and explicit source destruction.
-- In the [task test](../test/framework/glib_task/turns.hpp), hold back each
-  response with an advisory lock. Check the exact source ready time and
-  verify that a writable socket alone cannot resume a read wait.
+- In the [task test](../test/framework/glib_task/turns.hpp), check that an
+  expired deadline prevents the first poll. For the socket switch, hold
+  back each result with an advisory lock. Server messages can still make
+  the socket readable. Use `g_main_context_query()` to check the registered
+  socket and directions against the task's interest and verify that the
+  other database socket is absent. Check that the source's ready time
+  equals the original deadline at both waits and let both queries finish.
   Destroy the source during a yield and during a socket wait. Releasing
   the request closes the connection only when it owns a pending query.
 

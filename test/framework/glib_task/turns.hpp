@@ -10,17 +10,33 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 #include <glib.h>
 
 namespace
 {
    using namespace std::chrono_literals;
+
+   void check_expired_entry( tao::pq::connection& c )
+   {
+      int phase = 0;
+      try {
+         (void)run( yielding_query( c, phase ), clock_type::time_point::min() );
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
+         TEST_ASSERT( phase == 0 );
+      }
+   }
 
    void dispatch_once( GMainContext* context, GSource* source, const request& state )
    {
@@ -67,6 +83,21 @@ namespace
       co_return a + b;
    }
 
+   auto poll_descriptors( GMainContext* context ) -> std::vector< GPollFD >
+   {
+      TEST_ASSERT( g_main_context_acquire( context ) );
+      const std::unique_ptr< GMainContext, decltype( &g_main_context_release ) > acquired( context, g_main_context_release );
+      gint priority;
+      TEST_ASSERT( !g_main_context_prepare( context, &priority ) );
+
+      // The private context's registrations stay fixed between the two queries.
+      gint timeout;
+      const auto count = g_main_context_query( context, priority, &timeout, nullptr, 0 );
+      std::vector< GPollFD > fds( static_cast< std::size_t >( count ) );
+      TEST_ASSERT( g_main_context_query( context, priority, &timeout, fds.data(), count ) == count );
+      return fds;
+   }
+
    void check_socket_switch( GMainContext* context, tao::pq::connection& first, tao::pq::connection& second, tao::pq::connection& other )
    {
       // Releasing the first lock lets the same poll switch to the second socket.
@@ -76,19 +107,27 @@ namespace
       const auto deadline = clock_type::now() + 5s;
       request state{ two_queries( first, second ), deadline };
       const auto source = attach( state, context );
-      const auto check_wait = [ & ]( const tao::pq::connection& c ) {
-         TEST_ASSERT( !c.is_idle() );
+      const auto check_wait = [ & ]( const tao::pq::connection& active, const tao::pq::connection& inactive ) {
+         TEST_ASSERT( !active.is_idle() );
          TEST_ASSERT( g_source_get_ready_time( source.get() ) == deadline.time_since_epoch().count() );
-         // The socket is writable, but the lock holds back the response.
-         TEST_ASSERT( !g_main_context_iteration( context, FALSE ) );
+
+         // The lock delays the result, but server messages can make the socket readable.
+         const auto interest = state.op.interest();
+         TEST_ASSERT( interest.socket == active.socket() );
+         const auto fds = poll_descriptors( context );
+         const auto watch = std::ranges::find( fds, interest.socket, &GPollFD::fd );
+         TEST_ASSERT( watch != fds.end() );
+         TEST_ASSERT( ( ( watch->events & G_IO_IN ) != 0 ) == interest.read );
+         TEST_ASSERT( ( ( watch->events & G_IO_OUT ) != 0 ) == interest.write );
+         TEST_ASSERT( std::ranges::find( fds, inactive.socket(), &GPollFD::fd ) == fds.end() );
       };
       dispatch_once( context, source.get(), state );
-      check_wait( first );
+      check_wait( first, second );
       block_first->rollback();
       while( !first.is_idle() ) {
          dispatch_once( context, source.get(), state );
       }
-      check_wait( second );
+      check_wait( second, first );
       block_second->rollback();
       while( !g_source_is_destroyed( source.get() ) ) {
          dispatch_once( context, source.get(), state );
@@ -98,16 +137,9 @@ namespace
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other )
    {
-      int phase = 0;
-      try {
-         (void)run( yielding_query( c, phase ), clock_type::time_point::min() );
-         TEST_FAILED;
-      }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
-         TEST_ASSERT( phase == 0 );
-      }
+      check_expired_entry( c );
 
+      int phase = 0;
       const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
       request state{ yielding_query( c, phase ), clock_type::now() + 5s };
       const auto source = attach( state, context.get() );
