@@ -15,7 +15,7 @@ To repeat a transaction, [classify the outcome and schedule another attempt](Tra
 ## Polling an attempt
 
 Check your [deadline](#notifications-and-deadlines) before calling a [start function](#start-functions). It can submit work immediately.
-Keep the returned handle alive until the operation finishes.
+Keep the returned handle alive until the operation finishes. Both `poll()` and [`poll_next()`](#streaming-a-query) require a non-const lvalue.
 
 1. Call `poll()` **immediately** after starting. A nonempty pointer, an engaged optional or `true` means success.
 2. On an incomplete result, call `interest()`. This returns a snapshot by value without advancing the operation or performing network I/O.
@@ -23,9 +23,8 @@ Keep the returned handle alive until the operation finishes.
 4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
 
 > [!WARNING]
-> Keep the attempt or [task](#composing-attempts-with-coroutines) between polls. In `auto value = answer( c ).poll();`, the temporary task is destroyed at the semicolon.
-> This can appear to work when the first poll completes. If it returns pending, destruction [abandons the task](#task-deadlines-and-abandonment) and can close the connection.
-> Use `auto op = answer( c );` followed by `auto value = op.poll();` so you can resume `op` on socket readiness.
+> Polling a temporary such as `answer( c ).poll()` fails to compile. Use `auto op = answer( c );` followed by `auto value = op.poll();`.
+> Keep `op` between callbacks if the poll returns pending. Destroying a pending [task](#task-deadlines-and-abandonment) can close the connection.
 
 For example, call `tao::pq::connection::connect_start( info )` once and keep the attempt in your operation state.
 See how [Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) drive the same query.
@@ -66,7 +65,7 @@ auto operator=( query_attempt&& ) noexcept -> query_attempt&;
 ~query_attempt();
 
 [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
-[[nodiscard]] auto poll() -> std::optional< result >;
+[[nodiscard]] auto poll() & -> std::optional< result >;
 [[nodiscard]] auto interest() const -> socket_interest;
 ```
 
@@ -206,7 +205,7 @@ public:
    auto operator=( task&& ) noexcept -> task&;
    ~task();
 
-   [[nodiscard]] auto poll()
+   [[nodiscard]] auto poll() &
       -> std::conditional_t< std::same_as< T, void >,
                              bool, std::optional< T > >;
    [[nodiscard]] auto interest() const -> socket_interest;
@@ -277,7 +276,7 @@ auto stream = connection->stream_start(
    { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", 100000 );
 ```
 
-Call `stream.poll_next()` immediately or use [`co_await stream.co_next()`](#awaiting-stream-results) inside a task.
+Call `stream.poll_next()` immediately on the named stream or use [`co_await stream.co_next()`](#awaiting-stream-results) inside a task.
 The [multiplexed example](../example/multiplexed/main.cpp) shows how to share the loop with another transfer.
 
 | Outcome | Next step |
@@ -307,7 +306,7 @@ template< statement_type S, typename... As >
                                  S&& statement, As&&... as ) -> query_stream;
 
 // query_stream
-[[nodiscard]] auto poll_next() -> std::optional< result >;
+[[nodiscard]] auto poll_next() & -> std::optional< result >;
 [[nodiscard]] auto interest() const -> socket_interest;
 [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 ```

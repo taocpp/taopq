@@ -30,7 +30,7 @@ namespace tao::pq
       ~connection_pool_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> std::shared_ptr< connection >;
+      [[nodiscard]] auto poll() & -> std::shared_ptr< connection >;
    };
 
 }  // namespace tao::pq

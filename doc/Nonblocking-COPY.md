@@ -76,7 +76,7 @@ template< statement_type S >
 ```c++
 // Both transfer types
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> bool;
+[[nodiscard]] auto poll() & -> bool;
 [[nodiscard]] auto columns() const -> std::size_t;
 ```
 

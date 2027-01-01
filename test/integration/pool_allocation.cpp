@@ -154,11 +154,15 @@ namespace
          (void)text;
          TEST_FAILED;
       } );
+      const auto poll_checkout = [ & ] {
+         auto attempt = pool->connection_start();
+         return attempt.poll();
+      };
       for( const bool async : { false, true } ) {
          for( int i = 0;; ++i ) {
             allocations_before_failure = i;
             try {
-               const auto c = async ? pool->connection_start().poll() : pool->connection();
+               const auto c = async ? poll_checkout() : pool->connection();
                allocations_before_failure = -1;
                TEST_ASSERT( ( i > 0 ) && c && ( c->backend_pid() == pid ) );
                break;

@@ -250,8 +250,10 @@ namespace
       auto op = compose( i );
       TEST_ASSERT( ( op.poll() == 42 ) && ( i == 3 ) );
       inactive( op );
-      TEST_ASSERT( negative().poll() == false );
-      const auto missing = absent().poll();
+      auto flag = negative();
+      TEST_ASSERT( flag.poll() == false );
+      auto empty = absent();
+      const auto missing = empty.poll();
       TEST_ASSERT( missing && !*missing );
    }
 
@@ -289,7 +291,8 @@ namespace
       expect< failure >( [ & ] { return op.poll(); } );
       TEST_ASSERT( weak.expired() );
       inactive( op );
-      TEST_ASSERT( recover().poll() == 42 );
+      auto recovered = recover();
+      TEST_ASSERT( recovered.poll() == 42 );
 
       auto throwing = internal::make_value( 0 );
       expect< internal::move_failure >( [ & ] { return throwing.poll(); } );
@@ -297,9 +300,11 @@ namespace
 
       // Fail in the child poll, parent awaiter storage and await_resume().
       for( int moves = 0; moves < 3; ++moves ) {
-         TEST_ASSERT( internal::recover_extraction( internal::make_value( moves ) ).poll() == true );
+         auto parent = internal::recover_extraction( internal::make_value( moves ) );
+         TEST_ASSERT( parent.poll() == true );
       }
-      TEST_ASSERT( internal::recover_extraction( internal::make_value( 10 ) ).poll() == false );
+      auto success = internal::recover_extraction( internal::make_value( 10 ) );
+      TEST_ASSERT( success.poll() == false );
 
       task< void >* self = nullptr;
       auto recursive = reenter( self );

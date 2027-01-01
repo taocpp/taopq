@@ -273,7 +273,7 @@ namespace tao::pq
          }
       }
 
-      [[nodiscard]] auto poll() -> std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >
+      [[nodiscard]] auto poll() & -> std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >
       {
          if( !m_frame ) {
             throw std::logic_error( "inactive task or recursive poll" );

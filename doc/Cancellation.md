@@ -153,7 +153,7 @@ The [integration test](../test/integration/cancel_handle.cpp) shows how a second
 
 // cancel_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> bool;
+[[nodiscard]] auto poll() & -> bool;
 ```
 
 <details class="custom-block details">

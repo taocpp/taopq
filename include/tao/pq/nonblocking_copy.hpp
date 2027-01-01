@@ -62,7 +62,7 @@ namespace tao::pq
       ~nonblocking_table_reader();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> bool;
+      [[nodiscard]] auto poll() & -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
       [[nodiscard]] auto try_get_row() -> copy_read_status;
@@ -114,7 +114,7 @@ namespace tao::pq
       ~nonblocking_table_writer();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> bool;
+      [[nodiscard]] auto poll() & -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
       template< typename... As >

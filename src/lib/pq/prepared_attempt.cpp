@@ -215,7 +215,7 @@ namespace tao::pq
       return internal::prepared_operation::active( m_operation ).interest();
    }
 
-   auto prepare_attempt::poll() -> std::optional< prepared >
+   auto prepare_attempt::poll() & -> std::optional< prepared >
    {
       if( internal::prepared_operation::active( m_operation ).poll() ) {
          return std::move( m_id );
@@ -238,7 +238,7 @@ namespace tao::pq
       return internal::prepared_operation::active( m_operation ).interest();
    }
 
-   auto describe_attempt::poll() -> std::optional< result >
+   auto describe_attempt::poll() & -> std::optional< result >
    {
       if( auto response = internal::prepared_operation::active( m_operation ).poll() ) {
          return pq::result( std::move( response ) );
@@ -261,7 +261,7 @@ namespace tao::pq
       return internal::prepared_operation::active( m_operation ).interest();
    }
 
-   auto deallocate_attempt::poll() -> bool
+   auto deallocate_attempt::poll() & -> bool
    {
       return internal::prepared_operation::active( m_operation ).poll() != nullptr;
    }

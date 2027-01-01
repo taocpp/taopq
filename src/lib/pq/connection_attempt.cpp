@@ -102,7 +102,7 @@ namespace tao::pq
       }
    }
 
-   auto connection_attempt::poll() -> std::shared_ptr< connection >
+   auto connection_attempt::poll() & -> std::shared_ptr< connection >
    {
       if( auto pgconn = poll_native() ) {
          return std::make_shared< connection >( connection::private_key(), std::move( pgconn ), m_created_at );

@@ -865,7 +865,7 @@ namespace tao::pq
       return internal::transaction_operation::active( m_operation ).interest();
    }
 
-   auto transaction_attempt::poll() -> std::shared_ptr< transaction >
+   auto transaction_attempt::poll() & -> std::shared_ptr< transaction >
    {
       return internal::transaction_operation::active( m_operation ).poll_start();
    }
@@ -881,7 +881,7 @@ namespace tao::pq
       return internal::transaction_operation::active( m_operation ).interest();
    }
 
-   auto transaction_finish_attempt::poll() -> bool
+   auto transaction_finish_attempt::poll() & -> bool
    {
       return internal::transaction_operation::active( m_operation ).poll_finish();
    }

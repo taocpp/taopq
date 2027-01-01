@@ -401,7 +401,7 @@ The descriptor is borrowed. Never close it yourself or keep it registered after 
 
 ```c++
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> std::shared_ptr< connection >;
+[[nodiscard]] auto poll() & -> std::shared_ptr< connection >;
 ```
 
 The [example helpers](../example/attempt.hpp) drive the connection with a five-second deadline.

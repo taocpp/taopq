@@ -165,7 +165,7 @@ template< text_type N, text_type T >
 
 // prepare_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> std::optional< prepared >;
+[[nodiscard]] auto poll() & -> std::optional< prepared >;
 ```
 
 </details>
@@ -179,7 +179,7 @@ template< statement_type T >
 
 // describe_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> std::optional< result >;
+[[nodiscard]] auto poll() & -> std::optional< result >;
 ```
 
 </details>
@@ -193,7 +193,7 @@ template< statement_type T >
 
 // deallocate_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> bool;
+[[nodiscard]] auto poll() & -> bool;
 ```
 
 </details>

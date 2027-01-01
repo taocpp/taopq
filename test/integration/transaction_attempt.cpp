@@ -162,7 +162,8 @@ namespace
       TEST_ASSERT( local.poll() );
       inactive( local );
       TEST_ASSERT( c.try_flush() );
-      TEST_ASSERT( c.direct()->commit_start().poll() );
+      auto commit = c.direct()->commit_start();
+      TEST_ASSERT( commit.poll() );
       const auto copy = complete_attempt( c.transaction_start() );
       copy->send( "COPY (SELECT 1) TO STDOUT" );
       expect( [ & ] { complete_attempt( copy->rollback_start() ); } );
@@ -203,7 +204,8 @@ namespace
       inactive( attempt );
       TEST_ASSERT( !tr->connection() && ( cleanup == extra ) && ( c.is_idle() == !extra ) );
       if( direct ) {
-         TEST_ASSERT( direct->commit_start().poll() );
+         auto commit = direct->commit_start();
+         TEST_ASSERT( commit.poll() );
       }
       c.reset_log_handler();
    }

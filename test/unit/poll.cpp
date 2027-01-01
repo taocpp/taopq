@@ -8,9 +8,19 @@
 #include <limits>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
+#include <tao/pq/cancel_attempt.hpp>
+#include <tao/pq/connection_attempt.hpp>
+#include <tao/pq/connection_pool_attempt.hpp>
+#include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/prepared_attempt.hpp>
+#include <tao/pq/query_attempt.hpp>
+#include <tao/pq/query_stream.hpp>
 #include <tao/pq/socket_interest.hpp>
+#include <tao/pq/task.hpp>
+#include <tao/pq/transaction_attempt.hpp>
 
 namespace
 {
@@ -19,6 +29,28 @@ namespace
    using std::chrono::steady_clock;
    using tao::pq::internal::remaining_poll_interval;
    using tao::pq::internal::timeout_deadline;
+
+   template< typename T >
+   concept lvalue_poll = requires( T& op ) { op.poll(); } && !requires( T& op ) { std::move( op ).poll(); };
+
+   static_assert( lvalue_poll< tao::pq::cancel_attempt > );
+   static_assert( lvalue_poll< tao::pq::connection_attempt > );
+   static_assert( lvalue_poll< tao::pq::connection_pool_attempt > );
+   static_assert( lvalue_poll< tao::pq::deallocate_attempt > );
+   static_assert( lvalue_poll< tao::pq::describe_attempt > );
+   static_assert( lvalue_poll< tao::pq::prepare_attempt > );
+   static_assert( lvalue_poll< tao::pq::query_attempt > );
+   static_assert( lvalue_poll< tao::pq::transaction_attempt > );
+   static_assert( lvalue_poll< tao::pq::transaction_finish_attempt > );
+   static_assert( lvalue_poll< tao::pq::nonblocking_table_reader > );
+   static_assert( lvalue_poll< tao::pq::nonblocking_table_writer > );
+   static_assert( lvalue_poll< tao::pq::task< int > > );
+   static_assert( lvalue_poll< tao::pq::task< void > > );
+
+   template< typename T >
+   concept can_poll_next = requires( T&& stream ) { std::forward< T >( stream ).poll_next(); };
+
+   static_assert( can_poll_next< tao::pq::query_stream& > && !can_poll_next< tao::pq::query_stream > );
 
    static_assert( std::is_same_v< tao::pq::poll::callback, tao::pq::poll::status( tao::pq::socket_interest, std::optional< milliseconds > ) > );
 

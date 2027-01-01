@@ -1453,11 +1453,11 @@ A child of a direct transaction starts a database transaction. A child of a data
 ```c++
 // transaction_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> std::shared_ptr< transaction >;
+[[nodiscard]] auto poll() & -> std::shared_ptr< transaction >;
 
 // transaction_finish_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
-[[nodiscard]] auto poll() -> bool;
+[[nodiscard]] auto poll() & -> bool;
 ```
 
 Call `poll()` immediately. A null transaction pointer or `false` means the operation needs more I/O.

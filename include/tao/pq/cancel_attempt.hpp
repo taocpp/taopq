@@ -36,7 +36,7 @@ namespace tao::pq
       ~cancel_attempt() = default;
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> bool;
+      [[nodiscard]] auto poll() & -> bool;
    };
 
 }  // namespace tao::pq

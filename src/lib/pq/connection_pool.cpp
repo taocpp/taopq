@@ -694,7 +694,7 @@ namespace tao::pq
       return m_state->request.interest();
    }
 
-   auto connection_pool_attempt::poll() -> std::shared_ptr< connection >
+   auto connection_pool_attempt::poll() & -> std::shared_ptr< connection >
    {
       // Leave the handle empty during callbacks so recursive poll() and interest() fail.
       auto s = std::move( m_state );

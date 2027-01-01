@@ -35,7 +35,7 @@ namespace tao::pq
       ~transaction_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> std::shared_ptr< transaction >;
+      [[nodiscard]] auto poll() & -> std::shared_ptr< transaction >;
    };
 
    class transaction_finish_attempt final
@@ -54,7 +54,7 @@ namespace tao::pq
       ~transaction_finish_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> bool;
+      [[nodiscard]] auto poll() & -> bool;
    };
 
 }  // namespace tao::pq

@@ -42,7 +42,7 @@ namespace tao::pq
          return m_query.interest();
       }
 
-      [[nodiscard]] auto poll_next() -> std::optional< result >
+      [[nodiscard]] auto poll_next() & -> std::optional< result >
       {
          return m_query.poll();
       }

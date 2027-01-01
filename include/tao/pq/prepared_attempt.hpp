@@ -38,7 +38,7 @@ namespace tao::pq
       ~prepare_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> std::optional< prepared >;
+      [[nodiscard]] auto poll() & -> std::optional< prepared >;
    };
 
    class describe_attempt final
@@ -57,7 +57,7 @@ namespace tao::pq
       ~describe_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> std::optional< result >;
+      [[nodiscard]] auto poll() & -> std::optional< result >;
    };
 
    class deallocate_attempt final
@@ -76,7 +76,7 @@ namespace tao::pq
       ~deallocate_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> bool;
+      [[nodiscard]] auto poll() & -> bool;
    };
 
 }  // namespace tao::pq

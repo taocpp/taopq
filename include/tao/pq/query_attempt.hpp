@@ -36,7 +36,7 @@ namespace tao::pq
 
       [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
       [[nodiscard]] auto interest() const -> socket_interest;
-      [[nodiscard]] auto poll() -> std::optional< result >;
+      [[nodiscard]] auto poll() & -> std::optional< result >;
    };
 
 }  // namespace tao::pq

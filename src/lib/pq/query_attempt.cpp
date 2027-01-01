@@ -83,7 +83,7 @@ namespace tao::pq
       return { op.access.get().socket(), true, op.write };
    }
 
-   auto query_attempt::poll() -> std::optional< result >
+   auto query_attempt::poll() & -> std::optional< result >
    {
       auto& op = active();
       const auto guard = op.access.guard_poll( "query poll during callback", "recursive query poll" );

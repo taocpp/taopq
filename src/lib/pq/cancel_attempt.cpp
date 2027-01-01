@@ -46,7 +46,7 @@ namespace tao::pq
       return { fd, !m_write, m_write };
    }
 
-   auto cancel_attempt::poll() -> bool
+   auto cancel_attempt::poll() & -> bool
    {
       check_active();
       // libpq requires a writable socket before the first native poll.

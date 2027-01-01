@@ -608,6 +608,17 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Polling named handles
+
+Call [`poll()`](Event-Loop.md#polling-an-attempt) on a non-const lvalue when polling an attempt, COPY handle or task.
+The same rule applies to [`query_stream::poll_next()`](Event-Loop.md#streaming-a-query).
+Replace `c.execute_start( sql ).poll()` with `auto op = c.execute_start( sql );` followed by `auto value = op.poll();`.
+Keep the handle for the next poll if the operation is pending.
+
+In a helper taking `T&& op`, call `op.poll()` directly. Both `std::move( op ).poll()` and forwarding an rvalue to `poll()` fail to compile.
+You can still pass a temporary to a helper that drives it to completion. Inside a task, you can still [await a temporary attempt or child task](Event-Loop.md#awaiting-operations).
+Add the `&` qualifier to explicitly declared pointer-to-member function types for these methods.
+
 ### Tasks and transaction retries
 
 If a [`retry_transaction()` work callable](Transaction.md#callable-and-result-lifetime) returns `tao::pq::task<T>`, the call now fails to compile on both connections and pools.

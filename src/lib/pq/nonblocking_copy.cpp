@@ -451,7 +451,7 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).columns();
    }
 
-   auto nonblocking_table_reader::poll() -> bool
+   auto nonblocking_table_reader::poll() & -> bool
    {
       return internal::copy_operation::get( m_operation ).poll();
    }
@@ -476,7 +476,7 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).columns();
    }
 
-   auto nonblocking_table_writer::poll() -> bool
+   auto nonblocking_table_writer::poll() & -> bool
    {
       return internal::copy_operation::get( m_operation ).poll();
    }
