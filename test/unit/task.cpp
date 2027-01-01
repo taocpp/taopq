@@ -419,9 +419,9 @@ namespace
       }
    }
 
-   auto reenter( task< void >*& self ) -> task< void >
+   auto reenter( task< void >& self ) -> task< void >
    {
-      inactive( *self );
+      inactive( self );
       co_return;
    }
 
@@ -453,9 +453,8 @@ namespace
          TEST_ASSERT( parent.poll() == ( moves == 0 ) );
       }
 
-      task< void >* self = nullptr;
-      auto recursive = reenter( self );
-      self = &recursive;
+      // The coroutine first accesses recursive when polled, after initialization.
+      task< void > recursive = reenter( recursive );
       TEST_ASSERT( recursive.poll() );
       inactive( recursive );
    }
