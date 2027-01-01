@@ -200,7 +200,32 @@ If the caller owns the handle, abandoning the task ends the borrow. Resume the p
 Keep any [enclosing transaction](Bulk-Transfer.md#completing-the-transaction) alive and finish it separately. After abort, roll back the transaction or savepoint.
 
 **Fairness.** One `task::poll()` can process the entire transfer while steps keep completing immediately.
-Check deadlines between rows. To limit rows or bytes per turn, use manual [read batches](#reading-in-batches) or [write batches](#writing-in-batches).
+Check deadlines between rows. To limit rows or bytes per turn, use [batch tasks](Event-Loop.md#batch-tasks) or manual [read batches](#reading-in-batches) or [write batches](#writing-in-batches).
+
+### Reading COPY in batch tasks
+
+After startup, let each task borrow the reader and update a running total for up to 256 rows.
+This example expects one integer column and sums the numbers from 1 to 1,000.
+
+<!-- source: integration/boost_asio_batch/batch.hpp -->
+```c++
+auto read_batch( tao::pq::nonblocking_table_reader& reader,
+                 int& total ) -> tao::pq::task< bool >
+{
+   for( int i = 0; i < 256; ++i ) {
+      if( !co_await reader.co_get_row() ) {
+         // Only the final server response confirms success.
+         co_return false;
+      }
+      total += reader.row().as< int >();
+   }
+   // A full batch needs another read, even at an exact multiple of 256.
+   co_return true;
+}
+```
+
+Keep the reader and total alive until the task finishes. On `true`, schedule another batch as in the [Boost.Asio example](Integrations.md#copy-batches-in-boostasio).
+Only use the total as the final answer after `false`. A [late error](Bulk-Transfer.md#checking-the-final-response) can still invalidate a partial sum.
 
 ## Reading without waiting
 

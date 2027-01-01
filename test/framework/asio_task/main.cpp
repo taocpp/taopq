@@ -22,6 +22,7 @@ using wait_error = std::system_error;
 using driver = tao::pq::internal::asio_driver;
 #endif
 
+#include "batch.hpp"
 #include "utils/attempt.hpp"
 #include "utils/expect.hpp"
 #include "utils/getenv.hpp"
@@ -244,6 +245,44 @@ namespace
       TEST_ASSERT( c->is_open() == ( finish == action::release ) );
    }
 
+   auto read_batches( nonblocking_table_reader& reader, int& total, bool& ran ) -> net::awaitable< void >
+   {
+      const auto executor = co_await net::this_coro::executor;
+      TEST_ASSERT( co_await read_batch( reader, total ) );
+      TEST_ASSERT( total == 256 );
+
+      // Work already queued on the strand must run before the next batch
+      // changes the total, even if libpq has buffered the remaining rows.
+      net::post( executor, [ &total, &ran ] {
+         TEST_ASSERT( total == 256 );
+         ran = true;
+      } );
+      TEST_ASSERT( co_await read_batch( reader, total ) );
+      TEST_ASSERT( ran && ( total == 512 ) );
+      TEST_ASSERT( !co_await read_batch( reader, total ) );
+   }
+
+   void check_batches()
+   {
+      const auto c = connection::create( internal::test_database() );
+      auto reader = table_reader::start( c->direct(), "COPY (SELECT 1 FROM generate_series(1, 512)) TO STDOUT" );
+      TEST_ASSERT( internal::complete_attempt( reader ) );
+      int total = 0;
+      bool ran = false;
+      net::io_context context;
+      auto done = net::co_spawn( net::make_strand( context ), read_batches( reader, total, ran ), net::use_future );
+      context.run();
+      done.get();
+      TEST_ASSERT( ( total == 512 ) && c->is_idle() );
+
+      // A partial batch must still read and check the final response.
+      auto failing = table_reader::start( c->direct(), "COPY (SELECT 1 / i FROM generate_series(1, 0, -1) i) TO STDOUT" );
+      TEST_ASSERT( internal::complete_attempt( failing ) );
+      int partial = 0;
+      internal::expect< division_by_zero >( [ & ] { return internal::complete_attempt( read_batch( failing, partial ) ); } );
+      TEST_ASSERT( ( partial == 1 ) && c->is_idle() );
+   }
+
    auto finish_copy( nonblocking_table_writer& writer, bool& started ) -> task< std::size_t >
    {
       started = true;
@@ -341,6 +380,7 @@ namespace
       done.get();
       check_cancel_before_poll();
       check_either();
+      check_batches();
       check_cancel_copy();
       check_wait( action::release );
       check_wait( action::cancel_during_poll );

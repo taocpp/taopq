@@ -374,7 +374,7 @@ If the caller owns the stream, abandoning the task ends the borrow. The caller c
 
 **Fairness.** A single `task::poll()` can process many chunks, even the entire stream, without returning to the event loop.
 `rows_per_chunk` bounds each result. Check application deadlines between chunks.
-For a fixed budget of chunks per turn, use `poll_next()` directly and [post a continuation](#buffered-data-and-fairness) when the budget runs out.
+For a fixed budget of chunks per turn, [drive one task per batch](#batch-tasks) or use `poll_next()` directly and [post a continuation](#buffered-data-and-fairness) when the budget runs out.
 
 ## Driving a query
 
@@ -504,8 +504,8 @@ One call can process a large amount of data when the socket stays ready or libpq
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
-| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | Use `poll_next()` directly for a per-turn budget |
-| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Poll COPY directly](Nonblocking-COPY.md#work-per-turn) to limit rows or bytes per turn |
+| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | [Limit chunks per task](#batch-tasks) or use `poll_next()` directly |
+| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Limit rows per task](#batch-tasks) or [poll COPY directly](Nonblocking-COPY.md#work-per-turn) |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
@@ -521,6 +521,16 @@ Socket readiness only describes the operating system's buffers. libpq may alread
 When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query chunk mode selection](Pipeline.md#selecting-chunk-mode) before parsing the next pipeline response.
 For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn.
 The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
+
+### Batch tasks
+
+To give other work a turn while using coroutines, keep the stream or COPY handle and any accumulated state in the caller.
+Let a task borrow them for a bounded number of chunks, rows or bytes. Drive that task through any socket waits until it finishes.
+If the batch reaches its limit, **post the next batch to the event loop**. Waiting for a new socket event can stall work already buffered in libpq.
+
+Awaiting successive batches inside another `tao::pq::task` can still run them all in one poll.
+The [Boost.Asio example](Integrations.md#copy-batches-in-boostasio) uses an outer Asio coroutine because the adapter posts the first poll of each task.
+With a callback driver, queue the next task yourself. Each batch creates a new coroutine frame, so choose a size that balances scheduling overhead and responsiveness.
 
 ### Consumer backpressure
 

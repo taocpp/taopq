@@ -136,6 +136,11 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/boost_asio_task boost_asio_task database
 
+    - name: Build and run the Boost.Asio COPY batch example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/boost_asio_batch boost_asio_batch database
+
     - name: Build and run the standalone GLib example
       if: matrix.integrations
       env:

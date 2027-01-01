@@ -285,7 +285,7 @@ cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" -P test/run_example.cmake
 
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.
-Use the same convention for excerpts from regression tests under `test/`.
+Use the same convention for framework examples under `integration/` and regression tests under `test/`.
 
 The README and Getting Started share the complete first program from [Installation](../doc/Installation.md#run-a-first-query). The website uses the README block. Mark both copies with `<!-- source: doc/Installation.md -->`.
 

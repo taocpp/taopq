@@ -44,6 +44,8 @@ Compare the same query driven by individual attempts or a portable `task<int>`.
 | libuv | [C callbacks](../doc/Integrations.md#libuv) | [Task callbacks](../doc/Integrations.md#libuv-task-example) |
 | Qt | [Reusable query](../doc/Integrations.md#qt) | [One request per task](../doc/Integrations.md#qt-task-example) |
 
+For a longer transfer, see [COPY batches in Boost.Asio](../doc/Integrations.md#copy-batches-in-boostasio). Start with `sum_rows()` in [boost_asio_batch](../integration/boost_asio_batch/main.cpp).
+
 ## Build and run
 
 Follow the [tutorial setup](../doc/Getting-Started.md#build-and-run) through

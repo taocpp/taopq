@@ -4,12 +4,13 @@
 
 To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experimental Asio support](#awaiting-tasks-in-asio).
 
-Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
+Choose the example that matches your application's event loop. The examples in the table connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
 
 Choose **individual attempts** to see how the event loop moves from connecting to executing a statement.
 Choose **coroutine tasks** to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
-All five task examples use the same `query()` coroutine. Only the code that drives it depends on the framework.
+All five query examples use the same `query()` coroutine. Only the code that drives it depends on the framework.
+For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostasio).
 
 | Framework | Individual attempts | Coroutine tasks | Socket readiness | Deadline |
 |---|---|---|---|---|
@@ -114,6 +115,44 @@ The Asio coroutine `run()` awaits the whole task. You can use the same `co_await
 If the timer wins, Asio requests cancellation of the pending task. The timer cannot interrupt a poll, so `query()` checks the same deadline before each start and `request()` checks it before returning the answer.
 
 For standalone Asio, keep `query()` unchanged. Use the standalone adapter and Asio headers, replace `boost::asio` with `asio` and use `std::system_error` from `<system_error>`. Remove the Boost namespace alias and replace the Boost dependency in CMake with the standalone headers.
+
+### COPY batches in Boost.Asio
+
+The [batch project](../integration/boost_asio_batch/CMakeLists.txt) uses the same experimental adapter on POSIX with Boost 1.85 or newer.
+It reads 1,000 integers with COPY and prints their sum, `500500`.
+
+```sh
+cmake -S integration/boost_asio_batch -B build/boost_asio_batch \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/boost_asio_batch
+cmake -DEXAMPLE="$PWD/build/boost_asio_batch/boost_asio_batch" \
+  -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/boost_asio_batch/main.cpp), `start_copy()` connects and returns a ready reader that keeps the connection alive.
+The outer Boost.Asio coroutine owns the reader and total. Each [`read_batch()`](Nonblocking-COPY.md#reading-copy-in-batch-tasks) task borrows both for up to 256 rows.
+
+<!-- source: integration/boost_asio_batch/main.cpp -->
+```c++
+auto sum_rows( std::string info, const clock_type::time_point deadline )
+   -> asio::awaitable< int >
+{
+   auto reader = co_await start_copy( std::move( info ), deadline );
+   int total = 0;
+   // Asio posts the first poll of each new task to the executor.
+   do {
+      check_deadline( deadline );
+   } while( co_await read_batch( reader, total ) );
+   co_return total;
+}
+```
+
+Each direct await gives queued handlers a chance to run, even when the next rows are already buffered.
+Keeping the loop inside a single taoPQ task would lose that [scheduling opportunity](Event-Loop.md#batch-tasks).
+The row limit bounds work between batches. A single slow row can still delay a timer.
+
+The example runs a private `io_context` until completion or a ten-second deadline. On timeout, destroying the context abandons pending work.
+In a shared event loop, use a per-request timer as in the [query example](#boostasio-task-example).
 
 ## Boost.Asio
 
