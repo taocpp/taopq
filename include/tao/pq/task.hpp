@@ -70,12 +70,7 @@ namespace tao::pq
       template<>
       struct task_return< void >
       {
-         bool value = false;
-
-         void return_void() noexcept
-         {
-            value = true;
-         }
+         void return_void() noexcept {}
       };
 
       // The awaiter lives in the suspended frame. Only its poll and interest
@@ -101,6 +96,9 @@ namespace tao::pq
       {
          A m_attempt;
          using response = decltype( m_attempt.poll() );
+
+         static constexpr bool optional_response = requires( const response& r ) { r.has_value(); };
+
          response m_response{};
          std::exception_ptr m_error;
 
@@ -116,7 +114,7 @@ namespace tao::pq
 
          [[nodiscard]] auto await_ready() -> bool
          {
-            if constexpr( requires { m_response.has_value(); } ) {
+            if constexpr( optional_response ) {
                // Construct the result in place. T need not be assignable.
                if( auto value = m_attempt.poll() ) {
                   m_response.emplace( std::move( *value ) );
@@ -150,13 +148,13 @@ namespace tao::pq
 
          auto await_resume() -> decltype( auto )
          {
-            if( !m_response ) {
+            if( m_error ) {
                std::rethrow_exception( m_error );
             }
             if constexpr( std::same_as< response, bool > ) {
                return;
             }
-            else if constexpr( requires { m_response.has_value(); } ) {
+            else if constexpr( optional_response ) {
                return typename response::value_type( std::move( *m_response ) );
             }
             else {
@@ -258,7 +256,12 @@ namespace tao::pq
                if( promise.error ) {
                   std::rethrow_exception( promise.error );
                }
-               return std::move( promise.value );
+               if constexpr( std::same_as< T, void > ) {
+                  return true;
+               }
+               else {
+                  return std::move( promise.value );
+               }
             }
          }
          m_frame = std::exchange( running.m_frame, {} );
