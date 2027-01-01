@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -51,8 +52,9 @@ namespace
    static_assert( !can_get< pool_type > );
    static_assert( std::is_same_v< decltype( std::declval< pool_type& >().shared_from_this() ), std::shared_ptr< pool_type > > );
    static_assert( std::is_same_v< decltype( std::declval< pool_type& >().weak_from_this() ), std::weak_ptr< pool_type > > );
-   using string_factory = std::shared_ptr< pool_type > ( * )( const std::string_view&, tao::pq::connection_pool_options );
-   static_assert( requires { static_cast< string_factory >( &pool_type::create ); } );
+   static_assert( requires( const std::string_view& info ) {
+      { pool_type::create( info, tao::pq::connection_pool_options{} ) } -> std::same_as< std::shared_ptr< pool_type > >;
+   } );
 
    // libpq rejects this option before attempting a network connection.
    constexpr auto invalid_info = "taopq_unknown_option=1";
@@ -385,7 +387,9 @@ namespace
    void check_validation( const std::string& info )
    {
       using clock = std::chrono::steady_clock;
-      static_assert( std::is_same_v< decltype( &tao::pq::connection::created_at ), clock::time_point ( tao::pq::connection::* )() const noexcept > );
+      static_assert( requires( const tao::pq::connection& c ) {
+         { c.created_at() } noexcept -> std::same_as< clock::time_point >;
+      } );
       auto cutoff = clock::now();
       int checks = 0;
       bool cleaning = false;
@@ -666,9 +670,11 @@ namespace
    void check_logger_accessors( T& owner )
    {
       using handler = std::shared_ptr< const tao::pq::log >;
-      static_assert( std::is_same_v< decltype( &T::log_handler ), handler ( T::* )() const noexcept > );
-      static_assert( std::is_same_v< decltype( &T::set_log_handler ), void ( T::* )( handler ) noexcept > );
-      static_assert( std::is_same_v< decltype( &T::reset_log_handler ), void ( T::* )() noexcept > );
+      static_assert( requires( const T& source, handler h ) {
+         { source.log_handler() } noexcept -> std::same_as< handler >;
+         { owner.set_log_handler( std::move( h ) ) } noexcept -> std::same_as< void >;
+         { owner.reset_log_handler() } noexcept -> std::same_as< void >;
+      } );
 
       static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection.flush.result ) ), std::nullptr_t > );
       static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection_pool.borrow ) ), std::nullptr_t > );
@@ -1304,7 +1310,9 @@ namespace
 
    void check_statistics( const std::string& info )
    {
-      static_assert( std::is_same_v< decltype( &pool_type::statistics ), tao::pq::connection_pool_statistics ( pool_type::* )() const noexcept > );
+      static_assert( requires( const pool_type& pool ) {
+         { pool.statistics() } noexcept -> std::same_as< tao::pq::connection_pool_statistics >;
+      } );
       std::latch started( 2 );
       std::latch resume( 1 );
       bool pause = false;
@@ -1377,7 +1385,9 @@ namespace
 
    static_assert( !can_attach< tao::pq::connection_pool > );
    static_assert( !can_detach< tao::pq::connection_pool > );
-   static_assert( std::is_same_v< decltype( &tao::pq::connection::discard_on_return ), void ( tao::pq::connection::* )() noexcept > );
+   static_assert( requires( tao::pq::connection& c ) {
+      { c.discard_on_return() } noexcept -> std::same_as< void >;
+   } );
 
    void check_discard_on_return( const std::string& info )
    {

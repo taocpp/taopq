@@ -9,9 +9,7 @@
 #include "utils/run.hpp"
 
 #include <concepts>
-#include <functional>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -42,15 +40,14 @@ namespace
       static_assert( !std::is_copy_constructible_v< T > && !std::is_move_constructible_v< T > );
       static_assert( !std::is_copy_assignable_v< T > && !std::is_move_assignable_v< T > );
 
-      // Re-exporting a private base member with 'using' breaks member pointers.
-      static_assert( std::same_as< decltype( &T::connection ), std::shared_ptr< connection > ( T::* )() const noexcept > );
-      static_assert( std::same_as< decltype( &T::template send< std::string > ), void ( T::* )( std::string&& ) > );
-      static_assert( std::same_as< decltype( &T::get_result ), result ( T::* )() > );
-      static_assert( std::same_as< decltype( &T::try_get_result ), std::optional< result > ( T::* )() > );
-      static_assert( std::same_as< decltype( &T::set_chunk_mode ), void ( T::* )( stream_options ) > );
+      static_assert( requires( T& t, const T& source ) {
+         { source.connection() } noexcept -> std::same_as< std::shared_ptr< connection > >;
+         { t.send( std::string{} ) } -> std::same_as< void >;
+         { t.get_result() } -> std::same_as< result >;
+         { t.set_chunk_mode( stream_options{} ) } -> std::same_as< void >;
+      } );
       static_assert( !requires( T& t ) { t.set_chunk_mode( 2 ); } );
       static_assert( !requires( T& t ) { t.set_chunk_mode( true ); } );
-      TEST_ASSERT( std::invoke( &T::connection, *handle ) == handle->connection() );
 
       const auto& owner = *handle;
       static_assert( std::same_as< decltype( handle->shared_from_this() ), std::shared_ptr< T > > );

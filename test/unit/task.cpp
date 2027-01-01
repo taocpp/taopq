@@ -53,14 +53,13 @@ namespace
    template< typename T >
    concept step_value = requires( task_step< T >& step ) { step.value(); };
 
-   template< typename Result, typename Handle, typename Op >
-   constexpr auto borrowed_step( Op ( Handle::* )() & noexcept ) -> bool
-   {
-      static_assert( !pollable< Op& > && !valid_result< Op > && !accepted< Op& > );
-      return requires( task< void >::promise_type& promise, Op&& op ) {
-         { promise.await_transform( std::move( op ) ).await_resume() } -> std::same_as< Result >;
-      };
-   }
+   template< typename Op, typename Result >
+   concept awaits_as = requires( task< void >::promise_type& promise, Op&& op ) {
+      { promise.await_transform( std::forward< Op >( op ) ).await_resume() } -> std::same_as< Result >;
+   };
+
+   template< typename Op, typename Result >
+   concept borrowed_step = awaits_as< Op, Result > && !pollable< Op& > && !valid_result< Op > && !accepted< Op& >;
 
    struct incomplete;
 
@@ -87,7 +86,7 @@ namespace
       { std::as_const( step ).value() } -> std::same_as< const int& >;
       { std::move( step ).value() } -> std::same_as< int&& >;
    } );
-   static_assert( accepted< decltype( yield() ) > );
+   static_assert( awaits_as< decltype( yield() ), void > );
 
    static_assert( !valid_result< incomplete > );
    static_assert( !valid_result< int& > && !valid_result< int&& > );
@@ -121,18 +120,36 @@ namespace
       static_assert( !requires( Writer& w ) { w.commit(); } );
       static_assert( !requires( Writer& w ) { w.abort(); } );
 
-      static_assert( borrowed_step< result >( &Stream::co_next ) );
-      static_assert( borrowed_step< void >( &Reader::co_ready ) );
-      static_assert( borrowed_step< bool >( &Reader::co_get_row ) );
-      static_assert( borrowed_step< std::string_view >( &Reader::co_get_raw_data ) );
-      static_assert( borrowed_step< void >( &Reader::co_drain ) );
-      static_assert( borrowed_step< void >( &Writer::co_ready ) );
-      static_assert( borrowed_step< std::size_t >( &Writer::co_commit ) );
-      static_assert( borrowed_step< void >( &Writer::co_abort ) );
+      static_assert( requires( Stream& s, Reader& r, Writer& w ) {
+         { s.co_next() } noexcept -> borrowed_step< result >;
+         { r.co_ready() } noexcept -> borrowed_step< void >;
+         { r.co_get_row() } noexcept -> borrowed_step< bool >;
+         { r.co_get_raw_data() } noexcept -> borrowed_step< std::string_view >;
+         { r.co_drain() } noexcept -> borrowed_step< void >;
+         { w.co_ready() } noexcept -> borrowed_step< void >;
+         { w.co_commit() } noexcept -> borrowed_step< std::size_t >;
+         { w.co_abort() } noexcept -> borrowed_step< void >;
+      } );
+      return true;
+   }
+
+   template< typename Stream, typename Reader, typename Writer >
+   consteval auto reject_borrowed_steps() -> bool
+   {
+      static_assert( !requires { std::declval< Stream >().co_next(); } );
+      static_assert( !requires { std::declval< Reader >().co_ready(); } );
+      static_assert( !requires { std::declval< Reader >().co_get_row(); } );
+      static_assert( !requires { std::declval< Reader >().co_get_raw_data(); } );
+      static_assert( !requires { std::declval< Reader >().co_drain(); } );
+      static_assert( !requires { std::declval< Writer >().co_ready(); } );
+      static_assert( !requires { std::declval< Writer >().co_commit(); } );
+      static_assert( !requires { std::declval< Writer >().co_abort(); } );
       return true;
    }
 
    static_assert( check_borrowed_steps< query_stream, nonblocking_table_reader, nonblocking_table_writer >() );
+   static_assert( reject_borrowed_steps< query_stream&&, nonblocking_table_reader&&, nonblocking_table_writer&& >() );
+   static_assert( reject_borrowed_steps< const query_stream&, const nonblocking_table_reader&, const nonblocking_table_writer& >() );
 
    void inactive( auto& op )
    {

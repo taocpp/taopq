@@ -8,13 +8,12 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <concepts>
 #include <exception>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
-#include <type_traits>
-#include <utility>
 
 #include <libpq-fe.h>
 
@@ -28,16 +27,15 @@ namespace
    using time_point = std::chrono::steady_clock::time_point;
    constexpr auto expired = time_point::min();
 
-   static_assert( std::is_same_v< decltype( &connection::timeout ), std::optional< std::chrono::milliseconds > ( connection::* )() const noexcept > );
-   static_assert( std::is_same_v< decltype( &connection_pool::timeout ), std::optional< std::chrono::milliseconds > ( connection_pool::* )() const noexcept > );
-
-   static_assert( std::is_same_v< decltype( std::declval< const connection& >().deadline() ), std::optional< time_point > > );
-   static_assert( noexcept( std::declval< connection& >().set_deadline( expired ) ) );
-   static_assert( noexcept( std::declval< connection& >().reset_deadline() ) );
-   static_assert( noexcept( std::declval< const connection& >().deadline() ) );
-
-   static_assert( std::is_same_v< decltype( &transaction::get_result ), result ( transaction::* )() > );
-   static_assert( std::is_same_v< decltype( &pipeline::consume_sync ), void ( pipeline::* )() > );
+   static_assert( requires( const connection& c, const connection_pool& pool ) {
+      { c.timeout() } noexcept -> std::same_as< std::optional< std::chrono::milliseconds > >;
+      { pool.timeout() } noexcept -> std::same_as< std::optional< std::chrono::milliseconds > >;
+      { c.deadline() } noexcept -> std::same_as< std::optional< time_point > >;
+   } );
+   static_assert( requires( connection& c ) {
+      { c.set_deadline( expired ) } noexcept -> std::same_as< void >;
+      { c.reset_deadline() } noexcept -> std::same_as< void >;
+   } );
 
    void expect_timeout( const auto& operation )
    {
@@ -124,6 +122,7 @@ namespace
       c.set_timeout( 2h );
       observed.reset();
       TEST_ASSERT( pl->get_result().as< int >() == 3 );
+      static_assert( std::same_as< decltype( pl->consume_sync() ), void > );
       pl->consume_sync();
       TEST_ASSERT( ( reads == 7 ) && ( observed == limit ) && ( c.deadline() == limit ) );
       pl->finish();

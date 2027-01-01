@@ -56,17 +56,27 @@ namespace
 
    static_assert( can_poll_next< tao::pq::query_stream& > && !can_poll_next< tao::pq::query_stream > );
 
-   template< typename Handle, auto Step >
-   concept lvalue_step = std::is_invocable_v< decltype( Step ), Handle& > && !std::is_invocable_v< decltype( Step ), Handle&& >;
+   template< typename Reader, typename Writer, typename BlockingReader, bool Expected >
+   consteval auto check_copy_steps() -> bool
+   {
+      static_assert( requires { std::declval< Reader >().try_get_row(); } == Expected );
+      static_assert( requires { std::declval< Reader >().try_get_raw_data(); } == Expected );
+      static_assert( requires { std::declval< Reader >().parse_row(); } == Expected );
+      static_assert( requires { std::declval< Reader >().try_drain(); } == Expected );
+      static_assert( requires { std::declval< Writer >().try_commit(); } == Expected );
+      static_assert( requires { std::declval< Writer >().try_abort(); } == Expected );
+      static_assert( requires { std::declval< BlockingReader >().get_row(); } == Expected );
+      static_assert( requires { std::declval< BlockingReader >().parse_row(); } == Expected );
+      return true;
+   }
 
    using reader = tao::pq::nonblocking_table_reader;
    using writer = tao::pq::nonblocking_table_writer;
-   static_assert( lvalue_step< reader, &reader::try_get_row > );
-   static_assert( lvalue_step< reader, &reader::try_get_raw_data > );
-   static_assert( lvalue_step< reader, &reader::parse_row > );
-   static_assert( lvalue_step< reader, &reader::try_drain > );
-   static_assert( lvalue_step< writer, &writer::try_commit > );
-   static_assert( lvalue_step< writer, &writer::try_abort > );
+   using tao::pq::table_reader;
+   using tao::pq::table_writer;
+   static_assert( check_copy_steps< reader&, writer&, table_reader&, true >() );
+   static_assert( check_copy_steps< reader&&, writer&&, table_reader&&, false >() );
+   static_assert( check_copy_steps< const reader&, const writer&, const table_reader&, false >() );
 
    template< typename T >
    concept can_insert = requires( T&& w ) { std::forward< T >( w ).insert( 42 ); };
@@ -78,10 +88,6 @@ namespace
    static_assert( can_insert_raw< writer&, const char* > && !can_insert_raw< writer, const char* > );
    static_assert( can_insert_raw< writer&, tao::pq::binary_view > && !can_insert_raw< writer, tao::pq::binary_view > );
 
-   using tao::pq::table_reader;
-   using tao::pq::table_writer;
-   static_assert( lvalue_step< table_reader, &table_reader::get_row > );
-   static_assert( lvalue_step< table_reader, &table_reader::parse_row > );
    static_assert( can_insert< table_writer& > && !can_insert< table_writer > );
    static_assert( can_insert_raw< table_writer&, const char* > && !can_insert_raw< table_writer, const char* > );
    static_assert( can_insert_raw< table_writer&, tao::pq::binary_view > && !can_insert_raw< table_writer, tao::pq::binary_view > );
