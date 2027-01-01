@@ -226,7 +226,8 @@ Iterators from `r.begin()` and [typed views](Result.md#typed-iteration) from `r.
 For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
 
 For COPY, a task can return a `table_row`, `table_field` or raw chunk from a caller-owned reader.
-For example, after [startup](Nonblocking-COPY.md#copy-await-expressions), the caller can await this task and use the returned bytes before the [next read or drain](Bulk-Transfer.md#what-invalidates-borrowed-data).
+After [startup](Nonblocking-COPY.md#copy-await-expressions), the caller can await this task.
+Finish using the [returned bytes](Bulk-Transfer.md#what-invalidates-borrowed-data) before parsing the buffer, starting another read or drain, or destroying or overwriting the reader.
 
 <!-- source: test/integration/task_copy.cpp -->
 ```c++
