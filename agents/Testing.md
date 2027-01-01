@@ -18,6 +18,10 @@
 
 - Exercise the behavior directly. Ask what change to the library or
   runnable example would make the test fail.
+- Distinguish public guarantees from intentional implementation regression
+  coverage. Test implementation details only when they protect a specific
+  property worth preserving. Avoid incidental restrictions on compatible
+  API evolution.
 - Keep key inputs, setup and assertions together. Share routine setup
   unless it obscures the scenario. Never let a helper supply the behavior
   under test.
