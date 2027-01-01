@@ -143,10 +143,22 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/glib glib_example database
 
+    - name: Build and run the GLib task example
+      if: matrix.integrations
+      env:
+        G_DEBUG: fatal-warnings
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/glib_task glib_task database
+
     - name: Build and run the standalone libevent example
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/libevent libevent_example database
+
+    - name: Build and run the libevent task example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/libevent_task libevent_task database
 
     - name: Build and run the standalone libuv example
       if: matrix.integrations
@@ -162,6 +174,13 @@ jobs:
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/qt qt_example database
+
+    - name: Build and run the Qt task example
+      if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/qt_task qt_task database
 
     - name: Test Boost.Asio socket waits
       if: matrix.integrations
@@ -184,10 +203,22 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/glib glib_wait standalone
 
+    - name: Test GLib task errors and deadline cleanup
+      if: matrix.integrations
+      env:
+        G_DEBUG: fatal-warnings
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/glib_task glib_task_test database
+
     - name: Test libevent socket waits
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/libevent libevent_wait standalone
+
+    - name: Test libevent task errors and deadline cleanup
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/libevent_task libevent_task_test database
 
     - name: Test libuv socket waits
       if: matrix.integrations
@@ -203,6 +234,13 @@ jobs:
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/qt qt_reuse database 45s
+
+    - name: Test Qt task errors and deadline cleanup
+      if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/qt_task qt_task_test database
 
   minimum-cmake:
     runs-on: ubuntu-24.04

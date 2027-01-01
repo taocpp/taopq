@@ -1,0 +1,99 @@
+// Copyright (c) 2027 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#ifndef TAOPQ_INTEGRATION_GLIB_TASK_REQUEST_HPP
+#define TAOPQ_INTEGRATION_GLIB_TASK_REQUEST_HPP
+
+#include <chrono>
+#include <exception>
+#include <memory>
+#include <stdexcept>
+
+#include <glib.h>
+
+#include <tao/pq/task.hpp>
+
+namespace
+{
+   using clock_type = std::chrono::steady_clock;
+
+   auto check_deadline( const clock_type::time_point deadline ) -> clock_type::duration
+   {
+      const auto remaining = deadline - clock_type::now();
+      if( remaining <= clock_type::duration::zero() ) {
+         throw std::runtime_error( "operation deadline expired" );
+      }
+      return remaining;
+   }
+
+   struct request
+   {
+      tao::pq::task< int >& op;
+      clock_type::time_point deadline;
+      gpointer tag = nullptr;
+      std::exception_ptr error{};
+      int answer = 0;
+
+      auto advance( GSource* source ) noexcept -> gboolean
+      {
+         // The next poll can close or replace the socket.
+         if( tag ) {
+            g_source_remove_unix_fd( source, tag );
+            tag = nullptr;
+         }
+         try {
+            check_deadline( deadline );
+            if( auto result = op.poll() ) {
+               check_deadline( deadline );
+               answer = *result;
+               return G_SOURCE_REMOVE;
+            }
+
+            const auto interest = op.interest();
+            const int events = ( interest.read ? G_IO_IN : 0 ) | ( interest.write ? G_IO_OUT : 0 );
+
+            // GLib and steady_clock need not have the same epoch.
+            const auto remaining = std::chrono::ceil< std::chrono::microseconds >( check_deadline( deadline ) );
+            g_source_set_ready_time( source, g_get_monotonic_time() + remaining.count() );
+            tag = g_source_add_unix_fd( source, interest.socket, static_cast< GIOCondition >( events ) );
+            return G_SOURCE_CONTINUE;
+         }
+         catch( ... ) {
+            error = std::current_exception();
+            return G_SOURCE_REMOVE;
+         }
+      }
+   };
+
+   auto dispatch( GSource*, GSourceFunc callback, gpointer data ) noexcept -> gboolean
+   {
+      return callback( data );
+   }
+
+   auto run( tao::pq::task< int > op, const clock_type::time_point deadline ) -> int
+   {
+      const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
+      request state{ op, deadline };
+      static GSourceFuncs functions{ nullptr, nullptr, dispatch, nullptr, nullptr, nullptr };
+      const std::unique_ptr< GSource, decltype( &g_source_unref ) > source( g_source_new( &functions, sizeof( GSource ) ), g_source_unref );
+      g_source_set_callback(
+         source.get(),
+         []( gpointer data ) noexcept { return static_cast< request* >( data )->advance( g_main_current_source() ); },
+         &state,
+         nullptr );
+      g_source_set_ready_time( source.get(), 0 );
+      g_source_attach( source.get(), context.get() );
+
+      // Keep the task and callback data alive until the source removes itself.
+      while( !g_source_is_destroyed( source.get() ) ) {
+         g_main_context_iteration( context.get(), TRUE );
+      }
+      if( state.error ) {
+         std::rethrow_exception( state.error );
+      }
+      return state.answer;
+   }
+}  // namespace
+
+#endif

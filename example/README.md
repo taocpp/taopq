@@ -32,9 +32,17 @@
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
 | Use `stream_start()` and `poll_next()` alongside a COPY reader. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
-For Boost.Asio, compare [direct task awaits](../doc/Integrations.md#boostasio-task-example) (experimental) with [explicit polling](../doc/Integrations.md#boostasio).
-For libuv, compare [polling a coroutine task](../doc/Integrations.md#libuv-task-example) with [polling individual attempts](../doc/Integrations.md#libuv).
-Other standalone projects cover [GLib](../doc/Integrations.md#glib), [libevent](../doc/Integrations.md#libevent) and [Qt](../doc/Integrations.md#qt).
+### Framework integrations
+
+Compare the same query driven by individual attempts or a portable `task<int>`.
+
+| Framework | Individual attempts | Coroutine task |
+|---|---|---|
+| Boost.Asio | [Explicit polling](../doc/Integrations.md#boostasio) | [Direct await (experimental)](../doc/Integrations.md#boostasio-task-example) |
+| GLib | [Custom source](../doc/Integrations.md#glib) | [Task source](../doc/Integrations.md#glib-task-example) |
+| libevent | [One-shot callbacks](../doc/Integrations.md#libevent) | [Task callbacks](../doc/Integrations.md#libevent-task-example) |
+| libuv | [C callbacks](../doc/Integrations.md#libuv) | [Task callbacks](../doc/Integrations.md#libuv-task-example) |
+| Qt | [Reusable query](../doc/Integrations.md#qt) | [One request per task](../doc/Integrations.md#qt-task-example) |
 
 ## Build and run
 

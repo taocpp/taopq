@@ -6,28 +6,29 @@ To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experiment
 
 Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
-Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. When driving an attempt or a [task](Event-Loop.md#composing-attempts-with-coroutines), poll immediately and wait on its current socket interest whenever it needs I/O.
+
+Choose **individual attempts** to see how the event loop moves from connecting to executing a statement.
+Choose **coroutine tasks** to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
+All five task examples use the same `query()` coroutine. Only the code that drives it depends on the framework.
+
+| Framework | Individual attempts | Coroutine tasks | Socket readiness | Deadline |
+|---|---|---|---|---|
+| Boost.Asio | [Explicit polling](#boostasio) | [Direct await (experimental)](#boostasio-task-example) | `stream_descriptor` | `steady_timer` |
+| GLib | [Custom source](#glib) | [Task source](#glib-task-example) | Unix descriptor on a `GSource` | Source ready time |
+| libevent | [One-shot callbacks](#libevent) | [Task callbacks](#libevent-task-example) | `EV_READ` and `EV_WRITE` | Event timeout |
+| libuv | [C callbacks](#libuv) | [Task callbacks](#libuv-task-example) | `uv_poll_t` | `uv_timer_t` |
+| Qt | [Reusable query](#qt) | [One request per task](#qt-task-example) | `QSocketNotifier` | `QTimer` |
+
+Poll each attempt or task immediately and wait on its current socket interest whenever it needs I/O.
 The Boost.Asio task adapter handles polling and socket waits for you.
 
-| Framework | Programming model | Event loop | Socket readiness | Deadline |
-|---|---|---|---|---|
-| [Boost.Asio tasks](#boostasio-task-example) | Direct task awaits (experimental) | `io_context` | Task adapter | `steady_timer` |
-| [Boost.Asio](#boostasio) | Coroutines with explicit polling | `io_context` | `stream_descriptor` | `steady_timer` |
-| [GLib](#glib) | Custom event source | `GMainLoop` | Unix descriptor on a `GSource` | Same source's ready time |
-| [libevent](#libevent) | One-shot callbacks | `event_base` | `EV_READ` and `EV_WRITE` | Same event's timeout |
-| [libuv](#libuv) | C callbacks | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
-| [libuv tasks](#libuv-task-example) | C callbacks driving a coroutine | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
-| [Qt](#qt) | Signals and slots | `QCoreApplication` | `QSocketNotifier` | `QTimer` and `QDeadlineTimer` |
-
-| Start reading | Operation state | Completion and errors | Cleanup |
+| Event loop | Attempt driver | Task driver | Completion and errors |
 |---|---|---|---|
-| [Boost.Asio task `query()`](../integration/boost_asio_task/main.cpp) | taoPQ task frame | `future::get()` returns or rethrows | Adapter releases the descriptor |
-| [Boost.Asio `query()`](../integration/boost_asio/main.cpp) | Coroutine frame | `future::get()` returns or rethrows | Scope guard releases the descriptor |
-| [GLib `request::advance()`](../integration/glib/main.cpp) | Source callback data | Read the answer or rethrow after the loop returns | Source removal releases the request |
-| [libevent `request::advance()`](../integration/libevent/main.cpp) | Stack-allocated `request` | `run()` returns or rethrows after dispatch | Each callback frees its one-shot event before polling |
-| [libuv `request::advance()`](../integration/libuv/main.cpp) | `request` object | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
-| [libuv task `query()`](../integration/libuv_task/main.cpp) | taoPQ task frame | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
-| [Qt `Query::advance()`](../integration/qt/query.cpp) | `Query` object | `finished` or `failed` signal | Disable notifiers and reset before signaling |
+| Boost.Asio `io_context` | [`complete()`](../integration/boost_asio/main.cpp) | [`run()`](../integration/boost_asio_task/main.cpp) | `future::get()` returns or rethrows |
+| GLib main context | [`request::advance()`](../integration/glib/main.cpp) | [`request::advance()`](../integration/glib_task/request.hpp) | Read the answer or rethrow after source removal |
+| libevent `event_base` | [`request::advance()`](../integration/libevent/main.cpp) | [`request::advance()`](../integration/libevent_task/request.hpp) | `run()` returns or rethrows after dispatch |
+| libuv `uv_loop_t` | [`request::advance()`](../integration/libuv/main.cpp) | [`request::advance()`](../integration/libuv_task/request.hpp) | `run()` returns or rethrows after close callbacks |
+| Qt `QCoreApplication` | [`Query::advance()`](../integration/qt/query.cpp) | [`request::advance()`](../integration/qt_task/request.cpp) | `finished` or `failed` signal |
 
 ## Build and run
 
@@ -158,6 +159,25 @@ The caller owns the `outcome` so it can read the answer or rethrow the saved exc
 In an existing application, attach the source to the application's `GMainContext` and deliver completion there instead of quitting the loop.
 Keep any borrowed application state alive until the source is removed. To abandon a pending request, destroy the source on the loop thread before releasing that state.
 
+### GLib task example
+
+The [task project](../integration/glib_task/CMakeLists.txt) requires Unix, GLib 2.36 or newer and pkg-config.
+
+```sh
+cmake -S integration/glib_task -B build/glib_task \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/glib_task
+cmake -DEXAMPLE="$PWD/build/glib_task/glib_task" -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/glib_task/main.cpp), `query()` awaits the connection and the statement. Pass the resulting task and its deadline to [`run()`](../integration/glib_task/request.hpp).
+It attaches one source to a private `GMainContext` and iterates until the source removes itself. An iteration can wake without dispatching the source.
+
+The first dispatch polls immediately. Later dispatches remove the old descriptor before polling again.
+When the task needs I/O, `advance()` registers its current socket and converts the remaining time to a GLib ready time. The two clocks can have different origins.
+
+In a shared main context, let the application drive the loop. Keep the task and callback data alive until source removal and deliver completion from the callback.
+
 ## libevent
 
 The [libevent project](../integration/libevent/CMakeLists.txt) requires POSIX, libevent 2.1 or newer and pkg-config. It links only the core libevent library.
@@ -181,6 +201,24 @@ The callback checks that deadline even on socket readiness because readiness and
 The example uses a private `event_base`. Once the request stops scheduling waits, `event_base_dispatch()` returns and `run()` can read the answer or rethrow the saved exception.
 In a shared loop, deliver completion from the callback and keep the request at a stable address until completion or abandonment.
 Free the event before releasing either attempt. Only libpq closes the socket.
+
+### libevent task example
+
+The [task project](../integration/libevent_task/CMakeLists.txt) requires POSIX, libevent 2.1 or newer and pkg-config.
+
+```sh
+cmake -S integration/libevent_task -B build/libevent_task \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libevent_task
+cmake -DEXAMPLE="$PWD/build/libevent_task/libevent_task" \
+  -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/libevent_task/main.cpp), `query()` awaits both database operations.
+[`run()`](../integration/libevent_task/request.hpp) polls the task before entering the private event loop. Each pending poll arms a one-shot event for the current socket with the time left until the original deadline.
+
+The callback frees the old event before polling again. On completion or failure it schedules no further event, so dispatch returns and `run()` returns the answer or rethrows.
+In a shared loop, keep the request at a stable address and remove its event before destroying a pending task.
 
 ## libuv
 
@@ -225,7 +263,7 @@ On timeout, `run()` drains the close callbacks and closes the loop before propag
 ## Qt
 
 The [Qt project](../integration/qt/CMakeLists.txt) requires Qt 6.1 or newer with Qt Core and its meta-object compiler.
-It runs without a display server. Only `qt_example` enables `AUTOMOC` for the [`Query` class](../integration/qt/query.hpp).
+It runs without a display server. The `qt_example` target enables `AUTOMOC` for the [`Query` class](../integration/qt/query.hpp).
 If CMake cannot find Qt, add its installation prefix to the same list, for example `-DCMAKE_PREFIX_PATH="$HOME/.local;/path/to/Qt"`.
 
 ```sh
@@ -248,6 +286,25 @@ Either activation calls `advance()`, which disables both notifiers before pollin
 `reset()` stops the timer and both notifiers and releases the database resources before either signal is emitted.
 Each run opens a new connection and starts a fresh deadline. Calling `start()` while a run is active has no effect.
 An immediate startup error can emit `failed()` before `start()` returns, so avoid unconditional retries in a failure slot.
+
+### Qt task example
+
+The [task project](../integration/qt_task/CMakeLists.txt) requires Qt 6.1 or newer with Qt Core and its meta-object compiler.
+
+```sh
+cmake -S integration/qt_task -B build/qt_task \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/qt_task
+cmake -DEXAMPLE="$PWD/build/qt_task/qt_task" -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/qt_task/main.cpp), create one [`request`](../integration/qt_task/request.hpp) for each `query()` task.
+The constructor schedules the first poll for the event loop, giving you time to connect `finished(int)` and `failed(const QString&)` even for immediate completion.
+
+[`advance()`](../integration/qt_task/request.cpp) disables both socket notifiers before polling. When the task needs I/O, it enables the requested directions and sets a timer for the remaining time.
+The task and the driver check the same steady-clock deadline. The request stops the timer and releases the task before emitting either signal.
+
+In a GUI application, give the request a parent on the event-loop thread. Destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
 
 ## Handling failures
 

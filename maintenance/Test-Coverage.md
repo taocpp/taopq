@@ -122,7 +122,7 @@ must leave the command successful and report the failure through
 | Behavior | Tests |
 |---|---|
 | Coroutine ownership, nested results, exceptions, suspension and abandonment | [`task`](../test/unit/task.cpp) (unit), [`task_attempts`](../test/integration/task_attempts.cpp) |
-| Driving a coroutine with libuv, SQL errors, connection reuse and timeout cleanup | [libuv task test](../test/framework/libuv_task/task.cpp) ([separate build](Testing.md#examples-and-excerpts)) |
+| Coroutine drivers, SQL errors, connection reuse, socket changes and timeout cleanup | [GLib, libevent and libuv](../test/framework/task_driver.cpp), [Qt signals and parent destruction](../test/framework/qt_task/task.cpp) ([separate builds](Testing.md#examples-and-excerpts)) |
 | Experimental direct task awaits, result delivery, executor, cancellation and shutdown | [Asio task tests](../test/framework/asio_task/main.cpp) ([separate build](Testing.md#direct-task-awaits-in-asio)) |
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
