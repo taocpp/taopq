@@ -24,6 +24,7 @@
 
 #include <tao/pq.hpp>
 #include <tao/pq/internal/demangle.hpp>
+#include <tao/pq/task.hpp>
 
 namespace
 {
@@ -35,10 +36,9 @@ namespace
    constexpr auto expired = time_point::min();
    using handle = std::shared_ptr< transaction >;
 
-   template< typename F >
-   concept accepted = requires( connection& c, connection_pool& pool, F f ) {
-      c.retry_transaction( f );
-      pool.retry_transaction( f );
+   template< typename Source, typename F >
+   concept accepted = requires( Source& source, F f ) {
+      source.retry_transaction( f );
    };
 
    struct throwing_move
@@ -50,15 +50,26 @@ namespace
       ~throwing_move() = default;
    };
 
-   static_assert( accepted< void( const handle& ) > );
-   static_assert( accepted< result( const handle& ) > );
-   static_assert( accepted< parameter( const handle& ) > );
-   static_assert( accepted< std::unique_ptr< int >( handle ) > );
-   static_assert( !accepted< void() > );
-   static_assert( !accepted< void( handle& ) > );
-   static_assert( !accepted< int&( const handle& ) > );
-   static_assert( !accepted< int&&( const handle& ) > );
-   static_assert( !accepted< throwing_move( const handle& ) > );
+   template< typename Source >
+   consteval auto check_retry_callbacks() -> bool
+   {
+      static_assert( accepted< Source, void( const handle& ) > );
+      static_assert( accepted< Source, int( const handle& ) > );
+      static_assert( accepted< Source, result( const handle& ) > );
+      static_assert( accepted< Source, parameter( const handle& ) > );
+      static_assert( accepted< Source, std::unique_ptr< int >( handle ) > );
+      static_assert( !accepted< Source, void() > );
+      static_assert( !accepted< Source, void( handle& ) > );
+      static_assert( !accepted< Source, int&( const handle& ) > );
+      static_assert( !accepted< Source, int&&( const handle& ) > );
+      static_assert( !accepted< Source, throwing_move( const handle& ) > );
+      static_assert( !accepted< Source, task< void >( const handle& ) > );
+      static_assert( !accepted< Source, task< int >( const handle& ) > );
+      return true;
+   }
+
+   static_assert( check_retry_callbacks< connection >() );
+   static_assert( check_retry_callbacks< connection_pool >() );
 
    constexpr auto fail = "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'retry test'; END $$";
 

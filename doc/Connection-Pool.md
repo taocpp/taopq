@@ -80,6 +80,7 @@ A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). 
 ## Retrying a transaction
 
 Use `pool->retry_transaction(f, options = {})` for [replayable work](Transaction.md#replay-safety) that can run on any suitable session.
+The same [synchronous work and result requirements](Transaction.md#callable-and-result-lifetime) apply to pool and connection retries.
 If the work depends on a particular session, [borrow once](#borrowing-connections) and call `conn->retry_transaction()` on that connection.
 
 | Behavior | Retry through the pool | Retry on a borrowed connection |
@@ -1075,6 +1076,7 @@ Resetting the callback [on a borrowed connection](Callbacks.md#customizable-poll
 
 ### Callback lifetimes and ownership
 
+Use [synchronous callbacks](Callbacks.md#callbacks-and-coroutines) for `initialize` and `on_change`. Both discard any returned task.
 The pool follows the same [callback getter ownership rules](Callbacks.md#callback-getter-ownership) as a connection.
 A reference from `poll_callback()` observes changes to the pool default. A snapshot from `log_handler()` keeps the selected logger alive.
 Follow the [thread safety rules](#thread-safety) when changing pool defaults.

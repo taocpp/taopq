@@ -14,6 +14,7 @@
 #include <type_traits>
 
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/is_task.hpp>
 #include <tao/pq/transaction_options.hpp>
 
 namespace tao::pq
@@ -33,9 +34,10 @@ namespace tao::pq
       template< typename F >
       using retry_result = std::invoke_result_t< F&, const std::shared_ptr< transaction >& >;
 
+      // The helper commits before the caller can start a returned task.
       // Returning the provisional value after COMMIT must not throw.
       template< typename T >
-      concept retry_value = !std::is_reference_v< T > && std::is_nothrow_constructible_v< std::remove_cv_t< T >, T&& > && std::is_nothrow_destructible_v< T >;
+      concept retry_value = !std::is_reference_v< T > && !is_task< std::remove_cv_t< T > > && std::is_nothrow_constructible_v< std::remove_cv_t< T >, T&& > && std::is_nothrow_destructible_v< T >;
 
       template< typename F >
       concept retry_callable = std::invocable< F&, const std::shared_ptr< transaction >& > && ( std::is_void_v< retry_result< F > > || retry_value< retry_result< F > > );

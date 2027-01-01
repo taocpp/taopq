@@ -3,6 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use a **notice** handler for server diagnostics and **notification** handlers for LISTEN/NOTIFY messages.
+Use [synchronous handlers](Callbacks.md#callbacks-and-coroutines) for both. Returning a task silently discards it.
 The two delivery mechanisms have separate callbacks and saved exceptions. See [callback ownership and reentrancy](Callbacks.md).
 
 | Task | Connection methods | Important notes |

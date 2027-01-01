@@ -18,6 +18,7 @@
 // Keep the ownership check independent of which built-in conversions the caller includes.
 #include <tao/pq/chrono.hpp>
 #include <tao/pq/internal/borrowed_operation.hpp>
+#include <tao/pq/internal/is_task.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_aggregate.hpp>
 #include <tao/pq/result_traits_array.hpp>
@@ -308,6 +309,9 @@ namespace tao::pq
          return internal::task_initiation< T, Token >::start( std::move( *this ), token );
       }
    };
+
+   template< typename T >
+   inline constexpr bool internal::is_task< task< T > > = true;
 
 }  // namespace tao::pq
 

@@ -4,7 +4,7 @@
 
 A connection invokes user code on the calling thread. [Serialize access across threads](Connection.md#thread-safety) even when taoPQ checks for recursive calls.
 
-[Allowed operations](#callback-reentrancy) · [Lifetimes](#lifetime-during-calls) · [Failures](#callback-failures) · [Keep a callback](#callback-getter-ownership) · [Replace the poller](#customizable-poll-callback)
+[Allowed operations](#callback-reentrancy) · [Coroutines](#callbacks-and-coroutines) · [Lifetimes](#lifetime-during-calls) · [Failures](#callback-failures) · [Keep a callback](#callback-getter-ownership) · [Replace the poller](#customizable-poll-callback)
 
 ## Callback reentrancy
 
@@ -27,6 +27,17 @@ Direct calls through [the native pointer](Session.md#underlying-connection-point
 
 Pool initialization can run SQL on the new connection. You can also replace the [pool logger](Connection-Pool.md#pool-wide-logging) from a callback.
 See [pool callback ownership](Connection-Pool.md#callback-lifetimes-and-ownership).
+
+## Callbacks and coroutines
+
+Use synchronous functions for notice and notification handlers, logging, pool `initialize` and `on_change`, and transaction `on_retry`.
+These callbacks use `std::function<void(...)>`, which can accept a callable returning [`tao::pq::task<T>`](Event-Loop.md#composing-attempts-with-coroutines) and silently discard the task.
+A newly created task starts on its first poll, so the coroutine body never runs.
+
+To schedule follow-up work, copy the data you need during the callback and queue it for your event loop.
+
+[`retry_transaction()`](Transaction.md#callable-and-result-lifetime) rejects a work callable that directly returns a taoPQ task at compile time.
+If you wrap the callable in `std::function<void(...)>` first, the helper sees only `void` and can commit without running the coroutine.
 
 ## Lifetime during calls
 

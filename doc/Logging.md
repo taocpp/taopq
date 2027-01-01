@@ -80,7 +80,7 @@ Configure callbacks before installation. You can pass a `std::shared_ptr<tao::pq
 
 Logging callbacks receive const references to the objects they observe. Use `const tao::pq::connection&` or `const auto&` for the connection parameter. The `get_result.result` callback receives a borrowed `const PGresult*` that can be null. Inspect it only during the callback, for example with `PQresultStatus()` or `PQntuples()`. For affected row counts, use [`result::rows_affected()`](Result.md) on the returned result.
 
-The connection invokes callbacks synchronously. Both callbacks of a paired operation use the same logger.
+The connection invokes callbacks [synchronously](Callbacks.md#callbacks-and-coroutines). Both callbacks of a paired operation use the same logger.
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 

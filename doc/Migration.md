@@ -608,6 +608,12 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Tasks and transaction retries
+
+If a [`retry_transaction()` work callable](Transaction.md#callable-and-result-lifetime) returns `tao::pq::task<T>`, the call now fails to compile on both connections and pools.
+Finish the work synchronously and return its result, or [manage retries in the coroutine](Transaction.md#application-managed-retries).
+Check [callbacks with a `void` signature](Callbacks.md#callbacks-and-coroutines) separately. They can still discard a returned task silently.
+
 ### Coroutine operation names
 
 Add the `co_` prefix to these methods and keep the `co_await` at each call site.

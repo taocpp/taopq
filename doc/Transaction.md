@@ -799,6 +799,8 @@ After a confirmed commit, the helper returns `void` for a void callable or the [
 The value returned by `f` is provisional until commit succeeds.
 Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
 
+Finish the transaction's work before `f` returns. If a coroutine needs to suspend during the transaction, [manage retries in the application](#application-managed-retries).
+
 ### Replay safety
 
 First check whether [one SQL statement](#when-one-statement-is-enough) can do the work.
@@ -896,6 +898,7 @@ Pass `transaction_retry_options` as the second argument or omit it to use all de
 * The helper borrows the work callable for the synchronous call and invokes the same object as an lvalue each time. Move-only callables are supported. Captured state persists across attempts.
 * The argument is a borrowed `const std::shared_ptr< tao::pq::transaction >&`. You may copy the pointer during the invocation. Release all copies before returning, including any held by child operations. Do not retain a pool checkout obtained through the transaction.
 * Return `void` or a value that can be moved and destroyed without throwing. References and potentially throwing moves are rejected at compile time. Move-only values and `tao::pq::result` work. A failed commit discards the provisional value. Pointers and views must still refer to live storage after the attempt ends.
+* On both connections and pools, `retry_transaction()` rejects a directly returned [`tao::pq::task<T>`](Event-Loop.md#composing-attempts-with-coroutines) at compile time, including `task<void>`. The helper would commit before the caller could start the task, and a reference to the transaction argument could dangle.
 
 `connection::retry_transaction()` keeps the same connection alive throughout the call. The [usual start conditions](#start-failures) apply. It never reconnects.
 [`connection_pool::retry_transaction()`](Connection-Pool.md#retrying-a-transaction) keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
@@ -1030,6 +1033,7 @@ If rollback fails, the connection closes and retries stop. Which exception reach
 #### Retry callback
 
 `on_retry` has type `std::function<void(std::size_t, const sql_error&)>`.
+Use a synchronous callback. A [returned task is discarded](Callbacks.md#callbacks-and-coroutines).
 The helper calls `on_retry` only for a scheduled retry, synchronously after cleanup and before the next checkout or transaction start. The callback cannot make an ineligible failure eligible.
 It receives the one-based number of the failed attempt and a reference to the exception valid for the callback only.
 Copy any diagnostics you need later. Throwing from `on_retry` stops the loop and propagates that exception.
