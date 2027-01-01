@@ -29,10 +29,11 @@ namespace
       QObject::connect( request, &TaskRunner::failed, request, [] { TEST_FAILED; } );
    }
 
-   void run_and_process_pending_events( QEventLoop& loop )
+   void run_and_watch_for_late_signals( QEventLoop& loop, TaskRunner* request )
    {
       loop.exec();
       QCoreApplication::processEvents();
+      reject_late_signals( request );
    }
 
    auto connect_and_yield( std::string info ) -> tao::pq::task< int >
@@ -54,9 +55,8 @@ namespace
          ++completions;
          loop.quit();
       } );
-      run_and_process_pending_events( loop );
+      run_and_watch_for_late_signals( loop, request );
       TEST_ASSERT( completions == 1 );
-      reject_late_signals( request );
    }
 
    void check_sql_error( tao::pq::connection& c, QEventLoop& loop )
@@ -71,9 +71,8 @@ namespace
          ++failures;
          loop.quit();
       } );
-      run_and_process_pending_events( loop );
+      run_and_watch_for_late_signals( loop, request );
       TEST_ASSERT( failures == 1 );
-      reject_late_signals( request );
    }
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
@@ -90,6 +89,7 @@ namespace
       QCoreApplication::processEvents();
       check_turns( phase, c, other, [] { QCoreApplication::processEvents(); } );
       TEST_ASSERT( completions == 1 );
+      reject_late_signals( request );
 
       // Destroy the receiver while the continuation is queued.
       phase = 0;
@@ -103,8 +103,6 @@ namespace
       }
       QCoreApplication::processEvents();
       TEST_ASSERT( phase == 1 );
-      TEST_ASSERT( completions == 1 );
-      reject_late_signals( request );
    }
 
    auto nested_loop( tao::pq::connection& c, bool& nested_loop_exited ) -> tao::pq::task< int >
@@ -139,9 +137,8 @@ namespace
       QCoreApplication::processEvents();
       TEST_ASSERT( !c.is_idle() );
       blocker->rollback();
-      run_and_process_pending_events( loop );
+      run_and_watch_for_late_signals( loop, request );
       TEST_ASSERT( failures == 1 );
-      reject_late_signals( request );
       TEST_ASSERT( c.is_idle() && ( c.execute( "SELECT 42" ).as< int >() == 42 ) );
    }
 
@@ -162,9 +159,8 @@ namespace
          ++failures;
          loop.quit();
       } );
-      run_and_process_pending_events( loop );
+      run_and_watch_for_late_signals( loop, request );
       TEST_ASSERT( failures == 1 );
-      reject_late_signals( request );
       blocker->rollback();
    }
 
