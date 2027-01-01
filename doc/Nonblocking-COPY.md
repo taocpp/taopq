@@ -24,10 +24,10 @@ After progress, try the next step before waiting again. After startup, `columns(
 | Raw read | `try_get_raw_data()` |
 | Drain | `try_drain()` |
 | Insertion | `poll()` before inserting again. Never repeat the insertion. |
-| Commit | `try_commit()` |
+| Finish writing | `try_finish()` |
 | Abort | `try_abort()` |
 
-Use `poll()` only for startup and writer progress. Once draining, committing or aborting, repeat only that operation until it finishes.
+Use `poll()` only for startup and writer progress. After you call `try_drain()`, `try_finish()` or `try_abort()`, repeat only that operation until it completes.
 
 ### Reading
 
@@ -45,7 +45,7 @@ The [COPY borrowing rules](Bulk-Transfer.md#ownership-and-lifetimes) apply. See 
 | Writer method | Pending | Progress or completion |
 |---|---|---|
 | [`insert(values...)`, `insert_raw(text or binary_view)`](#writing-without-waiting) | `poll()` returns `false` | Insertion returns `void`. `poll()` returning `true` permits another insertion. |
-| [`try_commit()`](#writing-without-waiting) | `std::nullopt` | An engaged optional confirms success, even when the row count is zero. |
+| [`try_finish()`](#writing-without-waiting) | `std::nullopt` | An engaged optional confirms success, even when the row count is zero. |
 | [`try_abort()`](#writing-without-waiting) | `false` | `true` after accepted abort |
 
 ## Starting a transfer
@@ -108,7 +108,7 @@ On expiry these examples let the exception unwind through the active handle. See
 
 Nonblocking COPY avoids waiting for socket readiness. Copying, parsing, conversion, allocation and callbacks still run on the calling thread.
 `try_get_row()` can parse a large row, and `try_drain()` can discard all available data.
-`insert()` serializes a whole row and `insert_raw()` copies the whole input. An insertion or `poll()` can send multiple chunks while the socket stays writable. `try_commit()` can also finish a pending insertion.
+`insert()` serializes a whole row and `insert_raw()` copies the whole input. An insertion or `poll()` can send multiple chunks while the socket stays writable. `try_finish()` can also finish a pending insertion.
 
 Combine row, byte and elapsed-time budgets as needed. A row limit alone cannot bound the duration of a callback.
 Checking a budget or deadline between calls cannot interrupt a call already in progress. [Bound individual inputs](Bulk-Transfer.md#bounding-application-memory) where practical.
@@ -122,7 +122,7 @@ Run both tasks on the same connection, writing first.
 ### Writing in a task
 
 Submit each row once. Await `co_ready()` before the next insertion, including after `insert_raw()`.
-The writer owns the submitted data while the task is suspended. The server confirms the row count at `co_await writer.co_commit()`, which returns `3` here.
+The writer owns the submitted data while the task is suspended. The server confirms the row count at `co_await writer.co_finish()`, which returns `3` here.
 
 <!-- source: test/integration/task_copy.cpp -->
 ```c++
@@ -137,7 +137,7 @@ auto write_ids( connection& c ) -> task< std::size_t >
       // Resume the insertion without submitting the row again.
       co_await writer.co_ready();
    }
-   co_return co_await writer.co_commit();
+   co_return co_await writer.co_finish();
 }
 ```
 
@@ -182,8 +182,8 @@ Awaiting it tries the step immediately and suspends only when the step needs soc
 | `co_await reader.co_get_raw_data()` | `std::string_view` | Borrow a [raw chunk](#reading-without-waiting). An empty view confirms completion. |
 | `co_await reader.co_drain()` | `void` | [Discard](#stopping-a-transfer) the remaining data and check completion. |
 | `co_await writer.co_ready()` | `void` | Finish startup or resume the previous [insertion](#writing-without-waiting) until the writer can accept another. |
-| `co_await writer.co_commit()` | `std::size_t` | Finish any pending insertion and COPY. Return the server's row count, including zero. |
-| `co_await writer.co_abort()` | `void` | [Abort](#stopping-a-transfer) before commit begins and check the response. |
+| `co_await writer.co_finish()` | `std::size_t` | Finish any pending insertion and COPY. Return the server's row count, including zero. |
+| `co_await writer.co_abort()` | `void` | [Abort](#stopping-a-transfer) before starting `co_finish()` and check the response. |
 
 ```c++
 // nonblocking_table_reader
@@ -194,7 +194,7 @@ Awaiting it tries the step immediately and suspends only when the step needs soc
 
 // nonblocking_table_writer
 [[nodiscard]] auto co_ready() & noexcept;
-[[nodiscard]] auto co_commit() & noexcept;
+[[nodiscard]] auto co_finish() & noexcept;
 [[nodiscard]] auto co_abort() & noexcept;
 ```
 
@@ -362,7 +362,7 @@ void insert_raw( binary_view data ) &;
 </details>
 
 ```c++
-[[nodiscard]] auto try_commit() & -> std::optional< std::size_t >;
+[[nodiscard]] auto try_finish() & -> std::optional< std::size_t >;
 [[nodiscard]] auto try_abort() & -> bool;
 ```
 
@@ -386,7 +386,7 @@ for( const auto& user : users ) {
 std::optional< std::size_t > count;
 while( !count ) {
    check_deadline( deadline );
-   count = writer.try_commit();
+   count = writer.try_finish();
    if( !count ) {
       wait_for_socket( writer.interest(), deadline );
    }
@@ -407,10 +407,10 @@ Call `poll()` until it returns true before submitting another insertion. Inserti
 [Pause the producer](#writing-in-batches) while an insertion is pending.
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 
-* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. It returns the validated row count on success. [Commit any enclosing transaction separately](Bulk-Transfer.md#completing-the-transaction).
+* `try_finish()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. It returns the validated row count on success. [Commit any enclosing transaction separately](Bulk-Transfer.md#completing-the-transaction).
 * `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](Bulk-Transfer.md#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
 
-Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
+Once you start `try_finish()` or `try_abort()`, repeat only that operation until completion. Switching between `try_finish()` and `try_abort()` or inserting more data throws `std::logic_error`.
 
 ### Writing in batches
 
@@ -427,8 +427,8 @@ Obtain input → Insert once → Poll
 | Insertion pending | Pause the producer. Resume with `poll()` on the requested readiness. |
 | Writer ready but producer has no data yet | Wait for input or end of input from the producer. |
 | Turn budget exhausted | Post a continuation. |
-| All input submitted | Drive `try_commit()` to completion. |
-| Need to discard the transfer | Drive `try_abort()` to completion if commit has not begun. |
+| All input submitted | Drive `try_finish()` to completion. |
+| Need to discard the transfer | Drive `try_abort()` to completion if you have not started `try_finish()`. |
 
 Call `write_batch()` once startup succeeds. Initialize `insertion_pending` to false and retain it with the writer across callbacks.
 The application's `take_or_notify()` returns a bounded buffer, signals that input has ended or arranges to post `write_batch()` when input becomes available and returns pending. Coordinate the input check and wakeup registration so new input or end of input cannot be missed.
@@ -447,7 +447,7 @@ write_batch():
         if input == pending:
             return
         if input == end:
-            start_commit()
+            finish_copy()
             return
 
         writer.insert_raw(input)
@@ -457,7 +457,7 @@ write_batch():
 
 Here `insertion_pending` means the application still needs to check readiness for the next buffer, even if the insertion completed immediately.
 Use the handle's `interest()` for socket watches and keep a deadline timer active during producer and socket waits.
-`start_commit()` starts a separate phase that repeats `try_commit()` on the requested readiness. If you already know a buffer was the last, you can start that phase immediately after submitting it.
+In this example, `finish_copy()` calls `try_finish()` and repeats it on the requested readiness. If you already know a buffer was the last, you can start that phase immediately after submitting it.
 Handle [failures and cleanup](#copy-ownership-and-recovery) according to your application's policy.
 
 ## Stopping a transfer
@@ -476,7 +476,7 @@ try_drain() → false → Wait for readiness → Repeat try_drain()
 Draining checks the final response and propagates late SQL errors. It allows [data-modifying queries](Bulk-Transfer.md#data-modifying-copy-readers) to complete.
 Once draining starts, continue with `try_drain()`. Choose [incremental discarding](#reading-in-batches) beforehand if you need to limit work per turn.
 
-**Abort an import.** Stop the producer. You can start `try_abort()` with an insertion pending, provided commit has not begun. The writer discards unsent application data.
+**Abort an import.** Stop the producer. You can start `try_abort()` with an insertion pending, provided you have not started `try_finish()`. The writer discards unsent application data.
 
 ```text
 try_abort() → false → Wait for readiness → Repeat try_abort()

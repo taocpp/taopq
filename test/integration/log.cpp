@@ -388,7 +388,7 @@ namespace
       auto& hooks = log->connection;
       hooks.put_copy_data.before = [ & ]( auto& c, std::size_t bytes ) { before( c, std::format( "write {}", bytes ) ); };
       hooks.put_copy_data.result = after( "write" );
-      hooks.put_copy_end.before = [ & ]( auto& c, bool abort ) { before( c, abort ? "end abort" : "end commit" ); };
+      hooks.put_copy_end.before = [ & ]( auto& c, bool abort ) { before( c, abort ? "end abort" : "end finish" ); };
       hooks.put_copy_end.result = after( "end" );
       hooks.get_copy_data.before = [ & ]( auto& c ) { before( c, "read" ); };
       hooks.get_copy_data.result = after( "read" );
@@ -399,9 +399,9 @@ namespace
          tao::pq::table_writer writer( conn->direct(), "COPY log_copy FROM STDIN" );
          writer.insert( 42 );
          writer.insert_raw( "1234\n" );
-         TEST_ASSERT( writer.commit() == 2 );
+         TEST_ASSERT( writer.finish() == 2 );
       }
-      TEST_ASSERT( events == std::vector< std::string >{ "write 3 -> 1", "write 5 -> 1", "end commit -> 1" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "write 3 -> 1", "write 5 -> 1", "end finish -> 1" } );
       events.clear();
       {
          tao::pq::table_writer writer( conn->direct(), "COPY log_copy FROM STDIN" );

@@ -93,7 +93,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | Build a dynamic parameter list | [`parameter`](Statement.md#constructing-a-list) · [`max_size`, `empty`, `size`](Statement.md#inspecting-a-parameter-list) · [`bind`, `reset`](Statement.md#appending-and-replacing-values) |
-| Bind a range | [`bind_range`](Statement.md#binding-a-range) |
+| Bind a range | [`bind_range`](Statement.md#binding-a-range) · [`bind_rows` for `VALUES`](Statement.md#inserting-several-rows) |
 | Generate placeholders | [`placeholder(position)`, `placeholders(count)`, `placeholders(placeholder_range)`](Statement.md#generating-placeholders) |
 | Bind values and generate placeholders | [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders) |
 | Convert values | [Parameter conversion](#parameter-conversion) · [supported arguments](Parameter-Type-Conversion.md#checking-parameter-support) · [SQL NULL](Parameter-Type-Conversion.md#null) |
@@ -247,7 +247,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Start COPY | [`table_writer`, `table_reader`](Bulk-Transfer.md#starting-a-transfer) |
 | Write rows | [`insert`](Bulk-Transfer.md#row-types-and-column-counts) · [`insert_raw`](Bulk-Transfer.md#writing-raw-data) |
-| Finish writing | [`commit`](Bulk-Transfer.md#checking-the-final-response) · [`abort`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
+| Finish writing | [`finish`](Bulk-Transfer.md#checking-the-final-response) · [`abort`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | Read rows | [`get_row`, `row`, `has_row`](Bulk-Transfer.md#reading-the-next-row) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) |
 | Finish reading | [`drain`, `cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
 | Collect remaining rows | [`as_container`](Bulk-Transfer.md#collecting-rows) |
@@ -265,9 +265,9 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Check readiness | [`poll`, `interest`](Nonblocking-COPY.md#starting-a-transfer) |
 | Write rows | [`insert`, `insert_raw`](Nonblocking-COPY.md#writing-without-waiting) |
 | Read and drain | [`copy_read_status`, `try_get_row`, `try_get_raw_data`, `try_drain`](Nonblocking-COPY.md#reading-without-waiting) |
-| Finish writing | [`try_commit`, `try_abort`](Nonblocking-COPY.md#writing-without-waiting) |
+| Finish writing | [`try_finish`, `try_abort`](Nonblocking-COPY.md#writing-without-waiting) |
 | Await reader operations | [`co_ready`, `co_get_row`, `co_get_raw_data`, `co_drain`](Nonblocking-COPY.md#copy-await-expressions) |
-| Await writer operations | [`co_ready`, `co_commit`, `co_abort`](Nonblocking-COPY.md#copy-await-expressions) |
+| Await writer operations | [`co_ready`, `co_finish`, `co_abort`](Nonblocking-COPY.md#copy-await-expressions) |
 
 ### Large objects
 

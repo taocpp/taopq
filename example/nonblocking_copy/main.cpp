@@ -38,7 +38,7 @@ namespace
       // Sending the last row does not finish COPY. Wait for the server count.
       while( true ) {
          check_deadline( deadline );
-         if( const auto count = writer.try_commit() ) {
+         if( const auto count = writer.try_finish() ) {
             return *count;
          }
          wait_for_socket( writer.interest(), deadline );

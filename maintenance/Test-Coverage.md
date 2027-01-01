@@ -25,7 +25,7 @@ After [building](../doc/Development.md#unit-tests), run a selection with
 | Binary length errors and parameter positions in direct and dynamic bindings | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Statement types for execution and prepared statement management, name diagnostics and compile-time literal validation | [`prepared_name`](../test/unit/prepared_name.cpp) (unit) |
 | Allocation failures and reuse | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
-| Placeholder numbering, limits and repeated positions | [`placeholder`](../test/unit/placeholder.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
+| Placeholder numbering, row grouping, limits and repeated positions | [`placeholder`](../test/unit/placeholder.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Text lengths, embedded zeros and prepared execution | [`parameter_traits`](../test/unit/parameter_traits.cpp) (unit), [`text_input`](../test/integration/text_input.cpp) |
 | Binary snapshots, empty values, NULL and logging | [`prepared`](../test/integration/prepared.cpp), [`log`](../test/integration/log.cpp) |
 | Custom traits, captured values and both COPY writers | [`parameter_serialization`](../test/integration/parameter_serialization.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |

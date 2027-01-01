@@ -372,7 +372,7 @@ namespace
 
    auto finish_copy( nonblocking_table_writer& writer ) -> task< std::size_t >
    {
-      co_return co_await writer.co_commit();
+      co_return co_await writer.co_finish();
    }
 
    enum class suspension : unsigned char

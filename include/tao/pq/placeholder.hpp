@@ -21,6 +21,11 @@ namespace tao::pq
    [[nodiscard]] auto placeholders( std::size_t count ) -> std::string;
    [[nodiscard]] auto placeholders( placeholder_range range ) -> std::string;
 
+   namespace internal
+   {
+      [[nodiscard]] auto row_placeholders( placeholder_range range, std::size_t columns ) -> std::string;
+   }
+
 }  // namespace tao::pq
 
 #endif

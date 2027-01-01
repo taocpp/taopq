@@ -135,7 +135,7 @@ namespace tao::pq
       }
 
       void insert_raw( binary_view data ) &;
-      [[nodiscard]] auto try_commit() & -> std::optional< std::size_t >;
+      [[nodiscard]] auto try_finish() & -> std::optional< std::size_t >;
       [[nodiscard]] auto try_abort() & -> bool;
 
       [[nodiscard]] auto co_ready() & noexcept
@@ -143,9 +143,9 @@ namespace tao::pq
          return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::poll >( *this );
       }
 
-      [[nodiscard]] auto co_commit() & noexcept
+      [[nodiscard]] auto co_finish() & noexcept
       {
-         return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_commit >( *this );
+         return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_finish >( *this );
       }
 
       [[nodiscard]] auto co_abort() & noexcept

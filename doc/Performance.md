@@ -187,7 +187,7 @@ The compiler validates the name. Even in a loop, `execute()` and `send()` use th
 | When building a parameter list | What to do |
 |---|---|
 | Values are available together | Pass them to one constructor, `bind()` or `reset()` call. |
-| The batch size is known only at runtime | Use [`bind_range()`](Statement.md#binding-a-range). A sized range lets taoPQ reserve space up front. |
+| The batch size is known only at runtime | Use [`bind_range()`](Statement.md#binding-a-range). For a `VALUES` list, use [`bind_rows()`](Statement.md#inserting-several-rows). A sized range lets taoPQ reserve space up front. |
 | The same combination is submitted repeatedly | Bind it into one list. Pass that list as the only parameter argument so `execute()` and `send()` can reuse its arrays. |
 
 ### Allocation and complexity

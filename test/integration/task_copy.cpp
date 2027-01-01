@@ -35,7 +35,7 @@ namespace
          // Resume the insertion without submitting the row again.
          co_await writer.co_ready();
       }
-      co_return co_await writer.co_commit();
+      co_return co_await writer.co_finish();
    }
 
 #if defined( __clang__ ) && defined( _MSC_VER ) && defined( _M_X64 ) && ( __clang_major__ == 22 )
@@ -72,7 +72,7 @@ namespace
       auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN WHERE id > 0" );
       co_await writer.co_ready();
       writer.insert_raw( "0\n-1\n" );
-      const auto count = co_await writer.co_commit();
+      const auto count = co_await writer.co_finish();
       TEST_ASSERT( count == 0 );
 
       auto reader = table_reader::start( c.direct(), "COPY (SELECT id FROM samples ORDER BY id) TO STDOUT" );
@@ -94,7 +94,7 @@ namespace
       expect( [ & ] { writer.insert( 42 ); } );
       co_await writer.co_ready();
       writer.insert( 42 );
-      co_return co_await writer.co_commit();
+      co_return co_await writer.co_finish();
    }
 
    auto check_cleanup( connection& c ) -> task< void >
@@ -135,7 +135,7 @@ namespace
       co_await writer.co_ready();
       writer.insert_raw( "invalid\n" );
       try {
-         (void)co_await writer.co_commit();
+         (void)co_await writer.co_finish();
          TEST_FAILED;
       }
       catch( const invalid_text_representation& ) {

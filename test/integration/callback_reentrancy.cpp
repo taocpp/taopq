@@ -189,7 +189,7 @@ namespace
 
       table_writer writer( tr, "COPY callback_test FROM STDIN" );
       writer.insert( value );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       tr->rollback();
       TEST_ASSERT( c.is_idle() );
    }

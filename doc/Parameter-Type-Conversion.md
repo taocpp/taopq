@@ -205,7 +205,7 @@ This includes a zero byte at the end of the supplied range. The terminating zero
 The check also applies to values inside optionals, tuples and arrays.
 
 Validation happens before sending the statement or the row passed to `table_writer::insert()`.
-If validation fails during `parameter::bind()`, `parameter::bind_range()` or `parameter::reset()`, the existing parameters remain unchanged.
+If validation fails during `parameter::bind()`, `parameter::bind_range()`, `parameter::bind_rows()` or `parameter::reset()`, the existing parameters remain unchanged.
 
 Character arrays follow the same [bounded checks as SQL text](Statement.md#text-arguments). A missing terminator throws `std::invalid_argument` before taoPQ reads past the array.
 
@@ -796,7 +796,7 @@ See [application exceptions](Error-Handling.md#application-exceptions) for the c
 
 For a custom parameter type, `params.bind(x)` selects the same traits constructor as `connection->execute(sql, x)`.
 This also applies to ordinary arguments passed alongside a dynamic list, even an empty one.
-[`bind_range()`](Statement.md#binding-a-range) forwards each dereferenced element.
+[`bind_range()`](Statement.md#binding-a-range) and [`bind_rows()`](Statement.md#inserting-several-rows) forward each dereferenced element.
 
 Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` has constructors taking `T&`, `const T&` and `T&&`.
 
@@ -862,7 +862,7 @@ If you retain an adapter yourself, keep any resources it needs alive until its d
 **Implicit conversions.** A conversion can bind a temporary to a reference parameter of the traits constructor.
 For a top-level statement argument, taoPQ keeps that temporary alive until libpq has read the encoded bytes.
 When binding into a list with `self_contained == false`, taoPQ keeps it alive through the metadata reads and the byte copy.
-This includes each directly bound element of [`bind_range()`](Statement.md#binding-a-range).
+This includes each directly bound element of [`bind_range()`](Statement.md#binding-a-range) and [`bind_rows()`](Statement.md#inserting-several-rows).
 
 Suppose `value` has type `T`, which converts to `std::string`, and the traits constructor takes `const std::string&`.
 

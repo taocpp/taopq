@@ -687,7 +687,7 @@ namespace
          tao::pq::table_writer writer( child, "COPY tao_transaction_test FROM STDIN" );
          check_rejected_copy( child );
          writer.insert( 42 );
-         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( writer.finish() == 1 );
          tao::pq::table_reader reader( child, "COPY tao_transaction_test TO STDOUT" );
          check_rejected_copy( child );
          TEST_ASSERT( reader.get_row() );

@@ -256,8 +256,8 @@ if( ( valid && !empty() ) || ( ( flags & mask ) != 0 ) ) {
   Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
   Apply these rules to tests, examples and documentation snippets too.
 - Use the `co_` prefix for public methods that create operations exclusively
-  for `co_await`, as in `stream.co_next()` and `writer.co_commit()`.
-  A synchronous call such as `writer.commit()` should fail to compile on
+  for `co_await`, as in `stream.co_next()` and `writer.co_finish()`.
+  A synchronous call such as `writer.finish()` should fail to compile on
   a nonblocking writer. Keep `*_start()` for attempts callers can also poll.
 - For Qt-specific code in `integration/qt/` and `integration/qt_task/`,
   follow Qt conventions for classes (PascalCase) and functions, signals

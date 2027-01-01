@@ -282,7 +282,7 @@ namespace
          bool released = false;
          while( next_turn( { &output, &input, &query } ) ) {
             if( output.ready() ) {
-               if( const auto count = writer.try_commit() ) {
+               if( const auto count = writer.try_finish() ) {
                   TEST_ASSERT( released && ( *count == 2 ) );
                   output.finish();
                }

@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -28,14 +29,17 @@ auto main() -> int
          "CREATE TEMP TABLE readers (name text, city text)" );
 
       // std::nullopt writes SQL NULL and reads back as an empty optional.
-      const auto rows = connection->execute(
-         "INSERT INTO readers (name, city) "
-         "VALUES ($1, $2), ($3, $4) "
-         "RETURNING name, city",
+      const std::array input{
          reader{ "Ada", "London" },
-         reader{ "Grace", std::nullopt } );
+         reader{ "Grace", std::nullopt }
+      };
+      tao::pq::parameter params;
+      const auto rows = params.bind_rows( input );
+      const auto inserted = connection->execute(
+         "INSERT INTO readers (name, city) VALUES " + rows + " RETURNING name, city",
+         params );
 
-      const auto readers = rows.as_container< std::vector< reader > >();
+      const auto readers = inserted.as_container< std::vector< reader > >();
 
       // RETURNING does not guarantee row order.
       bool found_ada = false;

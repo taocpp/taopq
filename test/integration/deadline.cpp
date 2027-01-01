@@ -330,7 +330,7 @@ namespace
       };
       check_writer( []( table_writer& writer ) { expect_timeout( [ & ] { writer.insert( 2 ); } ); } );
       check_writer( []( table_writer& writer ) { expect_timeout( [ & ] { writer.abort(); } ); } );
-      check_writer( []( table_writer& writer ) { expect_timeout( [ & ] { writer.commit(); } ); } );
+      check_writer( []( table_writer& writer ) { expect_timeout( [ & ] { writer.finish(); } ); } );
       check_writer( []( table_writer& ) { /* Abort on destruction. */ } );
    }
 

@@ -138,7 +138,7 @@ namespace
       for( const auto id : ids ) {
          writer.insert( position++, id );
       }
-      TEST_ASSERT( writer.commit() == ids.size() );
+      TEST_ASSERT( writer.finish() == ids.size() );
       tao::pq::table_reader reader( tr, "COPY (SELECT id FROM oid_values ORDER BY position) TO STDOUT" );
       TEST_ASSERT( reader.as_container< std::vector< std::optional< oid > > >() == ids );
    }

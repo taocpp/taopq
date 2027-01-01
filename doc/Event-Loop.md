@@ -183,7 +183,7 @@ A task suspended at [`yield()`](#yielding-to-the-event-loop) can resume immediat
 | `execute_start`, `describe_start` | `result` |
 | [`stream.co_next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
 | [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_drain()`, `bool` for `co_get_row()`, `std::string_view` for `co_get_raw_data()` |
-| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_abort()`, `std::size_t` for `co_commit()` |
+| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_abort()`, `std::size_t` for `co_finish()` |
 | `prepare_start` | `prepared` |
 | `commit_start`, `rollback_start`, `deallocate_start` | `void` |
 | `cancel_start` | `void` confirms [dispatch only](Cancellation.md#cancellation-outcomes) |
@@ -666,7 +666,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 | `task::poll()` during [streaming](#awaiting-stream-results) or [COPY](Nonblocking-COPY.md#copy-await-expressions) | Up to the entire transfer | Pair [`co_await yield()`](#yielding-to-the-event-loop) in the task with `poll( stop_on_yield )` in the driver, use [batch tasks](#batch-tasks) or poll [streams](#streaming-a-query) or [COPY](Nonblocking-COPY.md#work-per-turn) directly |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
-| COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
+| COPY `insert()`, `insert_raw()`, writer `poll()` and `try_finish()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
 | COPY `try_drain()` | Discard all available COPY data | [Discard raw chunks incrementally](Nonblocking-COPY.md#reading-in-batches) |
 | Rollback attempt `poll()` | Drain buffered results before sending rollback SQL | When practical, consume pending results in batches before starting [rollback](Transaction.md#nonblocking-transaction-control) |
 | Notification delivery | Invoke handlers for all available notifications | Keep handlers short and queue expensive work separately |

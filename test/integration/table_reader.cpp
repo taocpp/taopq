@@ -490,7 +490,7 @@ namespace
       constexpr std::string_view text = "caf\xc3\xa9\t\xe2\x82\xac\\\n";
       table_writer writer( tr, "COPY utf8_copy_test FROM STDIN" );
       writer.insert( text, "", null );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
 
       table_reader reader( tr, "COPY utf8_copy_test TO STDOUT" );
       TEST_ASSERT( reader.get_raw_data() == "caf\xc3\xa9\\t\xe2\x82\xac\\\\\\n\t\t\\N\n" );
@@ -596,7 +596,7 @@ namespace
       tr->execute( "CREATE TEMP TABLE binary_copy_test ( value INTEGER )" );
       tao::pq::table_writer writer( tr, "COPY binary_copy_test FROM STDIN WITH (FORMAT binary)" );
       writer.insert_raw( data );
-      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( writer.finish() == 2 );
       TEST_ASSERT( tr->execute( "SELECT sum(value) FROM binary_copy_test" ).as< int >() == 115 );
       tr->rollback();
    }
@@ -871,7 +871,7 @@ namespace
          for( unsigned n = 0; n < 100000; ++n ) {
             tw.insert( n, n / 100.0, "EUR" );
          }
-         TEST_ASSERT_MESSAGE( "validate reported result size", tw.commit() == 100000 );
+         TEST_ASSERT_MESSAGE( "validate reported result size", tw.finish() == 100000 );
          TEST_ASSERT_MESSAGE( "validate actual result size", connection->execute( "SELECT COUNT(*) FROM tao_table_reader_test" ).as< std::size_t >() == 100000 );
       }
 
@@ -957,7 +957,7 @@ namespace
          tw.insert( tao::pq::null );
          tw.insert( tao::pq::to_binary_view( "F\"O\\O" ) );
          tw.insert( tao::pq::to_binary_view( "NU\0LL" ) );
-         TEST_ASSERT( tw.commit() == 5 );
+         TEST_ASSERT( tw.finish() == 5 );
 
          tao::pq::table_reader tr( connection->direct(), "COPY tao_table_reader_test ( a ) TO STDOUT" );
          const auto result = tr.as_container< std::vector< std::optional< tao::pq::binary > > >();

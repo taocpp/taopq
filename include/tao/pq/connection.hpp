@@ -382,7 +382,7 @@ namespace tao::pq
          read,
          drain,
          cancel,
-         commit,
+         finish,
          abort
       };
 

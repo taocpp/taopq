@@ -203,7 +203,7 @@ namespace
       c.execute( "CREATE TEMP TABLE composite_copy (a integer, b text, c integer, d integer, e bytea)" );
       tao::pq::table_writer writer( c.direct(), "COPY composite_copy FROM STDIN" );
       writer.insert( input );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( c.execute( "SELECT a, b, c, d, encode(e, 'hex') FROM composite_copy" ).as< row >() == after );
    }
 
@@ -446,7 +446,7 @@ namespace
 
       params.reset();
       std::istringstream input( "1 2 3" );
-      params.bind_range( std::views::istream< int >( input ) );
+      TEST_ASSERT( params.bind_rows( std::views::istream< int >( input ) ) == "($1), ($2), ($3)" );
       const auto rows = c.execute( "VALUES (4), (5) ORDER BY 1" );
       params.bind_range( rows.iter< int >() );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[]", params ).as< std::vector< int > >() == std::vector{ 1, 2, 3, 4, 5 } );
@@ -476,15 +476,9 @@ namespace
 
       c.execute( "CREATE TEMP TABLE placeholder_users (name text, age integer)" );
       params.reset();
-      std::string insert = "INSERT INTO placeholder_users VALUES ";
-      for( const auto& user : { record{ "Alice", 21 }, record{ "Bob", 22 } } ) {
-         if( !params.empty() ) {
-            insert += ", ";
-         }
-         insert += "(" + params.bind_placeholders( user ) + ")";
-      }
-      TEST_ASSERT( insert == "INSERT INTO placeholder_users VALUES ($1, $2), ($3, $4)" );
-      c.execute( insert, params );
+      const std::array users{ record{ "Alice", 21 }, record{ "Bob", 22 } };
+      const auto rows = params.bind_rows( users );
+      c.execute( "INSERT INTO placeholder_users VALUES " + rows, params ).expect_rows_affected( 2 );
       TEST_ASSERT( c.execute( "SELECT string_agg(name || age, ',' ORDER BY age) FROM placeholder_users" ).as< std::string >() == "Alice21,Bob22" );
 
       const auto id = c.prepare( "placeholder_sum", "SELECT " + pq::placeholder( 1 ) + "::int + " + pq::placeholder( 2 ) + "::int" );
@@ -733,7 +727,7 @@ namespace
             tao::pq::table_writer writer( conn->direct(), "COPY empty_values_test FROM STDIN" );
             TEST_THROWS( writer.insert( missing, "", std::string_view( "a\0b", 3 ), tao::pq::binary_view{}, values ) );
             writer.insert( missing, "", std::string_view{}, tao::pq::binary_view{}, values );
-            TEST_ASSERT( writer.commit() == 1 );
+            TEST_ASSERT( writer.finish() == 1 );
          }
          TEST_ASSERT( conn->execute( "SELECT a IS NULL AND b = '' AND c = '' AND octet_length(d) = 0 AND e = ARRAY[NULL, '', 'NULL'] FROM empty_values_test" ).as< bool >() );
       }

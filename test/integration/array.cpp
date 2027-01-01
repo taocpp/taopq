@@ -122,7 +122,7 @@ namespace
       c.execute( "CREATE TEMP TABLE range_arrays (names text[])" );
       pq::table_writer writer( c.direct(), "COPY range_arrays FROM STDIN" );
       writer.insert( names );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( c.execute( "SELECT names FROM range_arrays" ).as< std::vector< std::string > >() == expected );
 
       pq::parameter captured;
@@ -213,7 +213,7 @@ namespace
          connection->execute( "CREATE TEMP TABLE tao_box_test ( boxes BOX[] )" );
          tao::pq::table_writer writer( connection->direct(), "COPY tao_box_test FROM STDIN" );
          writer.insert( values );
-         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( writer.finish() == 1 );
          tao::pq::table_reader reader( connection->direct(), "COPY tao_box_test TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( reader.row().as< matrix >() == values );
@@ -256,7 +256,7 @@ namespace
          connection->execute( "TRUNCATE tao_array_test" );
          tao::pq::table_writer writer( connection->direct(), "COPY tao_array_test FROM STDIN" );
          writer.insert( v );
-         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( writer.finish() == 1 );
          TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
          tao::pq::table_reader reader( connection->direct(), "COPY tao_array_test TO STDOUT" );
          TEST_ASSERT( reader.get_row() );

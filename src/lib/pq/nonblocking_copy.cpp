@@ -43,7 +43,7 @@ namespace tao::pq
             starting,
             ready,
             reading_end,
-            committing,
+            finishing,
             aborting,
             finished
          };
@@ -105,8 +105,8 @@ namespace tao::pq
                      throw std::logic_error( "COPY reader is awaiting the final response, repeat the read" );
                   }
                   throw std::logic_error( "COPY insertion pending, finish with poll() or await co_ready() before inserting again" );
-               case phase::committing:
-                  throw std::logic_error( "COPY commit in progress, continue with try_commit() or await co_commit()" );
+               case phase::finishing:
+                  throw std::logic_error( "COPY writer is finishing, continue with try_finish() or await co_finish()" );
                case phase::aborting:
                   throw std::logic_error( "COPY abort in progress, continue with try_abort() or await co_abort()" );
                case phase::finished:
@@ -399,7 +399,7 @@ namespace tao::pq
          auto end_write( const bool abort ) -> std::optional< std::size_t >
          {
             check_active();
-            const auto requested = abort ? phase::aborting : phase::committing;
+            const auto requested = abort ? phase::aborting : phase::finishing;
             if( m_phase == phase::ready ) {
                m_phase = requested;
                if( abort ) {
@@ -537,7 +537,7 @@ namespace tao::pq
       insert_raw( internal::copy_input_view( data ) );
    }
 
-   auto nonblocking_table_writer::try_commit() & -> std::optional< std::size_t >
+   auto nonblocking_table_writer::try_finish() & -> std::optional< std::size_t >
    {
       return internal::copy_operation::get( m_operation ).end_write( false );
    }

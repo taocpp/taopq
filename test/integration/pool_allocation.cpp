@@ -287,14 +287,16 @@ namespace
       const auto [ ranged, allocations ] = check_append( []( auto& params ) { params.bind_range( std::array{ 1, 2, 3, 4 } ); } );
       TEST_ASSERT( ( allocations <= budget ) && ( ranged.size() == 5 ) );
 
-      // An unsized range grows individual arrays after earlier rows have been captured.
-      const auto [ rows, row_allocations ] = check_append( []( auto& params ) {
+      // Exercise growth during unsized binding and allocation of the SQL after capture.
+      std::string values_sql;
+      const auto [ rows, row_allocations ] = check_append( [ & ]( auto& params ) {
          auto pairs = std::views::iota( 1, 9 ) | std::views::filter( []( const int n ) { return ( n % 2 ) != 0; } )
                       | std::views::transform( []( const int n ) { return std::pair( n, n + 1 ); } );
          static_assert( !std::ranges::sized_range< decltype( pairs ) > );
-         params.bind_range( pairs );
+         values_sql = params.bind_rows( pairs );
       } );
       TEST_ASSERT( ( row_allocations > 0 ) && ( rows.size() == 9 ) );
+      TEST_ASSERT( values_sql == "($2, $3), ($4, $5), ($6, $7), ($8, $9)" );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + rows.placeholders() + "]::int[]", rows ).as< std::vector< int > >() == std::vector{ 42, 1, 2, 3, 4, 5, 6, 7, 8 } );
 
       // Exceed the short string buffer so failures also cover placeholder formatting.

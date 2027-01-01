@@ -27,8 +27,7 @@ auto main() -> int
       writer.insert( "Morgan", 42 );
       writer.insert( "Tom", 41 );
 
-      // Finish COPY before committing the enclosing transaction.
-      const auto rows_written = writer.commit();
+      const auto rows_written = writer.finish();
       tr->commit();
 
       std::cout << rows_written << " rows written\n";

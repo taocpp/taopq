@@ -117,7 +117,7 @@ namespace
       static_assert( !requires( Reader& r ) { r.get_raw_data(); } );
       static_assert( !requires( Reader& r ) { r.drain(); } );
       static_assert( !requires( Writer& w ) { w.ready(); } );
-      static_assert( !requires( Writer& w ) { w.commit(); } );
+      static_assert( !requires( Writer& w ) { w.finish(); } );
       static_assert( !requires( Writer& w ) { w.abort(); } );
 
       static_assert( requires( Stream& s, Reader& r, Writer& w ) {
@@ -127,7 +127,7 @@ namespace
          { r.co_get_raw_data() } noexcept -> borrowed_step< std::string_view >;
          { r.co_drain() } noexcept -> borrowed_step< void >;
          { w.co_ready() } noexcept -> borrowed_step< void >;
-         { w.co_commit() } noexcept -> borrowed_step< std::size_t >;
+         { w.co_finish() } noexcept -> borrowed_step< std::size_t >;
          { w.co_abort() } noexcept -> borrowed_step< void >;
       } );
       return true;
@@ -142,7 +142,7 @@ namespace
       static_assert( !requires { std::declval< Reader >().co_get_raw_data(); } );
       static_assert( !requires { std::declval< Reader >().co_drain(); } );
       static_assert( !requires { std::declval< Writer >().co_ready(); } );
-      static_assert( !requires { std::declval< Writer >().co_commit(); } );
+      static_assert( !requires { std::declval< Writer >().co_finish(); } );
       static_assert( !requires { std::declval< Writer >().co_abort(); } );
       return true;
    }

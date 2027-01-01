@@ -79,7 +79,7 @@ namespace
       const char* missing = nullptr;
       expect_exception< std::logic_error >( [ & ] { writer.insert_raw( missing ); } );
       expect_exception< std::logic_error >( [ & ] { writer.insert_raw( tao::pq::binary_view{} ); } );
-      expect_exception< std::logic_error >( [ & ] { std::ignore = writer.commit(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = writer.finish(); } );
    }
 
    struct recursive_conversion
@@ -209,7 +209,7 @@ namespace
       writer.insert_raw( exact + '\n' );
       writer.insert_raw( split + '\n' );
       writer.insert( large );  // The escape sequence for the tab crosses a chunk boundary.
-      TEST_ASSERT( writer.commit() == 4 );
+      TEST_ASSERT( writer.finish() == 4 );
       connection->reset_log_handler();
       TEST_ASSERT( accepted == std::vector< std::size_t >{ 1, chunk_size, chunk_size, 1, chunk_size, chunk_size, 2 } );
 
@@ -224,7 +224,7 @@ namespace
    {
       c.execute( "CREATE TEMP TABLE writer_callbacks (value text)" );
       const auto sql = "COPY writer_callbacks FROM STDIN";
-      for( const bool commit : { true, false } ) {
+      for( const bool finish : { true, false } ) {
          bool ended = false;
          bool polled = false;
          {
@@ -235,7 +235,7 @@ namespace
             writer.insert( recursive_serialization{ writer } );
             const auto log = std::make_shared< tao::pq::log >();
             log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {
-               TEST_ASSERT( abort != commit );
+               TEST_ASSERT( abort != finish );
                check_blocked( writer );
                expect_exception< std::logic_error >( [ & ] { writer.abort(); } );
                ended = true;
@@ -246,8 +246,8 @@ namespace
                polled = true;
                return poll( interest, timeout );
             } );
-            if( commit ) {
-               TEST_ASSERT( writer.commit() == 1 );
+            if( finish ) {
+               TEST_ASSERT( writer.finish() == 1 );
                writer.abort();
                check_blocked( writer );
             }
@@ -311,7 +311,7 @@ namespace
       pl->finish();
       direct->execute( "BEGIN" );
       tao::pq::table_writer writer( direct, "COPY writer_start FROM STDIN" );
-      TEST_ASSERT( writer.commit() == 0 );
+      TEST_ASSERT( writer.finish() == 0 );
       direct->execute( "ROLLBACK" );
       direct->commit();
 
@@ -337,7 +337,7 @@ namespace
       TEST_ASSERT( !converted );
       writer.insert( std::tuple( example::conversion_probe{ converted }, "ok" ) );
       TEST_ASSERT( converted );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( writer.columns() == 2 );
       check_blocked( writer );
       TEST_ASSERT( c.execute( "SELECT a FROM writer_columns WHERE b = 'ok' AND omitted = 7" ).as< int >() == 42 );
@@ -347,7 +347,7 @@ namespace
       TEST_ASSERT( empty.columns() == 0 );
       expect_exception< std::invalid_argument >( [ & ] { empty.insert( 1 ); } );
       empty.insert_raw( "\n" );
-      TEST_ASSERT( empty.commit() == 1 );
+      TEST_ASSERT( empty.finish() == 1 );
    }
 
    void test_raw_input( tao::pq::connection& c )
@@ -366,7 +366,7 @@ namespace
       writer.insert_raw( std::string_view( incomplete, sizeof( incomplete ) ) );
       const char* newline = "\n";
       writer.insert_raw( newline );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( c.execute( "SELECT value FROM writer_raw" ).as< std::string >() == "okxy" );
    }
 
@@ -378,7 +378,7 @@ namespace
       const auto child = tr->subtransaction();
       tao::pq::table_writer failed( child, "COPY writer_recovery FROM STDIN" );
       failed.insert_raw( "1\ninvalid\n" );
-      expect_exception< tao::pq::invalid_text_representation >( [ & ] { std::ignore = failed.commit(); } );
+      expect_exception< tao::pq::invalid_text_representation >( [ & ] { std::ignore = failed.finish(); } );
       TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::error );
       child->rollback();
       TEST_ASSERT( tr->execute( "SELECT id FROM writer_recovery" ).as< int >() == 42 );
@@ -389,10 +389,10 @@ namespace
       writer.insert( -1 );
       writer.insert( 0 );
       writer.insert( 1 );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       tao::pq::table_writer filtered( tr, sql );
       filtered.insert( 0 );
-      TEST_ASSERT( filtered.commit() == 0 );
+      TEST_ASSERT( filtered.finish() == 0 );
       tr->commit();
       TEST_ASSERT( c.execute( "SELECT id FROM writer_recovery ORDER BY id" ).as_container< std::vector< int > >() == std::vector< int >{ 1, 42 } );
    }
@@ -404,7 +404,7 @@ namespace
       tao::pq::table_writer writer( tr, "COPY writer_deferred FROM STDIN" );
       writer.insert( 1 );
       writer.insert( 1 );
-      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( writer.finish() == 2 );
       expect_exception< tao::pq::unique_violation >( [ & ] { tr->commit(); } );
       TEST_ASSERT( c.execute( "SELECT * FROM writer_deferred" ).empty() );
    }
@@ -460,7 +460,7 @@ namespace
       writer.insert_raw( data.first( 8 ) );
       writer.insert_raw( std::string_view( bytes ).substr( 8, 4 ) );
       writer.insert_raw( tao::pq::to_binary( data.subspan( 12 ) ) );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( c.execute( "SELECT value FROM writer_binary" ).as< int >() == 42 );
    }
 
@@ -479,13 +479,13 @@ namespace
             injected = true;
          }
       };
-      for( const bool commit : { true, false } ) {
+      for( const bool finish : { true, false } ) {
          tao::pq::table_writer writer( c.direct(), "COPY writer_tag FROM STDIN" );
          writer.insert( 42 );
          injected = false;
          c.set_log_handler( log );
-         if( commit ) {
-            expect_exception< tao::pq::result_error >( [ & ] { std::ignore = writer.commit(); } );
+         if( finish ) {
+            expect_exception< tao::pq::result_error >( [ & ] { std::ignore = writer.finish(); } );
          }
          else {
             expect_exception< tao::pq::result_error >( [ & ] { writer.abort(); } );
@@ -530,7 +530,7 @@ namespace
          writer.insert( 3, "short" );
          writer.insert_raw( "4\traw\n" );
          writer.insert( 5, "" );
-         TEST_ASSERT( writer.commit() == 4 );
+         TEST_ASSERT( writer.finish() == 4 );
          const auto rows = tr->execute( "SELECT c FROM tao_table_writer_test ORDER BY a" );
          TEST_ASSERT( rows[ 0 ].as< std::string >() == large );
          TEST_ASSERT( rows[ 1 ].as< std::string >() == "short" );
@@ -547,7 +547,7 @@ namespace
 
       tw.insert( std::tuple( 123456, tao::pq::null, "EUR\nUSD\"FOO\\BAR" ) );
 
-      TEST_ASSERT_MESSAGE( "validate reported result size", tw.commit() == 100001 );
+      TEST_ASSERT_MESSAGE( "validate reported result size", tw.finish() == 100001 );
       TEST_ASSERT_MESSAGE( "validate actual result size", connection->execute( "SELECT COUNT(*) FROM tao_table_writer_test" ).as< std::size_t >() == 100001 );
 
       {
@@ -562,8 +562,8 @@ namespace
          const auto tr = connection->transaction();
          tao::pq::table_writer writer( tr, "COPY tao_table_writer_test ( a ) FROM STDIN" );
          writer.insert_raw( "invalid integer\n" );
-         TEST_THROWS( writer.commit() );
-         TEST_THROWS( writer.commit() );
+         TEST_THROWS( writer.finish() );
+         TEST_THROWS( writer.finish() );
          TEST_THROWS( writer.insert( 42 ) );
          tr->rollback();
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
@@ -593,7 +593,7 @@ namespace
       {
          tao::pq::table_writer tw2( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
          tw2.insert_raw( "1\t0\tXXX\n" );
-         tw2.commit();
+         tw2.finish();
       }
       TEST_ASSERT( connection->execute( "SELECT COUNT(*) FROM tao_table_writer_test" ).as< std::size_t >() == 1 );
       {
@@ -608,7 +608,7 @@ namespace
          tao::pq::table_writer tw2( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
          tw2.insert_raw( "3\t0\tXXX\n" );
          PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
-         TEST_THROWS( tw2.commit() );
+         TEST_THROWS( tw2.finish() );
       }
       {
          tao::pq::table_writer tw2( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
@@ -629,11 +629,11 @@ namespace
          TEST_ASSERT( results == std::vector< int >{ 1, -1 } );
          TEST_THROWS( tw2.insert_raw( "5\t0\tXXX\n" ) );
          try {
-            std::ignore = tw2.commit();
+            std::ignore = tw2.finish();
             TEST_FAILED;
          }
          catch( const std::logic_error& ) {
-            // The writer is already finished, so commit cannot send a COPY end marker.
+            // The writer is already finished, so finish() cannot send a COPY end marker.
          }
       }
       TEST_ASSERT( connection->execute( "SELECT COUNT(*) FROM tao_table_writer_test" ).as< std::size_t >() == 0 );

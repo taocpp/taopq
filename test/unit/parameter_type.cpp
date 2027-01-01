@@ -198,6 +198,15 @@ concept range_argument = requires( tao::pq::parameter& p, R&& r ) {
    { p.bind_range( std::forward< R >( r ) ) } -> std::same_as< void >;
 };
 
+template< typename R >
+concept row_argument = requires( tao::pq::parameter& p, R&& r ) {
+   { p.bind_rows( std::forward< R >( r ) ) } -> std::same_as< std::string >;
+};
+
+static_assert( row_argument< std::vector< bool > > );
+static_assert( !row_argument< std::vector< tao::pq::parameter > > );
+static_assert( !row_argument< int > );
+
 static_assert( range_argument< const std::vector< int >& > );
 static_assert( range_argument< std::vector< bool > > );
 static_assert( range_argument< std::span< const_input > > );
@@ -642,9 +651,10 @@ namespace
       TEST_ASSERT( next == 7 );
 
       conversions = 0;
-      params.bind_range( pairs | std::views::take( 2 ) );
+      TEST_ASSERT( params.bind_rows( pairs | std::views::take( 2 ) ) == "($65532, $65533), ($65534, $65535)" );
       TEST_ASSERT( ( params.size() == params.max_size() ) && ( conversions == 2 ) );
       params.bind_range( std::views::empty< int > );
+      TEST_ASSERT( params.bind_rows( std::views::empty< int > ).empty() );
       TEST_ASSERT( params.size() == params.max_size() );
 
       // Multiplying the range size by the element width would overflow.
@@ -667,6 +677,7 @@ namespace
                         return tracked;
                      } );
       TEST_THROWS( params.bind_range( failing ) );
+      TEST_THROWS( (void)params.bind_rows( failing ) );
       TEST_ASSERT( ( params.size() == 3 ) && ( tracked.value.use_count() == 1 ) );
       params.bind_range( std::array{ 4, 5 } );
       TEST_ASSERT( params.size() == 5 );

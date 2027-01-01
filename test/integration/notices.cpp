@@ -234,7 +234,7 @@ namespace
          tr->execute( "CREATE TEMP TABLE notice_copy (id integer DEFAULT pg_temp.emit_notice(4), value integer)" );
          table_writer writer( tr, "COPY notice_copy (value) FROM STDIN" );
          writer.insert( 42 );
-         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( writer.finish() == 1 );
          TEST_ASSERT( calls == 4 );
       }
       {

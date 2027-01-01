@@ -13,6 +13,20 @@
 
 namespace tao::pq
 {
+   namespace
+   {
+      void append_placeholders( std::string& sql, const placeholder_range range )
+      {
+         for( std::size_t i = 0; i < range.count; ++i ) {
+            if( i != 0 ) {
+               sql += ", ";
+            }
+            sql += '$';
+            sql += std::to_string( range.first + i );
+         }
+      }
+   }  // namespace
+
    auto placeholder( const std::size_t position ) -> std::string
    {
       return placeholders( { .first = position, .count = 1 } );
@@ -33,12 +47,20 @@ namespace tao::pq
          throw std::length_error( std::format( "placeholder range exceeds PostgreSQL parameter limit {} (first: {}, count: {})", PQ_QUERY_PARAM_MAX_LIMIT, first, count ) );
       }
       std::string sql;
-      for( std::size_t i = 0; i < count; ++i ) {
+      append_placeholders( sql, range );
+      return sql;
+   }
+
+   auto internal::row_placeholders( const placeholder_range range, const std::size_t columns ) -> std::string
+   {
+      std::string sql;
+      for( std::size_t i = 0; i < range.count; i += columns ) {
          if( i != 0 ) {
             sql += ", ";
          }
-         sql += '$';
-         sql += std::to_string( first + i );
+         sql += '(';
+         append_placeholders( sql, { .first = range.first + i, .count = columns } );
+         sql += ')';
       }
       return sql;
    }

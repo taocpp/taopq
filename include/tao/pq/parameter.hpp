@@ -313,6 +313,56 @@ namespace tao::pq
          }
       }
 
+      template< bool with_rows, typename R >
+      auto append_range( R& range ) -> std::string
+      {
+         using reference = std::ranges::range_reference_t< R >;
+         constexpr bool direct = parameter_type_direct< reference >;
+         using element = std::conditional_t< direct, reference, std::ranges::range_value_t< R > >;
+         constexpr auto columns = parameter_traits< std::decay_t< element > >::columns;
+
+         const auto previous = size();
+         auto reserve = previous;
+         if constexpr( std::ranges::sized_range< R > ) {
+            // Compare before narrowing or multiplying a potentially wider count.
+            using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
+            const auto count = static_cast< count_type >( std::ranges::size( range ) );
+            if( count > ( ( max_size() - previous ) / columns ) ) {
+               throw std::length_error( std::format( "{} exceeds the PostgreSQL parameter limit (positions per element: {}, remaining: {})", with_rows ? "bind_rows()" : "bind_range()", columns, max_size() - previous ) );
+            }
+            reserve += static_cast< std::size_t >( count ) * columns;
+         }
+
+         auto it = std::ranges::begin( range );
+         const auto end = std::ranges::end( range );
+         if( it == end ) {
+            return {};
+         }
+         if constexpr( !std::ranges::sized_range< R > ) {
+            internal::check_parameter_size( columns, max_size() - previous );
+            reserve += columns;
+         }
+
+         std::string sql;
+         extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
+            do {
+               if constexpr( !std::ranges::sized_range< R > ) {
+                  internal::check_parameter_size( columns, max_size() - target.size() );
+               }
+               if constexpr( direct ) {
+                  target.append( *it );
+               }
+               else {
+                  target.append( static_cast< element >( *it ) );
+               }
+            } while( ++it != end );
+            if constexpr( with_rows ) {
+               sql = internal::row_placeholders( { .first = previous + 1, .count = target.size() - previous }, columns );
+            }
+         } );
+         return sql;
+      }
+
    public:
       explicit parameter() noexcept = default;
 
@@ -366,45 +416,13 @@ namespace tao::pq
       template< internal::bindable_range R >
       void bind_range( R&& range )
       {
-         using reference = std::ranges::range_reference_t< R >;
-         constexpr bool direct = parameter_type_direct< reference >;
-         using element = std::conditional_t< direct, reference, std::ranges::range_value_t< R > >;
-         constexpr auto columns = parameter_traits< std::decay_t< element > >::columns;
+         (void)append_range< false >( range );
+      }
 
-         auto reserve = size();
-         if constexpr( std::ranges::sized_range< R > ) {
-            // Compare before narrowing or multiplying a potentially wider count.
-            using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
-            const auto count = static_cast< count_type >( std::ranges::size( range ) );
-            if( count > ( ( max_size() - size() ) / columns ) ) {
-               throw std::length_error( std::format( "bind_range() exceeds the PostgreSQL parameter limit (positions per element: {}, remaining: {})", columns, max_size() - size() ) );
-            }
-            reserve += static_cast< std::size_t >( count ) * columns;
-         }
-
-         auto it = std::ranges::begin( range );
-         const auto end = std::ranges::end( range );
-         if( it == end ) {
-            return;
-         }
-         if constexpr( !std::ranges::sized_range< R > ) {
-            internal::check_parameter_size( columns, max_size() - size() );
-            reserve += columns;
-         }
-
-         extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
-            do {
-               if constexpr( !std::ranges::sized_range< R > ) {
-                  internal::check_parameter_size( columns, max_size() - target.size() );
-               }
-               if constexpr( direct ) {
-                  target.append( *it );
-               }
-               else {
-                  target.append( static_cast< element >( *it ) );
-               }
-            } while( ++it != end );
-         } );
+      template< internal::bindable_range R >
+      [[nodiscard]] auto bind_rows( R&& range ) -> std::string
+      {
+         return append_range< true >( range );
       }
 
       [[nodiscard]] auto placeholders() const -> std::string

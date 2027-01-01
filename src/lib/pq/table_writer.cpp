@@ -129,20 +129,20 @@ namespace tao::pq
          c->put_copy_data( data, m_queued, end );
       }
       catch( ... ) {
-         // Earlier chunks may already have been accepted. Never commit a partial write.
+         // Earlier chunks may already have been accepted. Never finish a partial write.
          abort_noexcept( end );
          throw;
       }
    }
 
-   auto table_writer::commit() -> std::size_t
+   auto table_writer::finish() -> std::size_t
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       check_active();
       const auto guard = std::move( m_transaction );
       std::string().swap( m_buffer );
       const auto& c = guard->m_connection;
-      const auto result = c->finish_copy( connection::copy_end::commit, c->operation_deadline() );
+      const auto result = c->finish_copy( connection::copy_end::finish, c->operation_deadline() );
       return internal::check_copy_result( result.get() );
    }
 

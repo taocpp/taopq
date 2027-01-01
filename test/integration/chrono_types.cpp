@@ -141,7 +141,7 @@ namespace
       tr->execute( "CREATE TEMP TABLE chrono_copy (d date, t time, l timestamp, i timestamptz, span interval)" );
       table_writer writer( tr, "COPY chrono_copy FROM STDIN" );
       writer.insert( date, clock_time( 24h ), local( -1us ), instant( 42us ), days( 3 ) );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       table_reader reader( tr, "COPY chrono_copy TO STDOUT" );
       TEST_ASSERT( reader.get_row() );
       const auto [ d, t, l, i, span ] = reader.row().as< std::tuple< year_month_day, clock_time, local, instant, days > >();
@@ -174,7 +174,7 @@ namespace
          TEST_ASSERT( writer.columns() == 1 );
       }
       writer.insert( expected );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( tr->execute( "SELECT samples FROM timestamp_arrays" ).as< timestamps >() == expected );
       tr->commit();
    }

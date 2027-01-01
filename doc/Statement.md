@@ -15,7 +15,7 @@ const auto sum = result.as< int >();
 
 [Execute a statement](#execute) · [Choose an input type](#statement-types) · [Build a parameter list](#dynamic-parameters) · [Reuse a statement](#prepared-statements)
 
-For a variable number of values, [match a list with one array](#matching-a-list-of-values) or [build a query with optional filters](#binding-and-generating-placeholders).
+For a variable number of values, [match a list with one array](#matching-a-list-of-values), [build a query with optional filters](#binding-and-generating-placeholders) or [insert several rows](#inserting-several-rows).
 
 ## `execute()`
 
@@ -319,6 +319,7 @@ The list grows as you bind values, up to the [per-statement limit](#parameter-li
 | Inspect a list | [`max_size()`, `size()`, `empty()`](#inspecting-a-parameter-list) | Count SQL positions |
 | Add or replace values | [`bind()`, `reset()`](#appending-and-replacing-values) | `reset()` clears the list |
 | Expand a range | [`bind_range()`](#binding-a-range) | One element at a time |
+| Generate a `VALUES` list | [`bind_rows()`](#inserting-several-rows) | One placeholder group per element |
 | Build SQL as you bind | [`bind_placeholder()`, `bind_placeholders()`](#binding-and-generating-placeholders) | Return placeholder text |
 
 ### Constructing a list
@@ -416,7 +417,7 @@ Each occurrence supplies the bindings from the start of the call. For example, `
 
 **Exception safety.** If the resulting list would exceed `max_size()`, taoPQ throws `std::length_error`.
 Except for [unsized ranges](#binding-a-range), taoPQ checks the total before converting any argument.
-If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
+If allocation, conversion or validation fails, `bind()`, `bind_range()`, `bind_rows()` and `reset()` leave the destination unchanged and immediately reusable.
 A conversion may already have modified a mutable argument or moved from an rvalue. These effects persist.
 
 Default construction, move construction and move assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
@@ -436,6 +437,7 @@ void bind_range( R&& range );
 
 Use `params.bind_range(range)` to bind each element of an input range separately. It takes the range by forwarding reference (`R&&`) and returns `void`.
 Each element needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
+For grouped placeholders, use [`bind_rows()`](#inserting-several-rows).
 
 `bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
 For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at the limit.
@@ -570,26 +572,36 @@ All three methods return owning `std::string` values. They survive changes to th
 
 ### Inserting several rows
 
-For a range of pairs or user-defined two-column values, use [`bind_range()`](#binding-a-range) to bind all rows in one call.
-A sized range lets taoPQ reserve space for all positions up front.
-Generate one parenthesized group per row. This example starts with an empty list and skips the statement for an empty range.
+Use `params.bind_rows(range)` to bind a range and generate the parenthesized placeholder groups for a `VALUES` clause.
+For example, if each user supplies a name and age, two users give `($1, $2), ($3, $4)`.
 
 ```c++
 tao::pq::parameter params;
-params.bind_range( users );
-
-std::string sql = "INSERT INTO users (name, age) VALUES ";
-for( std::size_t i = 0; i < params.size(); i += 2 ) {
-   if( i != 0 ) {
-      sql += ", ";
-   }
-   sql += "(" + tao::pq::placeholders( { .first = i + 1, .count = 2 } ) + ")";
-}
-
-if( !params.empty() ) {
-   connection->execute( sql, params );
+const auto rows = params.bind_rows( users );
+if( !rows.empty() ) {
+   connection->execute(
+      "INSERT INTO users (name, age) VALUES " + rows, params );
 }
 ```
+
+The [runnable example](../example/aggregate_readers/main.cpp) binds a range of aggregates and reads the inserted rows with `RETURNING`.
+
+<details class="custom-block details">
+<summary><code>params.bind_rows(range) → std::string</code></summary>
+
+```c++
+template< internal::bindable_range R >
+[[nodiscard]] auto bind_rows( R&& range ) -> std::string;
+```
+
+</details>
+
+`bind_rows()` accepts and captures the same inputs as [`bind_range()`](#binding-a-range), including single-pass ranges.
+It returns an owning string for the newly appended positions, starting after any earlier bindings.
+Each element contributes one group with a placeholder per column, including NULLs. A scalar contributes a group such as `($1)`.
+An empty range leaves the list unchanged and returns an empty string. Skip the statement in that case.
+
+The same [size limits and failure guarantees](#binding-a-range) apply. A formatting failure also leaves the list unchanged, even if the operation consumed the input.
 
 With two positions per row and no other parameters, one statement can insert up to `tao::pq::parameter::max_size() / 2` rows (32,767). For larger transfers, [compare multi-row inserts with COPY](Bulk-Transfer.md#writing-data).
 If you need separate statements, [pipeline mode](Pipeline.md#choosing-pipeline-mode) can reduce waits between submissions.
@@ -628,7 +640,7 @@ Copy construction, copy assignment and `reset(other)` can allocate and throw. If
 You can append to, reset or destroy the original list without invalidating the other lists.
 Move construction and move assignment transfer the list and leave the source empty and reusable.
 
-**Binding lifetime.** Construction, `bind()`, `bind_range()` and `reset()` capture each value at binding time.
+**Binding lifetime.** Construction, `bind()`, `bind_range()`, `bind_rows()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.
 For example, you can reuse one buffer in a loop. Each `bind()` saves the current value. Passing the buffer separately to `execute()` sends its latest contents too.
 

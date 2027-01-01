@@ -83,7 +83,7 @@ namespace tao::pq
                break;
             case copy_end::read:
                break;
-            case copy_end::commit:
+            case copy_end::finish:
                put_copy_end( end );
                break;
             case copy_end::abort:

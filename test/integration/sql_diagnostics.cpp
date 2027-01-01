@@ -148,7 +148,7 @@ namespace
       table_writer writer( conn.direct(), "COPY diagnostic_items (id, name) FROM STDIN" );
       writer.insert( 1, "duplicate" );
       try {
-         std::ignore = writer.commit();
+         std::ignore = writer.finish();
          TEST_FAILED;
       }
       catch( const unique_violation& e ) {
@@ -204,7 +204,7 @@ namespace
       table_writer writer( conn.direct(), "COPY deferred_items FROM STDIN" );
       writer.insert( 1 );
       writer.insert( 1 );
-      expect_failure( [ & ] { std::ignore = writer.commit(); } );
+      expect_failure( [ & ] { std::ignore = writer.finish(); } );
       check_reuse();
 
       table_reader reader( conn.direct(), "COPY (INSERT INTO deferred_items VALUES (1), (1) RETURNING id) TO STDOUT" );

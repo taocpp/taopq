@@ -518,16 +518,17 @@ Keep passing row values to `writer.insert()`.
 Use a [named reader or writer](Bulk-Transfer.md#transfer-handles-and-input-buffers) for `get_row()`, `parse_row()`, `insert()` and both `insert_raw()` overloads.
 These methods require a non-const lvalue. You can still pass temporary values to the writer.
 
-Replace `tao::pq::table_writer( tr, sql ).insert( 42 );` with a named writer and call `commit()` to finish COPY.
+Replace `writer.commit()` with [`writer.finish()`](Bulk-Transfer.md#checking-the-final-response). It still returns the server's row count.
+Keep `tr->commit()` for the enclosing database transaction.
+
+Replace `tao::pq::table_writer( tr, sql ).insert( 42 );` with a named writer and finish the transfer explicitly.
 Destroying an unfinished synchronous writer attempts to abort COPY.
 
 ```c++
 tao::pq::table_writer writer( tr, sql );
 writer.insert( 42 );
-writer.commit();
+writer.finish();
 ```
-
-Commit any enclosing transaction separately.
 
 If you used `tao::pq::table_reader( tr, sql ).get_row()` to check for any rows, check the final response too.
 An error can arrive after the first row, and destructor cleanup cannot propagate it.
@@ -671,16 +672,22 @@ If a [`retry_transaction()` work callable](Transaction.md#callable-and-result-li
 Finish the work synchronously and return its result, or [manage retries in the coroutine](Transaction.md#application-managed-retries).
 Check [callbacks with a `void` signature](Callbacks.md#callbacks-and-coroutines) separately. They can still discard a returned task silently.
 
+### Nonblocking COPY completion
+
+Replace `writer.try_commit()` with [`writer.try_finish()`](Nonblocking-COPY.md#writing-without-waiting).
+Replace `co_await writer.commit()` or `co_await writer.co_commit()` with [`co_await writer.co_finish()`](Nonblocking-COPY.md#copy-await-expressions).
+Both complete COPY and leave an explicit transaction open.
+
 ### Coroutine operation names
 
 Add the `co_` prefix to these methods and keep the `co_await` at each call site.
-For example, replace `co_await writer.commit()` with `co_await writer.co_commit()`.
+For example, replace `co_await writer.ready()` with `co_await writer.co_ready()`.
 
 - [Query stream](Event-Loop.md#awaiting-stream-results) — `next()`
 - [Nonblocking COPY reader](Nonblocking-COPY.md#copy-await-expressions) — `ready()`, `get_row()`, `get_raw_data()` and `drain()`
-- [Nonblocking COPY writer](Nonblocking-COPY.md#copy-await-expressions) — `ready()`, `commit()` and `abort()`
+- [Nonblocking COPY writer](Nonblocking-COPY.md#copy-await-expressions) — `ready()` and `abort()`
 
-Keep the existing names for synchronous calls, manual polling, `*_start()`, `insert()` and `insert_raw()`.
+Keep the `*_start()`, `insert()` and `insert_raw()` names.
 
 ### Coroutine return conversions
 

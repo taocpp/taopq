@@ -693,11 +693,11 @@ namespace
       during_input( [ & ] {
          expect_logic_error( [ & ] { writer.insert( 1 ); } );
          expect_logic_error( [ & ] { writer.insert_raw( "2\n" ); } );
-         expect_logic_error( [ & ] { (void)writer.commit(); } );
+         expect_logic_error( [ & ] { (void)writer.finish(); } );
          expect_logic_error( [ & ] { writer.abort(); } );
       } );
       writer.insert( 42 );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
 
       tao::pq::table_reader reader( c.direct(), "COPY notification_copy TO STDOUT" );
       TEST_ASSERT( reader.get_row() );

@@ -85,7 +85,7 @@ namespace tao::pq
          write_data( m_buffer, end );
       }
 
-      auto commit() -> std::size_t;
+      auto finish() -> std::size_t;
       void abort();
    };
 

@@ -115,11 +115,11 @@ namespace
       internal::complete_attempt( op );
    }
 
-   auto commit( nonblocking_table_writer& writer ) -> std::size_t
+   auto finish( nonblocking_table_writer& writer ) -> std::size_t
    {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( true ) {
-         if( const auto count = writer.try_commit() ) {
+         if( const auto count = writer.try_finish() ) {
             return *count;
          }
          wait_ready( writer, deadline );
@@ -288,12 +288,12 @@ namespace
       };
       table_writer blocking( c.direct(), sql );
       insert( blocking, 1 );
-      TEST_ASSERT( blocking.commit() == 1 );
+      TEST_ASSERT( blocking.finish() == 1 );
 
       auto writer = table_writer::start( c.direct(), sql );
       ready( writer );
       insert( writer, 2 );
-      TEST_ASSERT( commit( writer ) == 1 );
+      TEST_ASSERT( finish( writer ) == 1 );
 
       const auto rows = c.execute( "SELECT * FROM copy_widths ORDER BY id" );
       TEST_ASSERT( rows.size() == 2 );
@@ -313,7 +313,7 @@ namespace
       sql = "COPY copy_views TO STDOUT!";
       ready( writer );
       writer.insert( 42 );
-      TEST_ASSERT( commit( writer ) == 1 );
+      TEST_ASSERT( finish( writer ) == 1 );
 
       auto reader = table_reader::start( tr, std::string_view( sql.data(), sql.size() - 1 ) );
       sql.clear();
@@ -338,7 +338,7 @@ namespace
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
       expect( [ & ] { return child->rollback_start(); } );
-      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.try_commit(); } );
+      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.try_finish(); } );
       auto writer = std::move( start );
       inactive( start );
       ready( writer );
@@ -352,7 +352,7 @@ namespace
       writer.insert( std::tuple( 2, null ) );
       ready( writer );
       writer.insert_raw( std::string( "3\tlast\n" ) );
-      TEST_ASSERT( ( commit( writer ) == 3 ) && ( writer.columns() == 2 ) );
+      TEST_ASSERT( ( finish( writer ) == 3 ) && ( writer.columns() == 2 ) );
       inactive( writer );
       expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( "" ); } );
       expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( missing ); } );
@@ -387,7 +387,7 @@ namespace
       auto zero = table_writer::start( c.direct(), in );
       ready( zero );
       zero.insert_raw( "" );
-      TEST_ASSERT( ( commit( zero ) == 0 ) && c.is_idle() );
+      TEST_ASSERT( ( finish( zero ) == 0 ) && c.is_idle() );
    }
 
    void check_bounded_writes( connection& c )
@@ -414,7 +414,7 @@ namespace
             wait_ready( writer, deadline );
          }
       }
-      TEST_ASSERT( commit( writer ) == 32 );
+      TEST_ASSERT( finish( writer ) == 32 );
 
       auto reader = table_reader::start( tr, "COPY (SELECT * FROM nb_batches ORDER BY id) TO STDOUT" );
       ready( reader );
@@ -492,7 +492,7 @@ namespace
       writer.insert_raw( std::string_view( bytes ).substr( 0, 12 ) );
       ready( writer );
       writer.insert_raw( to_binary_view( bytes ).subspan( 12 ) );
-      TEST_ASSERT( commit( writer ) == 2 );
+      TEST_ASSERT( finish( writer ) == 2 );
       auto check = table_reader::start( c.direct(), "COPY (SELECT sum(n) FROM nb_bin) TO STDOUT" );
       ready( check );
       TEST_ASSERT( next( check ) && ( check.row().as< int >() == 49 ) );
@@ -544,7 +544,7 @@ namespace
       auto invalid = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( invalid );
       invalid.insert_raw( "invalid\n" );
-      expect< invalid_text_representation >( [ & ] { commit( invalid ); } );
+      expect< invalid_text_representation >( [ & ] { finish( invalid ); } );
       auto rejected = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( rejected );
       rejected.insert_raw( "invalid\n" );
@@ -554,7 +554,7 @@ namespace
       auto late = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( late );
       late.insert_raw( "1\n1\n" );
-      expect< unique_violation >( [ & ] { commit( late ); } );
+      expect< unique_violation >( [ & ] { finish( late ); } );
       auto aborted = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( aborted );
       aborted.insert( 1 );
@@ -573,7 +573,7 @@ namespace
       auto failed = table_writer::start( input, "COPY nb_recovery FROM STDIN" );
       ready( failed );
       failed.insert_raw( "1\ninvalid\n" );
-      expect< invalid_text_representation >( [ & ] { commit( failed ); } );
+      expect< invalid_text_representation >( [ & ] { finish( failed ); } );
       inactive( failed );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
       TEST_ASSERT( complete_attempt( input->rollback_start() ) );
@@ -593,11 +593,11 @@ namespace
       auto writer = table_writer::start( tr, sql );
       ready( writer );
       writer.insert_raw( "-1\n0\n1\n" );
-      TEST_ASSERT( commit( writer ) == 1 );
+      TEST_ASSERT( finish( writer ) == 1 );
       auto filtered = table_writer::start( tr, sql );
       ready( filtered );
       filtered.insert( 0 );
-      TEST_ASSERT( commit( filtered ) == 0 );
+      TEST_ASSERT( finish( filtered ) == 0 );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       TEST_ASSERT( complete_attempt( c.execute_start( "SELECT id FROM nb_recovery ORDER BY id" ) ).as_container< std::vector< int > >() == std::vector< int >{ 1, 42 } );
    }
@@ -610,7 +610,7 @@ namespace
       auto writer = table_writer::start( tr, "COPY nb_unique FROM STDIN" );
       ready( writer );
       writer.insert_raw( "1\n1\n" );
-      TEST_ASSERT( commit( writer ) == 2 );
+      TEST_ASSERT( finish( writer ) == 2 );
       inactive( writer );
       expect< unique_violation >( [ & ] { complete_attempt( tr->commit_start() ); } );
       TEST_ASSERT( complete_attempt( c.execute_start( "SELECT * FROM nb_unique" ) ).empty() );
@@ -678,7 +678,7 @@ namespace
       auto completed = table_writer::start( pool.connection()->direct(), "COPY nb_abandon FROM STDIN" );
       ready( completed );
       completed.insert( 1 );
-      TEST_ASSERT( commit( completed ) == 1 );
+      TEST_ASSERT( finish( completed ) == 1 );
       inactive( completed );
       const auto stats = pool.statistics();
       TEST_ASSERT( ( stats.idle == 1 ) && ( stats.borrowed == 0 ) );
@@ -745,7 +745,7 @@ namespace
       logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) { resumed = true; };
       c.set_log_handler( logger );
       blocker.rollback();
-      TEST_ASSERT( commit( writer ) == 2 );
+      TEST_ASSERT( finish( writer ) == 2 );
       c.reset_log_handler();
       TEST_ASSERT( resumed );
       const auto check = complete_attempt( c.execute_start( "SELECT value FROM nb_slow WHERE value <> 'first'" ) );
@@ -754,9 +754,9 @@ namespace
 
    enum class pending_write
    {
-      typed_commit,
+      typed_finish,
       await_ready,
-      raw_commit,
+      raw_finish,
       raw_abort
    };
 
@@ -778,7 +778,7 @@ namespace
       ready( writer );
       writer.insert( "first" );
       ready( writer );
-      if( action == pending_write::raw_commit ) {
+      if( action == pending_write::raw_finish ) {
          check_raw_ownership( c, *blocker, writer );
          return;
       }
@@ -808,23 +808,23 @@ namespace
          blocker->rollback();
          internal::wait_for_interest( interest, PQgetCurrentTimeUSec() + 10'000'000 );
          TEST_ASSERT( complete_attempt( op ) );
-         TEST_ASSERT( ( commit( moved ) == 2 ) && ( calls == 1 ) );
+         TEST_ASSERT( ( finish( moved ) == 2 ) && ( calls == 1 ) );
       }
       else if( abort ) {
          TEST_ASSERT( !moved.try_abort() );
          expect_copy_error( "try_abort() or await co_abort()", [ & ] { return moved.poll(); } );
-         expect_copy_error( "COPY abort in progress, continue with try_abort()", [ & ] { return moved.try_commit(); } );
+         expect_copy_error( "COPY abort in progress, continue with try_abort()", [ & ] { return moved.try_finish(); } );
          blocker->rollback();
          abort_copy( moved );
       }
       else {
-         TEST_ASSERT( !moved.try_commit() );
-         expect_copy_error( "try_commit() or await co_commit()", [ & ] { moved.insert( counted_value{ calls } ); } );
-         expect_copy_error( "COPY commit in progress, continue with try_commit()", [ & ] { return moved.try_abort(); } );
+         TEST_ASSERT( !moved.try_finish() );
+         expect_copy_error( "try_finish() or await co_finish()", [ & ] { moved.insert( counted_value{ calls } ); } );
+         expect_copy_error( "continue with try_finish()", [ & ] { return moved.try_abort(); } );
          writer = std::move( moved );
          inactive( moved );
          blocker->rollback();
-         TEST_ASSERT( ( commit( writer ) == 2 ) && ( calls == 1 ) );
+         TEST_ASSERT( ( finish( writer ) == 2 ) && ( calls == 1 ) );
       }
       auto check = table_reader::start( c.direct(), "COPY (SELECT length(value) FROM nb_slow ORDER BY length(value)) TO STDOUT" );
       ready( check );
@@ -875,11 +875,11 @@ namespace
       enum class scenario
       {
          trigger_abort,
-         trigger_commit,
+         trigger_finish,
          cancellation_abort,
          automatic_abort
       };
-      for( const auto test : { scenario::trigger_abort, scenario::trigger_commit, scenario::cancellation_abort, scenario::automatic_abort } ) {
+      for( const auto test : { scenario::trigger_abort, scenario::trigger_finish, scenario::cancellation_abort, scenario::automatic_abort } ) {
          if( nonblocking && ( test == scenario::automatic_abort ) ) {
             continue;
          }
@@ -910,8 +910,8 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, true );
             }
-            if( test == scenario::trigger_commit ) {
-               expect< query_canceled >( [ & ] { commit( writer ); } );
+            if( test == scenario::trigger_finish ) {
+               expect< query_canceled >( [ & ] { finish( writer ); } );
             }
             else {
                abort_copy( writer );
@@ -924,8 +924,8 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, false );
             }
-            if( test == scenario::trigger_commit ) {
-               expect< query_canceled >( [ & ] { std::ignore = writer.commit(); } );
+            if( test == scenario::trigger_finish ) {
+               expect< query_canceled >( [ & ] { std::ignore = writer.finish(); } );
             }
             else if( test != scenario::automatic_abort ) {
                writer.abort();
@@ -1049,20 +1049,20 @@ namespace
       writer.insert( 1 );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( !seen ) {
-         TEST_ASSERT( !writer.try_commit() );
+         TEST_ASSERT( !writer.try_finish() );
          if( !seen ) {
             wait_ready( writer, deadline );
          }
       }
-      TEST_ASSERT( !writer.try_commit() );
+      TEST_ASSERT( !writer.try_finish() );
       if( disconnect ) {
          TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
-         expect< error >( [ & ] { commit( writer ); } );
+         expect< error >( [ & ] { finish( writer ); } );
          TEST_ASSERT( !c.is_open() );
       }
       else {
          blocker->rollback();
-         expect< serialization_failure >( [ & ] { commit( writer ); } );
+         expect< serialization_failure >( [ & ] { finish( writer ); } );
          TEST_ASSERT( c.is_idle() );
       }
       inactive( writer );
@@ -1086,7 +1086,7 @@ namespace
       };
       c.set_log_handler( logger );
       writer.insert_raw( data );
-      TEST_ASSERT( commit( writer ) == 1 );
+      TEST_ASSERT( finish( writer ) == 1 );
       auto reader = table_reader::start( c.direct(), "COPY nb_callbacks TO STDOUT" );
       ready( reader );
       bool checked = false;
@@ -1144,7 +1144,7 @@ namespace
       ready( writer );
       writer.insert( 42 );
       c.set_log_handler( logger );
-      expect< result_error >( [ & ] { commit( writer ); } );
+      expect< result_error >( [ & ] { finish( writer ); } );
       c.reset_log_handler();
       TEST_ASSERT( injected && c.is_idle() );
       auto reader = table_reader::start( c.direct(), "COPY nb_tag TO STDOUT" );
@@ -1189,7 +1189,7 @@ namespace
       check_conversion_callbacks( *connection::create( info ) );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
-      for( const auto action : { pending_write::typed_commit, pending_write::await_ready, pending_write::raw_commit, pending_write::raw_abort } ) {
+      for( const auto action : { pending_write::typed_finish, pending_write::await_ready, pending_write::raw_finish, pending_write::raw_abort } ) {
          check_backpressure( *connection::create( info ), *other, action );
       }
       for( const auto action : { pending_read::typed, pending_read::raw, pending_read::drain, pending_read::cancel } ) {

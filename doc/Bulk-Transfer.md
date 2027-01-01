@@ -101,7 +101,7 @@ The synchronous constructors wait for the startup response. Nonblocking `start()
 | [Start writing](#starting-a-transfer) | `table_writer(...)` | `table_writer::start()` then `poll()` |
 | [Submit a row](#writing-rows) | `insert()` | `insert()` then `poll()` |
 | [Submit encoded data](#writing-raw-data) | `insert_raw()` | `insert_raw()` then `poll()` |
-| [Finish writing](#checking-the-final-response) | `commit()` | `try_commit()` |
+| [Finish writing](#checking-the-final-response) | `finish()` | `try_finish()` |
 | [Abort writing](#aborting-copy-and-handling-errors) | `abort()` | `try_abort()` |
 
 ### Recognizing reader completion
@@ -136,13 +136,13 @@ Start COPY FROM STDIN → Receive startup response
 | Synchronous `insert()` or `insert_raw()` returns | The writer submitted the data to libpq. |
 | Nonblocking `insert()` or `insert_raw()` returns | The writer accepted the data and may still hold unsent bytes. |
 | Writer `poll()` returns `true` | You can submit another insertion. PostgreSQL can still reject the data. |
-| `commit()` returns or `try_commit()` returns an engaged optional | COPY succeeded. The returned count comes from PostgreSQL. Zero is valid. |
+| `finish()` returns or `try_finish()` returns an engaged optional | COPY succeeded. The returned count comes from PostgreSQL. Zero is valid. |
 
-Submit each nonblocking insertion once. [Poll before the next insertion](Nonblocking-COPY.md#writing-without-waiting). If it was the last one, `try_commit()` can finish sending it.
+Submit each nonblocking insertion once. [Poll before the next insertion](Nonblocking-COPY.md#writing-without-waiting). If it was the last one, `try_finish()` can finish sending it.
 
 ### Completing the transaction
 
-In the [writing example](#writing-rows), `writer.commit()` finishes COPY and [`tr->commit()`](Transaction.md#top-level-commit-outcomes) commits the database transaction.
+In the [writing example](#writing-rows), `writer.finish()` finishes COPY and [`tr->commit()`](Transaction.md#top-level-commit-outcomes) commits the database transaction.
 The same transaction rules apply when a reader exports the results of a data-modifying query.
 
 | Context | After successful COPY |
@@ -170,8 +170,7 @@ Start with an [idle connection](Connection.md#creating-a-connection) named `conn
 The [runnable example](../example/bulk_transfer/main.cpp) creates a temporary `users` table and writes two rows in PostgreSQL's [default text format](#copy-format-and-encoding).
 
 > [!WARNING]
-> `writer.commit()` finishes COPY. Call `tr->commit()` separately to keep the changes.
-> Without that second commit, the transaction in this example rolls back on scope exit.
+> Call `tr->commit()` after `writer.finish()` to keep the changes. Otherwise the transaction in this example rolls back on scope exit.
 
 <!-- source: example/bulk_transfer/main.cpp -->
 ```c++
@@ -185,8 +184,7 @@ tao::pq::table_writer writer(
 writer.insert( "Morgan", 42 );
 writer.insert( "Tom", 41 );
 
-// Finish COPY before committing the enclosing transaction.
-const auto rows_written = writer.commit();
+const auto rows_written = writer.finish();
 tr->commit();
 ```
 
@@ -396,7 +394,7 @@ Both reader and writer report the COPY width with [`columns()`](#starting-a-tran
 | Method | Purpose | Important notes |
 |---|---|---|
 | [`insert()`](#row-types-and-column-counts) | Write one text row | Checks the column count |
-| [`commit()`](#checking-the-final-response) | Finish COPY | Returns the row count as `std::size_t` |
+| [`finish()`](#checking-the-final-response) | Finish COPY | Returns the row count as `std::size_t` |
 | [`abort()`](#aborting-copy-and-handling-errors) | Discard the transfer | Waits for the response |
 | [`insert_raw()`](#writing-raw-data) | Send encoded bytes | No row checks |
 
@@ -759,31 +757,31 @@ During COPY, expiry can close the connection even when rows or writes are buffer
 A blocking cancellation request already in progress cannot be interrupted by this deadline.
 The read that reaches the end of the stream keeps its deadline while consuming the final result.
 `reader.drain()` uses one deadline for all remaining data and the final response. Separate `get_raw_data()` calls each start a new relative timeout.
-Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
+Likewise, `writer.finish()` uses one deadline to send the end marker and receive the response.
 
 ### Checking the final response
 
 ```c++
-auto commit() -> std::size_t;
+auto finish() -> std::size_t;
 ```
 
 Both blocking and nonblocking transfers can fail after all expected rows have passed through the application.
 
 ```text
 Reader    Read rows 1, 2, 3     → Final read   → SQL error
-Writer    Insert rows 1, 2, 3   → Commit COPY  → SQL error
+Writer    Insert rows 1, 2, 3   → Finish COPY  → SQL error
 ```
 
 A database rollback cannot undo external effects of processing earlier rows. For writes, [check the outcome](Error-Handling.md#transaction-outcomes) before reporting success or retrying.
 
 Successful completion requires PostgreSQL's `COPY count` command tag.
-The count must be an unsigned decimal integer that fits in `std::size_t`. `commit()` and a completed `try_commit()` return that count. The reader validates it without comparing it to the number of rows the application read.
-An unrelated tag or an invalid count throws `tao::pq::result_error` on the final read, drain or writer commit.
+The count must be an unsigned decimal integer that fits in `std::size_t`. `finish()` and a completed `try_finish()` return that count. The reader validates it without comparing it to the number of rows the application read.
+An unrelated tag or an invalid count throws `tao::pq::result_error` on the final read, drain or writer completion.
 The same check applies to `reader.cancel()` if PostgreSQL completed COPY successfully before cancellation took effect.
 Validation takes place after consuming the complete response, so a tag error alone leaves the connection usable.
 
 In autocommit mode, a deferred constraint can fail after PostgreSQL reports the COPY count.
-The final read, drain or writer commit then throws the [SQLSTATE exception](Error-Handling.md#sqlstate) with the server's diagnostics.
+The final read, drain or writer completion then throws the [SQLSTATE exception](Error-Handling.md#sqlstate) with the server's diagnostics.
 The transfer is finished and the connection can be reused after the complete error response. In an explicit transaction, deferred checks can instead fail at [transaction commit](Transaction.md#committing-a-transaction).
 
 If taoPQ cannot consume the final COPY response, it closes the connection.
@@ -807,11 +805,11 @@ The destructor skips the drain or abort and reports the failure through `table_r
 | Continue processing after a local error | Resume reading or writing | Resume the appropriate operation |
 | Discard unread data and check completion | [`drain()`](#stopping-a-reader-early) | Repeat `try_drain()` until true |
 | Ask PostgreSQL to stop producing rows | [`cancel()`](#stopping-a-reader-early) | Dispatch cancellation and drain |
-| Keep the input supplied so far | `commit()` | Drive `try_commit()` to completion |
+| Keep the input supplied so far | `finish()` | Drive `try_finish()` to completion |
 | Discard an unfinished import | [`abort()`](#aborting-copy-and-handling-errors) | Drive `try_abort()` to completion |
 | Abandon the session immediately | Close the connection | Close the connection or destroy the unfinished handle |
 
-Finish a partial import only if the submitted data forms a complete, acceptable input stream. Once nonblocking commit or abort begins, continue that operation.
+Finish a partial import only if the submitted data forms a complete, acceptable input stream. Once `try_finish()` or `try_abort()` begins, continue that operation.
 [Destructor behavior](#leaving-a-transfer-unfinished) differs between execution models.
 
 ### Data-modifying COPY readers
@@ -879,7 +877,7 @@ The SQLSTATE alone cannot identify the cause.
 |---|---|
 | Ordinary reader completion, including `drain()`, nonblocking reads and `try_drain()` | Throws `tao::pq::query_canceled` |
 | Synchronous `reader.cancel()` | Accepts the response as completed cleanup |
-| `writer.commit()` or `writer.try_commit()` | Throws `tao::pq::query_canceled` |
+| `writer.finish()` or `writer.try_finish()` | Throws `tao::pq::query_canceled` |
 | `writer.abort()` or `writer.try_abort()` | Accepts the response as completed cleanup |
 
 A normal return from `reader.cancel()` can also mean COPY succeeded before cancellation took effect.
@@ -989,31 +987,31 @@ For diagnostics, the `connection.get_result.result` [logging callback](Logging.m
 Use `PQresultErrorField()` with `PG_DIAG_SQLSTATE` or `PG_DIAG_MESSAGE_PRIMARY` on a non-null error result. The callback borrows the result and its fields. Copy any values you need to keep before returning.
 Server messages can vary by locale and version. Avoid using their text to decide what caused a cancellation.
 
-Once abort begins, the writer finishes and releases its transaction guard even if cleanup throws. Calling `abort()` on a finished writer has no effect, including after `commit()`.
+Once abort begins, the writer finishes and releases its transaction guard even if cleanup throws. Calling `abort()` on a finished writer has no effect, including after `finish()`.
 
 #### Conversion and transmission failures
 
 `insert()` first serializes the whole row into the writer's reusable buffer.
 If parameter conversion or serialization throws, the writer remains usable because it has sent no part of the row.
-The synchronous writer releases this buffer when it starts committing or aborting COPY, even if completion fails.
+The synchronous writer releases this buffer when `finish()` or `abort()` starts, even if completion fails.
 
 The writer snapshots the timeout and absolute deadline before row conversion. All chunks, flushes, retries and any automatic abort after a write failure share that deadline.
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
-Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
+Further writes and `finish()` on that writer fail with `std::logic_error`. This prevents accepting a partially sent buffer.
 
 #### Cleanup and server errors
 
 Destroying an active writer aborts COPY using the current timeout and absolute deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Logging.md#failure-and-cleanup-events).
 Automatic abort also accepts `57014` without reporting a cleanup failure.
-Both `commit()` and `try_commit()` report it as `tao::pq::query_canceled`.
+Both `finish()` and `try_finish()` report it as `tao::pq::query_canceled`.
 
-If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
-A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
+If PostgreSQL rejects the data, `finish()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
+A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `finish()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
 
 ### Writer callbacks
 
-Recursive calls to `insert()`, `insert_raw()`, `commit()` or `abort()` on the same writer throw `std::logic_error`.
-This applies during parameter conversion, serialization, transmission, commit and both explicit and automatic abort.
+Recursive calls to `insert()`, `insert_raw()`, `finish()` or `abort()` on the same writer throw `std::logic_error`.
+This applies during parameter conversion, serialization, transmission, completion and both explicit and automatic abort.
 `insert()` rejects recursive calls and calls on a finished writer before constructing parameter traits or invoking `to_taopq()`.
 
 During typed insertion, the [connection callback restrictions](Callbacks.md#callback-reentrancy) cover both parameter conversion and serialization into the COPY buffer.

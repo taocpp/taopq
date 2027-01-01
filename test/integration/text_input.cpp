@@ -222,7 +222,7 @@ namespace
       {
          table_writer writer( tr, std::string_view( "COPY view_copy FROM STDIN"s ) );
          writer.insert( 42 );
-         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( writer.finish() == 1 );
       }
       {
          std::string sql = "COPY view_copy TO STDOUT";
@@ -339,7 +339,7 @@ namespace
       check_invalid( [ & ] { writer.insert( bound_reference{ incomplete } ); } );
       writer.insert( trailing );
       writer.insert( bound_reference{ trailing } );
-      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( writer.finish() == 2 );
       TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).as_container< std::vector< std::string > >() == std::vector< std::string >{ "abc", "abc" } );
       tr->rollback();
    }
@@ -380,7 +380,7 @@ namespace
       check_invalid( [ & ] { writer.insert( row ); } );
       row.names.reset();
       writer.insert( row );
-      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( writer.finish() == 2 );
       TEST_ASSERT( tr->execute( "SELECT count(*) = 2 AND count(names) = 1 AND min(names[1]) = 'ab' FROM buffer_copy WHERE id = 1" ).as< bool >() );
       tr->rollback();
    }
@@ -403,7 +403,7 @@ namespace
       table_writer writer( tr, "COPY label_copy FROM STDIN" );
       check_invalid( [ & ] { writer.insert( label_row{ 1, { 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h' } } ); } );
       writer.insert( row );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( tr->execute( "SELECT id = 42 AND label = 'zbc' FROM label_copy" ).as< bool >() );
       tr->rollback();
    }

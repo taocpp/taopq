@@ -63,7 +63,7 @@ namespace
       static_assert( requires { std::declval< Reader >().try_get_raw_data(); } == Expected );
       static_assert( requires { std::declval< Reader >().parse_row(); } == Expected );
       static_assert( requires { std::declval< Reader >().try_drain(); } == Expected );
-      static_assert( requires { std::declval< Writer >().try_commit(); } == Expected );
+      static_assert( requires { std::declval< Writer >().try_finish(); } == Expected );
       static_assert( requires { std::declval< Writer >().try_abort(); } == Expected );
       static_assert( requires { std::declval< BlockingReader >().get_row(); } == Expected );
       static_assert( requires { std::declval< BlockingReader >().parse_row(); } == Expected );
@@ -97,7 +97,7 @@ namespace
       std::move( r ).as_container< std::vector< int > >();
       std::move( r ).drain();
       std::move( r ).cancel();
-      std::move( w ).commit();
+      std::move( w ).finish();
       std::move( w ).abort();
    } );
 

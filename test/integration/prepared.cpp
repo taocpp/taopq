@@ -305,7 +305,7 @@ namespace
       const std::vector< tao::pq::binary > items{ bytes, {} };
       tao::pq::table_writer writer( conn.direct(), "COPY binary_copy FROM STDIN" );
       writer.insert( view, items );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       const auto row = conn.execute( "SELECT value, items FROM binary_copy" ).as< std::tuple< tao::pq::binary, std::vector< tao::pq::binary > > >();
       TEST_ASSERT( std::get< 0 >( row ) == bytes );
       TEST_ASSERT( std::get< 1 >( row ) == items );
@@ -380,7 +380,7 @@ namespace
       const auto read = conn->prepare( "read_rows", "COPY prepared_copy TO STDOUT" );
       tao::pq::table_writer writer( conn->direct(), write );
       writer.insert( 42 );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       tao::pq::table_reader reader( conn->direct(), read );
       TEST_ASSERT( reader.get_row() );
       TEST_ASSERT( reader.row().as< int >() == 42 );

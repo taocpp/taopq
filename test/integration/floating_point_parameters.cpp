@@ -54,7 +54,7 @@ namespace
       tr->execute( "CREATE TEMP TABLE floating_params (x numeric, a float8[])" );
       tao::pq::table_writer writer( tr, "COPY floating_params FROM STDIN" );
       writer.insert( -2.5L, values );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( tr->execute( "SELECT x = -2.5 AND a = ARRAY[1.5,2.5]::float8[] FROM floating_params" ).as< bool >() );
       tao::pq::table_reader reader( tr, "COPY floating_params TO STDOUT" );
       TEST_ASSERT( reader.get_row() );

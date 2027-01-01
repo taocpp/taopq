@@ -118,7 +118,7 @@ namespace
       pq::table_writer blocking( c->direct(), copy );
       insert( blocking, values );
       insert( blocking, pq::as_array( values ) );
-      TEST_ASSERT( blocking.commit() == 2 );
+      TEST_ASSERT( blocking.finish() == 2 );
 
       auto writer = pq::table_writer::start( c->direct(), copy );
       pq::internal::complete_attempt( writer );
@@ -127,10 +127,10 @@ namespace
       insert( writer, pq::as_array( values ) );
       pq::internal::complete_attempt( writer );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      auto count = writer.try_commit();
+      auto count = writer.try_finish();
       while( !count ) {
          pq::internal::wait_for_interest( writer.interest(), deadline );
-         count = writer.try_commit();
+         count = writer.try_finish();
       }
       TEST_ASSERT( *count == 2 );
       const auto rows = c->execute( "SELECT a, b, c FROM custom_fields" );

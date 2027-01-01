@@ -15,7 +15,7 @@
 
 | Task | Source | Manual |
 |---|---|---|
-| Insert two structs and collect the returned rows in a vector | [aggregate_readers](../example/aggregate_readers/main.cpp) | [Aggregates](../doc/Aggregate-Support.md) |
+| Bind a range of structs with `bind_rows()` and collect the returned rows | [aggregate_readers](../example/aggregate_readers/main.cpp) | [Aggregates](../doc/Aggregate-Support.md) |
 | Bind a struct to a prepared statement and iterate over typed rows | [aggregate_users](../example/aggregate_users/main.cpp) | [Typed rows](../doc/Aggregate-Support.md#example) |
 | Write and read typed rows with COPY | [bulk_transfer](../example/bulk_transfer/main.cpp) | [Bulk transfer](../doc/Bulk-Transfer.md#writing-rows) |
 | Process a large query result one chunk at a time | [streaming](../example/streaming/main.cpp) | [Streaming](../doc/Transaction.md#streaming-query-results) · [Choosing a chunk size](../doc/Performance.md#choosing-a-chunk-size) |

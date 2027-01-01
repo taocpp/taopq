@@ -237,7 +237,7 @@ namespace
       if( failure == fault::flush ) {
          expect< connection_error >( [ & ] { writer.insert( block ); } );
          TEST_ASSERT( ( inject == fault::none ) && !c.is_open() );
-         expect< std::logic_error >( [ & ] { return writer.commit(); } );
+         expect< std::logic_error >( [ & ] { return writer.finish(); } );
          return;
       }
       bool waited = false;
@@ -250,7 +250,7 @@ namespace
       writer.insert( block );
       c.reset_poll_callback();
       TEST_ASSERT( ( inject == fault::none ) && waited );
-      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.finish() == 1 );
       TEST_ASSERT( c.execute( "SELECT value = repeat($1, 16) FROM copy_flush", block ).as< bool >() );
    }
 
@@ -280,7 +280,7 @@ namespace
          if( abort ) {
             return writer.try_abort();
          }
-         const auto count = writer.try_commit();
+         const auto count = writer.try_finish();
          TEST_ASSERT( !count || ( *count == 1 ) );
          return count.has_value();
       };
