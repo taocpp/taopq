@@ -191,6 +191,11 @@ Its rvalue call operator participates only when a matching `task_initiation` spe
 The [Boost.Asio](../include/tao/pq/experimental/boost_asio.hpp) and [standalone Asio](../include/tao/pq/experimental/asio.hpp) headers recognize their own operation and signature probes.
 Both libraries can accept the actual handler. Its associated executor selects the right implementation, even when `get_executor()` returns a reference.
 
+Asio's `await_transform` currently checks for cancellation before constructing the awaiter, which holds a reference to the task.
+Only after suspension does Asio invoke the task's call operator and let the adapter move the task into the operation.
+The [ownership tests](../test/framework/asio_task/main.cpp) check this ordering because it determines whether a named task survives rejection.
+Once initiated, `async_compose` has its own cancellation state. It only sees requests delivered after it attaches to the coroutine's slot.
+
 The [shared operation](../include/tao/pq/internal/asio_task.hpp) uses `async_compose` to drive the whole task tree.
 Keep the descriptor at a stable address when moving the handler into a wait. Release the registration before polling, since libpq can change the socket. Destroy a pending task before resuming the caller on cancellation.
 

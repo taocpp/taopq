@@ -214,6 +214,73 @@ namespace
       ran = true;
    }
 
+   auto tracked_query( query_attempt query, bool& started ) -> task< result >
+   {
+      started = true;
+      co_return co_await std::move( query );
+   }
+
+   auto already_cancelled( net::cancellation_signal& signal ) -> net::awaitable< void >
+   {
+      const auto c = co_await connect( internal::test_database() );
+      bool started = false;
+      auto op = tracked_query( c->execute_start( "SELECT 42" ), started );
+      auto state = co_await net::this_coro::cancellation_state;
+      signal.emit( net::cancellation_type::terminal );
+      TEST_ASSERT( state.cancelled() == net::cancellation_type::terminal );
+
+      // Asio rejects the await before moving the named task.
+      try {
+         (void)co_await std::move( op );
+         TEST_FAILED;
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+         TEST_ASSERT( !started && c->is_open() && !c->is_idle() );
+      }
+
+      // The earlier signal is not replayed to the newly initiated operation.
+      co_await net::this_coro::throw_if_cancelled( false );
+      TEST_ASSERT( state.cancelled() == net::cancellation_type::terminal );
+      const auto r = co_await std::move( op );  // NOLINT(bugprone-use-after-move)
+      TEST_ASSERT( started && ( r.as< int >() == 42 ) && c->is_idle() );
+
+      // A new terminal signal still reaches the driver.
+      state.clear();
+      bool resumed = false;
+      const auto executor = co_await net::this_coro::executor;
+      try {
+         co_await cancel_at_yield( executor, signal, resumed, {} );
+         TEST_FAILED;
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+         TEST_ASSERT( state.cancelled() == net::cancellation_type::terminal );
+         TEST_ASSERT( !resumed );
+      }
+
+      // The rejected temporary destroys its pending query before the catch.
+      co_await net::this_coro::throw_if_cancelled( true );
+      started = false;
+      try {
+         (void)co_await tracked_query( c->execute_start( "SELECT 1" ), started );
+         TEST_FAILED;
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+         TEST_ASSERT( !started && !c->is_open() );
+      }
+   }
+
+   void check_already_cancelled()
+   {
+      net::io_context context;
+      net::cancellation_signal signal;
+      auto done = net::co_spawn( net::make_strand( context ), already_cancelled( signal ), net::bind_cancellation_slot( signal.slot(), net::use_future ) );
+      context.run();
+      done.get();
+   }
+
    auto cancel_before_poll( net::cancellation_signal& signal, bool& ran, const bool after_yield ) -> net::awaitable< void >
    {
       auto owner = std::make_shared< int >( 0 );
@@ -576,6 +643,7 @@ namespace
       auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
       context.run();
       done.get();
+      check_already_cancelled();
       check_cancel_before_poll( false );
       check_cancel_before_poll( true );
       check_either();

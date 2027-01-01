@@ -115,7 +115,8 @@ For example, with Boost 1.92 and standalone Asio 1.38.2, define `BOOST_ASIO_ENAB
 ### Results and execution
 
 Await a temporary with `co_await make_task()`. For a named task, use `co_await std::move( op )`. Remove any existing socket registration before transferring a pending task.
-The operation takes ownership of the task. The result is `T`, including `void`. Both move-only types and non-default-constructible types such as [`result`](Result.md) work.
+The adapter takes ownership of the task when Asio initiates the operation. [Pre-existing cancellation](#cancellation-and-failure) can prevent that transfer.
+The result is `T`, including `void`. Both move-only types and non-default-constructible types such as [`result`](Result.md) work.
 Exceptions from the task or result extraction propagate at the await expression.
 Await individual attempts inside a taoPQ task. Direct awaiting in Asio applies only to tasks. The task's call operator is an implementation detail for Asio. Other completion tokens are unsupported.
 
@@ -128,10 +129,20 @@ Keep [borrowed data](Event-Loop.md#task-results-and-lifetime) alive and serializ
 
 ### Cancellation and failure
 
-The application controls deadlines. The driver checks for terminal Asio cancellation before each poll and before posting a continuation or starting a socket wait.
+By default, if the coroutine is already cancelled, Asio throws a system error with code `operation_aborted` before the adapter can move or poll the task.
+With `co_await std::move( op )`, you still own `op` if it remains in scope. With `co_await make_task()`, the temporary is destroyed during unwinding.
+Even an unpolled task can own a [pending query passed as an argument](Event-Loop.md#awaiting-operations). Destroying that task abandons the query and closes the connection.
+
+To allow an already cancelled coroutine to start a task, use `co_await boost::asio::this_coro::throw_if_cancelled( false )` or `co_await asio::this_coro::throw_if_cancelled( false )`.
+This leaves the coroutine's cancellation state intact. The driver receives new terminal cancellation requests, but Asio does not replay the earlier request.
+The setting also affects later awaits. Pass `true` to restore the default check.
+
+After ownership transfers, the driver checks for terminal Asio cancellation before each poll and before posting a continuation or starting a socket wait.
 Cancellation while a poll is queued takes effect before the task resumes. Cancellation at a check or during a wait abandons the task and reports Asio's `operation_aborted`.
+The error code alone does not tell you whether ownership transferred.
 Cancellation and other descriptor errors throw `boost::system::system_error` in Boost.Asio or `std::system_error` in standalone Asio.
-Cancellation cannot interrupt a running poll or [cancel a PostgreSQL command](Cancellation.md#choosing-a-cancellation-strategy). A completed operation can win a race with cancellation.
+
+The application controls deadlines. Cancellation cannot interrupt a running poll or [cancel a PostgreSQL command](Cancellation.md#choosing-a-cancellation-strategy). A completed operation can win a race with cancellation.
 
 Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop.
 If starting simultaneous read and write waits throws, the adapter releases the socket registration and ignores late completions.
