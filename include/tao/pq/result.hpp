@@ -9,6 +9,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -194,7 +195,7 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto iter() const&
       {
-         return internal::typed_rows< T >( *m_data, "result" );
+         return internal::typed_rows< T >( std::ranges::subrange( begin(), end() ), columns(), "result" );
       }
 
       template< result_type T >

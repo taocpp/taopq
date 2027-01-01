@@ -1074,6 +1074,9 @@ auto it = ids.begin();  // Keep ids and rows alive.
 // auto bad = rows.iter< int >().begin();
 ```
 
+For a borrowing view like `ids`, `ids.base()` returns a `std::ranges::subrange` of [result iterators](#row-and-field-iterators) by value.
+It yields rows without converting them. The subrange and its iterators can outlive `ids` while [an owner retains the original data](#copies-moves-and-assignment).
+
 #### Skipping conversions
 
 Skipping rows by position can avoid a conversion entirely. A filter on converted values must dereference the view to test each candidate and can convert a matching row again when you read it.

@@ -216,6 +216,7 @@ namespace
 
       const auto rows = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" );
       const auto users = rows.iter< example::user >();
+      static_assert( std::same_as< decltype( users.base() ), std::ranges::subrange< pq::result::const_iterator > > );
       TEST_ASSERT( ( users.size() == 2 ) && ( users.front().id == 1 ) && ( users.back().name == "Grace" ) );
       const auto pairs = rows.iter< std::pair< int, std::string > >();
       TEST_ASSERT( ( pairs[ 1 ].first == 2 ) && ( pairs[ 1 ].second == "Grace" ) );

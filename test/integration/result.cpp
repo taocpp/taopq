@@ -507,9 +507,11 @@ namespace
       const auto row = retained->at( 0 );
       const auto it = retained->begin();
       const auto typed = retained->iter< int >();
+      const auto base = retained->iter< int >().base();
       auto owner = retained;
       retained.reset();
       TEST_ASSERT( ( row.as< int >() == 42 ) && ( it->as< int >() == 42 ) && ( typed.front() == 42 ) );
+      TEST_ASSERT( ( base.size() == 1 ) && ( base.front().get( 0 ) == owner->get( 0, 0 ) ) );
       // None of the views keeps the native result alive.
       owner.reset();
       TEST_ASSERT( !observed.current && ( observed.destroyed == 2 ) );

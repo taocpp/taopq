@@ -801,12 +801,14 @@ If a PostgreSQL type uses one of these delimiters, use a custom conversion for t
 
 The concrete result iterator types and the return type of `rows.iter<T>()` for lvalue results have changed.
 Use `result::const_iterator`, `result::const_reverse_iterator` or `auto` for result iterators.
-The [typed view](Result.md#typed-iteration) now borrows the shared data. Keep the view itself alive and unchanged for its iterators.
+For a [borrowing typed view](Result.md#typed-iteration) such as `const auto view = rows.iter< int >();`, `view.base()` now returns a `std::ranges::subrange` of result iterators.
+`view.base().base()` no longer compiles. Use `rows` directly to access the result.
+Keep `view` alive and unchanged for [its typed iterators](Result.md#keeping-iterators-valid).
 
 > [!WARNING]
-> `const auto& base = rows.iter< int >().base().base();` still compiles, but `base` now refers to the shared data. Previously it referred to `rows` itself.
-> Reassigning `rows` leaves `base` dangling if it releases the last owner of the old data.
-> Use `const auto saved = rows;` to [retain the original data](Result.md#copies-moves-and-assignment), or use `rows` directly to access the replacement.
+> Reassigning `rows` leaves both `view` and any saved `view.base()` dangling if it releases the last owner of the original data.
+> To keep using either range, [retain the original data](Result.md#copies-moves-and-assignment) with `const auto saved = rows;` before reassignment.
+> To read the replacement, create a new view.
 
 For query results and blocking COPY readers, replace `iter<T, U, ...>()` with [`iter<std::tuple<T, U, ...>>()`](Result.md#typed-iteration).
 If you forward a parameter pack, preserve the single-type case. `iter<T>()` yields `T` and `iter<std::tuple<T>>()` yields a one-element tuple.
