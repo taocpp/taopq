@@ -158,7 +158,8 @@ For examples that require another framework, use a standalone project in
 and sources, including any wait helpers. The [Boost.Asio polling](../integration/boost_asio/CMakeLists.txt),
 [Boost.Asio task](../integration/boost_asio_task/CMakeLists.txt),
 [GLib](../integration/glib/CMakeLists.txt),
-[libevent](../integration/libevent/CMakeLists.txt), [libuv](../integration/libuv/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
+[libevent](../integration/libevent/CMakeLists.txt), [libuv](../integration/libuv/CMakeLists.txt),
+[libuv task](../integration/libuv_task/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
 directories can each be copied and built on their own. Find only the
 installed taoPQ package and the dependencies needed by that integration.
 Keep framework dependencies out of the parent build, presets and exported
@@ -185,7 +186,7 @@ call the [framework CI script](../.github/scripts/test-framework.sh) with
 mode under `build/<source-dir>` against the installation in
 `$RUNNER_TEMP/taopq`. Pass the project's executable name explicitly.
 
-- Use `database` for all examples and the Qt reuse test. This mode runs
+- Use `database` for all examples, the libuv task test and the Qt reuse test. This mode runs
   the executable through the [guarded launcher](../test/run_example.cmake).
 - Use `standalone` only for tests that need no database, such as the
   Boost.Asio, GLib, libevent and libuv socket tests.
@@ -236,6 +237,20 @@ when only writing is possible, then leave a byte unread across successive
 read waits to check rearming. Verify the borrowed socket still works after
 cleanup. The Asio test also checks peer hangup. The libuv test requires
 the loop to close cleanly after both readiness and expiry.
+
+The [libuv task test](../test/framework/libuv_task/task.cpp) exercises the example's
+`task<int>` driver against PostgreSQL. It checks SQL error propagation and
+connection reuse, then holds an advisory lock to force suspension through
+the deadline. Verify that the loop closes and abandonment closes the connection.
+With `TAOPQ_TEST_CONNECTION_STRING` set for a dedicated database, run
+
+```sh
+cmake -S test/framework/libuv_task -B build/libuv_task_test \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libuv_task_test
+cmake -DEXAMPLE="$PWD/build/libuv_task_test/libuv_task_test" \
+  -P test/run_example.cmake
+```
 
 For GLib, use a private `GMainContext` and the example's custom source.
 Switch to a different descriptor while the old one remains readable.

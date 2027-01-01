@@ -6,7 +6,8 @@ To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experiment
 
 Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
-Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. The Boost.Asio task adapter handles polling and socket waits for you. The other examples poll each attempt immediately and wait on its current socket interest whenever it needs I/O.
+Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. When driving an attempt or a [task](Event-Loop.md#composing-attempts-with-coroutines), poll immediately and wait on its current socket interest whenever it needs I/O.
+The Boost.Asio task adapter handles polling and socket waits for you.
 
 | Framework | Programming model | Event loop | Socket readiness | Deadline |
 |---|---|---|---|---|
@@ -15,6 +16,7 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 | [GLib](#glib) | Custom event source | `GMainLoop` | Unix descriptor on a `GSource` | Same source's ready time |
 | [libevent](#libevent) | One-shot callbacks | `event_base` | `EV_READ` and `EV_WRITE` | Same event's timeout |
 | [libuv](#libuv) | C callbacks | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
+| [libuv tasks](#libuv-task-example) | C callbacks driving a coroutine | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
 | [Qt](#qt) | Signals and slots | `QCoreApplication` | `QSocketNotifier` | `QTimer` and `QDeadlineTimer` |
 
 | Start reading | Operation state | Completion and errors | Cleanup |
@@ -24,6 +26,7 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 | [GLib `request::advance()`](../integration/glib/main.cpp) | Source callback data | Read the answer or rethrow after the loop returns | Source removal releases the request |
 | [libevent `request::advance()`](../integration/libevent/main.cpp) | Stack-allocated `request` | `run()` returns or rethrows after dispatch | Each callback frees its one-shot event before polling |
 | [libuv `request::advance()`](../integration/libuv/main.cpp) | `request` object | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
+| [libuv task `query()`](../integration/libuv_task/main.cpp) | taoPQ task frame | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
 | [Qt `Query::advance()`](../integration/qt/query.cpp) | `Query` object | `finished` or `failed` signal | Disable notifiers and reset before signaling |
 
 ## Build and run
@@ -198,6 +201,26 @@ Closing a [poll handle](https://docs.libuv.org/en/v1.x/poll.html) stops polling 
 On failure, the request saves the exception, stops polling and releases any pending attempt. After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows the exception.
 
 In an existing application, let the loop owner run and close the loop. Keep the request alive through cleanup and report errors without throwing through C callbacks.
+
+### libuv task example
+
+The [task project](../integration/libuv_task/CMakeLists.txt) also requires libuv 1.40 or newer and pkg-config.
+
+```sh
+cmake -S integration/libuv_task -B build/libuv_task \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libuv_task
+cmake -DEXAMPLE="$PWD/build/libuv_task/libuv_task" -P test/run_example.cmake
+```
+
+Compare [`query()` in the libuv example](../integration/libuv_task/main.cpp) with [the same coroutine in Boost.Asio](../integration/boost_asio_task/main.cpp).
+Both await connection setup and the query in a `tao::pq::task<int>`. You can add another statement to `query()` without changing the libuv callbacks.
+
+The [libuv driver](../integration/libuv_task/request.hpp) owns the task in `run()`. It calls `advance()` immediately and again on socket readiness or timeout.
+Each call stops the old watch before polling can change the socket. If the task is pending, the driver watches its current `interest()` and arms the timer for the remaining time.
+
+The driver and `query()` check the same deadline. A single poll can start both operations before libuv gets to run the timer.
+On timeout, `run()` drains the close callbacks and closes the loop before propagating the exception. [Abandoning the task](Event-Loop.md#task-deadlines-and-abandonment) can close the connection.
 
 ## Qt
 

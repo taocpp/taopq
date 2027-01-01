@@ -153,6 +153,11 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/libuv libuv_example database
 
+    - name: Build and run the libuv task example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/libuv_task libuv_task database
+
     - name: Build and run the standalone Qt example
       if: matrix.integrations
       timeout-minutes: 5
@@ -188,6 +193,11 @@ jobs:
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/libuv libuv_wait standalone
+
+    - name: Test libuv task errors and deadline cleanup
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/libuv_task libuv_task_test database
 
     - name: Test Qt query reuse from completion slots
       if: matrix.integrations

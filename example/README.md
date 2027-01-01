@@ -33,7 +33,8 @@
 | Use `stream_start()` and `poll_next()` alongside a COPY reader. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
 For Boost.Asio, compare [direct task awaits](../doc/Integrations.md#boostasio-task-example) (experimental) with [explicit polling](../doc/Integrations.md#boostasio).
-Other standalone projects cover [GLib](../doc/Integrations.md#glib), [libevent](../doc/Integrations.md#libevent), [libuv](../doc/Integrations.md#libuv) and [Qt](../doc/Integrations.md#qt).
+For libuv, compare [polling a coroutine task](../doc/Integrations.md#libuv-task-example) with [polling individual attempts](../doc/Integrations.md#libuv).
+Other standalone projects cover [GLib](../doc/Integrations.md#glib), [libevent](../doc/Integrations.md#libevent) and [Qt](../doc/Integrations.md#qt).
 
 ## Build and run
 
