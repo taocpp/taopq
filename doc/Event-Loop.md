@@ -144,7 +144,13 @@ Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-out
 
 ### Task results and lifetime
 
-Use `co_return` with a value that constructs `T`, or `co_return;` for `task<void>`.
+Use `co_return;` for `task<void>`. For `task<T>`, the returned value must construct `T`.
+You can return a `T` even if its move constructor is explicit. A value of a different type must also be implicitly convertible to `T`.
+For example, in a `task<std::string>`, copy a `std::string_view` with `co_return std::string( view );`.
+
+In a `task<bool>`, returning a flag of type `std::optional<bool>` directly fails to compile.
+Use `co_return flag.value_or( false );` to treat SQL NULL as false. To preserve SQL NULL, change the return type to `task<std::optional<bool>>` and use `co_return flag;`.
+
 Return an owning value such as `std::string`, `std::tuple<int, std::string>` or a [self-contained aggregate](#returning-an-aggregate) when converting a local query result.
 To borrow text, return the whole result with `task<result>` and `co_return r;`.
 The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).

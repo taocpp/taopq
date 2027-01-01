@@ -79,8 +79,13 @@ namespace tao::pq
       {
          std::optional< T > value;
 
+         // Moving T itself may require an explicit move constructor.
+         // clang-format off
          template< typename U = T >
-            requires std::constructible_from< T, U&& >
+            requires std::constructible_from< T, U&& > &&
+                     ( std::same_as< std::remove_cvref_t< U >, std::remove_cv_t< T > > ||
+                       std::convertible_to< U&&, T > )
+         // clang-format on
          void return_value( U&& result )
          {
             value.emplace( std::forward< U >( result ) );

@@ -69,7 +69,7 @@ namespace
 
    auto make_number() -> task< number >
    {
-      co_return 42;
+      co_return number( 42 );
    }
 
    auto empty() -> task< std::optional< int > >

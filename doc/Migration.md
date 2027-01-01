@@ -625,6 +625,12 @@ For example, replace `co_await writer.commit()` with `co_await writer.co_commit(
 
 Keep the existing names for synchronous calls, manual polling, `*_start()`, `insert()` and `insert_raw()`.
 
+### Coroutine return conversions
+
+When the value in [`co_return`](Event-Loop.md#task-results-and-lifetime) has a different type from the task result, it must now be implicitly convertible to that result type.
+Write explicit conversions at the return site. For example, in a `task<std::string>`, replace `co_return view;` with `co_return std::string( view );` for a `std::string_view`.
+If you returned an optional from a `task<bool>`, use `co_return value.has_value();` to preserve the previous presence check. An engaged optional containing `false` returned `true`.
+
 ### Coroutine result ownership
 
 Replace `task<row>`, `task<field>` and tasks returning borrowed conversions such as `task<std::string_view>` with an [owning task result](Event-Loop.md#task-results-and-lifetime).

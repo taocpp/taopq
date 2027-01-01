@@ -54,6 +54,11 @@ namespace
    template< typename T >
    concept valid_result = requires { typename task< T >; };
 
+   template< typename T, typename U >
+   concept returnable = requires( typename task< T >::promise_type& promise, U&& arg ) {
+      promise.return_value( std::forward< U >( arg ) );
+   };
+
    template< typename A >
    concept accepted = requires( task< void >::promise_type& promise, A&& op ) {
       promise.await_transform( std::forward< A >( op ) );
@@ -185,7 +190,7 @@ namespace
       {}
 
       value( const value& ) = delete;
-      value( value&& ) noexcept = default;
+      explicit value( value&& ) noexcept = default;
       void operator=( const value& ) = delete;
       void operator=( value&& ) = delete;
       ~value() = default;
@@ -197,6 +202,13 @@ namespace
    static_assert( valid_result< value > );
    static_assert( !valid_result< over_aligned > );
    static_assert( valid_result< std::unique_ptr< over_aligned > > );
+
+   static_assert( returnable< value, value > && !returnable< value, int > );
+   static_assert( !returnable< value, value& > );
+   static_assert( returnable< bool, bool > && !returnable< bool, std::optional< bool > > );
+   static_assert( returnable< std::optional< bool >, bool > );
+   static_assert( returnable< std::string, const char* > && !returnable< std::string, std::string_view > );
+   static_assert( !returnable< std::vector< int >, int > );
 
    auto answer() -> task< value >
    {
