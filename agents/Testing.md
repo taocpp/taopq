@@ -70,8 +70,14 @@ and configuration. Rerun checks invalidated by later edits or new evidence.
 - **Documentation and examples** — Check affected navigation and snippets
   in context. Where practical, test changed commands and compile and run
   affected complete examples under the stated prerequisites.
-- **Compatibility assessments** — Build and run representative unchanged
+- **Compatibility assessments** — Follow the
+  [compatibility policy](../doc/Development.md#compatibility).
+  Build and run representative unchanged
   clients from a prior release, including generic code and customizations.
+  Check supported calls, documented behavior and guaranteed return types.
+  For unspecified types, test their documented properties, operations and
+  relationships with other types. Require exact function types, addressability
+  or selection of a particular overload only where explicitly guaranteed.
 - **Performance** — Use deterministic tests for allocation and round-trip
   guarantees. Show work avoided through analysis or instrumentation.
   Verify speedups separately with repeated optimized runs against equivalent
