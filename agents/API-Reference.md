@@ -5,8 +5,9 @@
 Apply these guidelines to the API index and reference entries, including
 those in mixed chapters. Check each contract against the public headers,
 implementation and tests. Distinguish taoPQ guarantees from implementation
-details and PostgreSQL or libpq behavior. Resolve new commitments with the
-maintainer before publishing them.
+details and PostgreSQL or libpq behavior. Follow the
+[compatibility policy](../doc/Development.md#compatibility). Resolve new
+commitments with the maintainer before publishing them.
 
 ## Reference layout
 
@@ -44,6 +45,10 @@ or subsections for [transaction outcomes](../doc/Transaction.md#committing-a-tra
   Explain pending work, completion, cancellation and abandonment.
 - **Return value** — Cover special cases. State what the operation and its
   result borrow, copy, retain or consume. Define lifetimes and invalidation.
+  Mark unspecified return types explicitly. Describe their guaranteed
+  properties, supported operations and relationships with other types.
+  Neither `auto` nor an internal type name alone implies an unspecified
+  return type.
 - **Exceptions** — Name operation-specific exceptions and their triggers.
   Use exception families and shared rules where they precisely describe
   what can reach the caller. Identify sources of propagated exceptions,
@@ -75,6 +80,9 @@ exceptions explicitly. Preserve scope in summaries and examples.
   including deleted ones. Preserve attributes, template parameters, constraints,
   defaults, `explicit`, `constexpr`, cv- and ref-qualifiers and exception
   specifications. Explain deduced return types and conditional `noexcept`.
+- For functions intended for use through pointers, document the guaranteed
+  function or member function pointer types. Showing an exact declaration
+  does not by itself guarantee the function's type or addressability.
 - Retain internal names in exact declarations. Explain constraints and
   overload selection in public terms, linking to the relevant concepts
   and customization requirements. Internal names remain implementation details.
