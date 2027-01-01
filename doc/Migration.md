@@ -684,9 +684,16 @@ Keep the existing names for synchronous calls, manual polling, `*_start()`, `ins
 
 ### Coroutine return conversions
 
-When the value in [`co_return`](Event-Loop.md#returning-values) has a different type from the task result, it must now be implicitly convertible to that result type.
-Write explicit conversions at the return site. For example, in a `task<std::string>`, replace `co_return view;` with `co_return std::string( view );` for a `std::string_view`.
-If you returned an optional from a `task<bool>`, use `co_return value.has_value();` to preserve the previous presence check. An engaged optional containing `false` returned `true`.
+In a `task<T>`, [`co_return expr;`](Event-Loop.md#returning-values) now passes `expr` to a by-value parameter of type `T`.
+Earlier revisions constructed the stored result directly from `expr`. Check constructor selection even if the code still compiles.
+
+- If `T` has both `T(long)` and `explicit T(int)`, `co_return 1;` now selects `T(long)`. Write `co_return T( 1 );` to keep using `T(int)`.
+- If `T` has an explicit move constructor, `co_return x;` for a local `T x` can now copy or fail to compile. Use `co_return T( std::move( x ) );` to move explicitly.
+- In a `task<std::string>`, replace `co_return view;` with `co_return std::string( view );` for a `std::string_view`.
+- If you returned an optional from a `task<bool>`, use `co_return value.has_value();` to preserve the previous presence check. An engaged optional containing `false` returned `true`.
+
+Returning a local or converting to `T` can introduce an extra move into result storage.
+If that move can throw, check [exception handling](Event-Loop.md#exceptions-and-recovery) around `co_return` as well as in the caller.
 
 ### Coroutine result ownership
 

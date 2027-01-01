@@ -179,8 +179,9 @@ namespace
    static_assert( !valid_result< over_aligned > );
    static_assert( valid_result< std::unique_ptr< over_aligned > > );
 
-   static_assert( returnable< value, value > && !returnable< value, int > );
-   static_assert( !returnable< value, value& > );
+   // Forwarding an existing value needs an implicit move or copy. A prvalue works in answer().
+   static_assert( !returnable< value, value > && !returnable< value, value& > );
+   static_assert( !returnable< value, int > );
    static_assert( returnable< bool, bool > && !returnable< bool, std::optional< bool > > );
    static_assert( returnable< std::optional< bool >, bool > );
    static_assert( returnable< std::string, const char* > && !returnable< std::string, std::string_view > );
@@ -189,6 +190,43 @@ namespace
    auto answer() -> task< value >
    {
       co_return value( 42 );
+   }
+
+   struct converted
+   {
+      int n;
+
+      explicit( false ) converted( long ) noexcept
+         : n( 1 )
+      {}
+
+      explicit converted( int ) noexcept
+         : n( 2 )
+      {}
+   };
+
+   auto convert() -> task< converted >
+   {
+      co_return 1;
+   }
+
+   struct flags
+   {
+      unsigned active : 1;
+   };
+
+   auto active( flags f ) -> task< bool >
+   {
+      co_return f.active;
+   }
+
+   void check_conversions()
+   {
+      auto op = convert();
+      const auto result = op.poll();
+      TEST_ASSERT( result && ( result->n == 1 ) );
+      auto flag = active( { 1 } );
+      TEST_ASSERT( flag.poll() == true );
    }
 
    auto compose( int& i ) -> task< int >
@@ -328,6 +366,16 @@ namespace
       }
    }
 
+   auto recover_return( const int moves ) -> task< internal::task_value >
+   {
+      try {
+         co_return moves;
+      }
+      catch( const internal::move_failure& ) {
+         co_return 1;
+      }
+   }
+
    auto reenter( task< void >*& self ) -> task< void >
    {
       inactive( *self );
@@ -336,6 +384,7 @@ namespace
 
    void run()
    {
+      check_conversions();
       check_lifetime();
       check_steps();
       auto owner = std::make_shared< int >( 0 );
@@ -347,7 +396,11 @@ namespace
       auto recovered = recover();
       TEST_ASSERT( recovered.poll() == 42 );
 
-      auto throwing = internal::make_value( 0 );
+      // Only a failure moving into the promise can be caught around co_return.
+      auto caught = recover_return( -1 );
+      const auto fallback = caught.poll();
+      TEST_ASSERT( fallback && ( fallback->remaining == 0 ) );
+      auto throwing = recover_return( 0 );
       expect< internal::move_failure >( [ & ] { return throwing.poll(); } );
       inactive( throwing );
 
@@ -356,7 +409,7 @@ namespace
          auto parent = internal::recover_extraction( internal::make_value( moves ) );
          TEST_ASSERT( parent.poll() == true );
       }
-      auto success = internal::recover_extraction( internal::make_value( 10 ) );
+      auto success = internal::recover_extraction( internal::make_value( 3 ) );
       TEST_ASSERT( success.poll() == false );
 
       task< void >* self = nullptr;

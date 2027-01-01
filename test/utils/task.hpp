@@ -22,9 +22,9 @@ namespace tao::pq::internal
       // Delivery may allocate storage, but T need not support new T.
       static auto operator new( std::size_t ) -> void* = delete;
 
-      // Construct directly in the promise so the first move happens in poll().
-      explicit( false ) task_value( const int n ) noexcept
-         : remaining( n )
+      // Allow the move into the promise so that zero fails on extraction in poll().
+      explicit( false ) task_value( const int moves_after_return ) noexcept
+         : remaining( moves_after_return + 1 )
       {}
 
       task_value( const task_value& ) = delete;

@@ -199,9 +199,13 @@ Even the first use can occur after the coroutine call returns. In the example, `
 
 #### Returning values
 
-Use `co_return;` for `task<void>`. For `task<T>`, the returned value must construct `T`.
-You can return a `T` even if its move constructor is explicit. A value of a different type must also be implicitly convertible to `T`.
-For example, in a `task<std::string>`, copy a `std::string_view` with `co_return std::string( view );`.
+Use `co_return;` for `task<void>`. In a `task<T>`, `co_return expr;` passes `expr` to a by-value parameter of type `T`.
+The same implicit conversions apply as in `return expr;` from a function returning `T`.
+Write explicit conversions at the return site. For example, in a `task<std::string>`, copy a `std::string_view` with `co_return std::string( view );`.
+
+The task then moves the parameter into result storage. This step can use an explicit move constructor.
+If `T` has an explicit move constructor, `co_return T( args... );` initializes the parameter directly, but `co_return x;` for a local `T x` can copy or fail to compile.
+Write `co_return T( std::move( x ) );` to move explicitly in that case.
 
 In a `task<bool>`, returning a flag of type `std::optional<bool>` directly fails to compile.
 Use `co_return flag.value_or( false );` to treat SQL NULL as false. To preserve SQL NULL, change the return type to `task<std::optional<bool>>` and use `co_return flag;`.
@@ -279,6 +283,8 @@ Changing `name` to `std::string_view` would still compile, but the member would 
 
 Frame allocation and parameter construction can throw at the coroutine call.
 An awaited operation's failure throws at the `co_await` expression, even after suspension.
+A `try` block around `co_return` can catch exceptions from converting or storing the result.
+The polling call moves the stored result out after the coroutine body has finished.
 An uncaught exception propagates from the polling call. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
 
 To roll back after a failed query, save the exception and await rollback **outside** the `catch` block. C++ forbids `co_await` in a handler.
