@@ -20,6 +20,13 @@ namespace
 {
    using namespace std::chrono_literals;
 
+   void run_and_process_pending_events( QEventLoop& loop )
+   {
+      loop.exec();
+      // Destroying the runner would cancel queued callbacks and hide a second signal.
+      QCoreApplication::processEvents();
+   }
+
    auto connect_and_yield( std::string info ) -> tao::pq::task< int >
    {
       const auto c = co_await tao::pq::connection::connect_start( info );
@@ -38,7 +45,7 @@ namespace
          ++completions;
          loop.quit();
       } );
-      loop.exec();
+      run_and_process_pending_events( loop );
       TEST_ASSERT( completions == 1 );
    }
 
@@ -53,7 +60,7 @@ namespace
          ++failures;
          loop.quit();
       } );
-      loop.exec();
+      run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
    }
 
@@ -83,6 +90,7 @@ namespace
       }
       QCoreApplication::processEvents();
       TEST_ASSERT( phase == 1 );
+      TEST_ASSERT( completions == 1 );
    }
 
    auto nested_loop( tao::pq::connection& c, bool& nested_loop_exited ) -> tao::pq::task< int >
@@ -116,7 +124,7 @@ namespace
       QCoreApplication::processEvents();
       TEST_ASSERT( !c.is_idle() );
       blocker->rollback();
-      loop.exec();
+      run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
       TEST_ASSERT( c.is_idle() && ( c.execute( "SELECT 42" ).as< int >() == 42 ) );
    }
@@ -137,7 +145,7 @@ namespace
          ++failures;
          loop.quit();
       } );
-      loop.exec();
+      run_and_process_pending_events( loop );
       TEST_ASSERT( failures == 1 );
       blocker->rollback();
    }

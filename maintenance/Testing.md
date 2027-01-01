@@ -241,6 +241,7 @@ to `run()` and checks that expiry prevents the first poll.
 The [Qt test](../test/framework/qt_task/task.cpp)
 uses the same [database operations](../test/framework/task_queries.hpp) and
 checks the completion signals and destruction of a pending runner by its parent.
+It processes queued callbacks while the runner is still alive to catch duplicate completion signals.
 It also yields between connecting and submitting a query to exercise session ownership across turns.
 Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
 across two consecutive yields, an advisory-lock wait and another yield.
