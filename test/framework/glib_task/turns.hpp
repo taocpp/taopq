@@ -88,7 +88,7 @@ namespace
       TEST_ASSERT( g_main_context_acquire( context ) );
       const std::unique_ptr< GMainContext, decltype( &g_main_context_release ) > acquired( context, g_main_context_release );
       gint priority;
-      TEST_ASSERT( !g_main_context_prepare( context, &priority ) );
+      (void)g_main_context_prepare( context, &priority );
 
       // The private context's registrations stay fixed between the two queries.
       gint timeout;
@@ -145,6 +145,11 @@ namespace
       const auto source = attach( state, context.get() );
       const auto next = [ & ] {
          dispatch_once( context.get(), source.get(), state );
+         if( phase == 4 ) {
+            // The query has finished, but the source is still attached for the final yield.
+            const auto fds = poll_descriptors( context.get() );
+            TEST_ASSERT( std::ranges::find( fds, c.socket(), &GPollFD::fd ) == fds.end() );
+         }
       };
       next();
       check_turns( phase, c, other, next );

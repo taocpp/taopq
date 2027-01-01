@@ -270,9 +270,11 @@ For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
   triggers dispatch and that the destroy notifier runs on completion,
   timeout and explicit source destruction.
 - In the [task test](../test/framework/glib_task/turns.hpp), check that an
-  expired deadline prevents the first poll. For the socket switch, hold
-  back each result with an advisory lock. Server messages can still make
-  the socket readable. Use `g_main_context_query()` to check the registered
+  expired deadline prevents the first poll. Use `g_main_context_query()`
+  to inspect socket watches. At the yield after the blocked query finishes,
+  verify that the source remains attached without the query's socket.
+  For the socket switch, hold back each result with an advisory lock.
+  Server messages can still make the socket readable. Check the registered
   socket and directions against the task's interest and verify that the
   other database socket is absent. Check that the source's ready time
   equals the original deadline at both waits and let both queries finish.
