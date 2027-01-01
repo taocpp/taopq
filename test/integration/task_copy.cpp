@@ -138,15 +138,21 @@ namespace
       co_return co_await reader.co_get_row();
    }
 
-   void check_pending_read( connection& c, connection& other )
+   auto start_blocked_reader( connection& c, transaction& blocker )
    {
-      const auto blocker = other.transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
+      blocker.execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
       // Force the server to send the first row before it waits on the second.
       auto reader = table_reader::start( c.direct(), "COPY (SELECT repeat('x', 65536) UNION ALL "
                                                      "SELECT 'last' FROM pg_advisory_xact_lock(17424, pg_backend_pid())) TO STDOUT" );
       TEST_ASSERT( complete_attempt( reader ) );
       TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() );
+      return reader;
+   }
+
+   void check_pending_read( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      auto reader = start_blocked_reader( c, *blocker );
       {
          auto op = read_one( reader );
          TEST_ASSERT( !op.poll() && !reader.has_row() );
@@ -160,6 +166,32 @@ namespace
       TEST_ASSERT( complete_attempt( read_one( reader ) ) && ( reader.row().as< std::string >() == "last" ) );
       TEST_ASSERT( !complete_attempt( read_one( reader ) ) && c.is_idle() );
       expect( [ & ] { return complete_attempt( read_one( reader ) ); } );
+   }
+
+   auto read_owned( nonblocking_table_reader reader ) -> task< bool >
+   {
+      co_return co_await reader.co_get_row();
+   }
+
+   auto yield_once() -> task< bool >
+   {
+      co_await yield();
+      co_return true;
+   }
+
+   void check_pending_assignment( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      auto op = read_owned( start_blocked_reader( c, *blocker ) );
+      TEST_ASSERT( op.poll( stop_on_yield ).waiting() && op.interest().read );
+      auto replacement = yield_once();
+      TEST_ASSERT( replacement.poll( stop_on_yield ).yielded() );
+      TEST_ASSERT( c.is_open() );
+      op = std::move( replacement );
+      TEST_ASSERT( !c.is_open() );
+      expect( [ & ] { return replacement.poll(); } );  // NOLINT(bugprone-use-after-move)
+      TEST_ASSERT( op.poll( stop_on_yield ).value() );
+      blocker->rollback();
    }
 
    void run()
@@ -176,7 +208,9 @@ namespace
       TEST_ASSERT( complete_attempt( check_errors( *c ) ) );
       TEST_ASSERT( complete_attempt( recover_startup( *c ) ) == 1 );
       TEST_ASSERT( c->is_idle() );
-      check_pending_read( *c, *connection::create( info ) );
+      const auto other = connection::create( info );
+      check_pending_read( *c, *other );
+      check_pending_assignment( *c, *other );
    }
 
 }  // namespace

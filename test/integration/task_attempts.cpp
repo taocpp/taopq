@@ -346,6 +346,57 @@ namespace
       expect( [ & ] { return failing.interest(); } );
    }
 
+   void check_cancellation( connection& c, connection& other )
+   {
+      const auto pid = c.backend_pid();
+      const auto blocker = hold_query( c, other );
+      const auto tr = complete_attempt( c.transaction_start() );
+      auto query = tr->execute_start( "SELECT pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      auto handle = query.make_cancel_handle();
+      auto op = receive( std::move( query ) );
+      TEST_ASSERT( !op.poll() && !op.interest().write );
+
+      // Wait until the backend is executing the query before sending cancellation.
+      constexpr auto waiting = "SELECT EXISTS (SELECT FROM pg_locks "
+                               "WHERE pid=$1 AND locktype='advisory' AND NOT granted)";
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !blocker->execute( waiting, pid ).as< bool >() ) {
+         if( PQgetCurrentTimeUSec() >= deadline ) {
+            TEST_FAILED;
+         }
+      }
+      TEST_ASSERT( complete_attempt( dispatch( std::move( handle ) ) ) );
+      internal::wait_for_interest( op.interest(), deadline );
+      try {
+         (void)complete_attempt( op );
+         TEST_FAILED;
+      }
+      catch( const query_canceled& e ) {
+         TEST_ASSERT( e.sqlstate == "57014" );
+      }
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT pg_backend_pid()" ) ).as< int >() == pid );
+      blocker->rollback();
+   }
+
+   void check_interest_failure( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto op = nested( yielding_query( c ) );
+      TEST_ASSERT( !op.poll() );
+      TEST_ASSERT( op.interest().socket == c.socket() );
+      c.close();
+      // A failed observation leaves the child pending until poll() reports the failure.
+      expect< connection_error >( [ & ] { return op.interest(); } );
+      expect< connection_error >( [ & ] { return op.interest(); } );
+      expect< connection_error >( [ & ] { return op.poll(); } );
+      expect( [ & ] { return op.interest(); } );
+      expect( [ & ] { return op.poll(); } );
+      blocker->rollback();
+   }
+
    void check_abandonment( connection& c, connection& other )
    {
       const auto blocker = hold_query( c, other );
@@ -403,8 +454,9 @@ namespace
       check_socket_switch( *c, *other, *connection::create( info ) );
       check_extraction( *c, *other );
       check_failure( *c, *other );
+      check_cancellation( *c, *other );
+      check_interest_failure( *connection::create( info ), *other );
       check_abandonment( *c, *other );
-      TEST_ASSERT( complete_attempt( dispatch( other->make_cancel_handle() ) ) );
       check_commit_outcome( *connection::create( info ) );
    }
 
