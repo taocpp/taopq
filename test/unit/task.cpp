@@ -222,6 +222,7 @@ namespace
 
    void check_conversions()
    {
+      TEST_ASSERT( internal::complete_attempt( answer() ).n == 42 );
       auto op = convert();
       const auto result = op.poll();
       TEST_ASSERT( result && ( result->n == 1 ) );

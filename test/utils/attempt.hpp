@@ -35,7 +35,8 @@ namespace tao::pq::internal
       while( true ) {
          if( auto value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
-               return std::move( *value );
+               using value_type = typename decltype( value )::value_type;
+               return value_type( std::move( *value ) );
             }
             else {
                return value;

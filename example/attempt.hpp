@@ -51,7 +51,8 @@ namespace
          // An attempt can finish on the first poll without a socket wait.
          if( auto value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
-               return std::move( *value );
+               using value_type = typename decltype( value )::value_type;
+               return value_type( std::move( *value ) );
             }
             else {
                return value;
