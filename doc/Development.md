@@ -116,6 +116,19 @@ From 1.0, taoPQ preserves source, behavioral and build compatibility within each
 This covers public headers, APIs, customization points, version macros and documented build interfaces.
 
 Documented public requirements and guarantees are commitments. Stronger preconditions, weaker guarantees, higher minimum requirements and dropped support break compatibility, even through documentation alone.
+
+Calls that meet the documented requirements, including calls in generic code, must remain valid and preserve their documented semantics.
+Return types are guaranteed unless documented as unspecified. For unspecified types, callers can rely on documented properties, operations and relationships with other types.
+
+Signatures and overload sets may change within these limits. Compatibility covers taking a function's address, relying on its exact type or selecting a specific overload only where explicitly guaranteed.
+For functions intended for use through pointers, the API reference specifies the guaranteed function or member function pointer types.
+
+taoPQ may strengthen guarantees, for example by adding `noexcept` to a non-virtual function or adding `constexpr`, while preserving supported uses and documented behavior.
+Unless explicitly guaranteed, callers cannot rely on the absence of these properties.
+
+New warnings, including those from `[[nodiscard]]` or `[[deprecated]]`, may cause builds that treat warnings as errors to fail. Such warnings do not break compatibility.
+[Versioning](#versioning) governs when features and deprecations may be introduced.
+
 Internal headers and `tao::pq::internal` are excluded. Transitive includes and exact diagnostic wording can change unless guaranteed.
 The headers under `tao/pq/experimental/`, including [direct Asio awaits](Integrations.md#awaiting-tasks-in-asio) and [task groups](Task-Groups.md), are also excluded. These integrations can change or stop working in any release of taoPQ or the framework.
 
