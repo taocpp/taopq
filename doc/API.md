@@ -285,7 +285,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Waiting for I/O
 
-`connection.hpp` · `socket_interest.hpp` · `poll.hpp`
+`connection.hpp` · `socket_interest.hpp` · `poll.hpp` · `task.hpp`
 
 | Purpose | Public names |
 |---|---|
@@ -295,6 +295,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Run a query without blocking | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Drive query I/O manually | [`socket`, `try_flush`, `consume_input`](Event-Loop.md#manual-socket-operations) · [`try_get_result`](Transaction.md#nonblocking-result-retrieval) |
 | Poll an attempt | [`socket_interest`, `interest`](Event-Loop.md#socket-interest) · [`poll`](Event-Loop.md#polling-an-attempt) |
+| Compose attempts with coroutines | [`task<T>`, `task<void>`](Event-Loop.md#composing-attempts-with-coroutines) |
 | Choose a poller | [`poll::callback`, `poll::status`](Callbacks.md#customizable-poll-callback) |
 | Configure polling | [`poll_callback`, `set_poll_callback`, `reset_poll_callback`](Callbacks.md#customizable-poll-callback) |
 

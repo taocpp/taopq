@@ -3,6 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
+- [Compose attempts with coroutines](#composing-attempts-with-coroutines) to poll a sequence of operations as one task.
 - [Stream a query](#streaming-a-query) with `poll_next()` to receive one chunk at a time.
 - [Drive a query manually](#driving-a-query) for [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
@@ -85,6 +86,117 @@ For COPY, use the [nonblocking transfer handles](Nonblocking-COPY.md). An unexpe
 
 Destroying or overwriting a pending attempt closes the connection without waiting. A [transport failure](Error-Handling.md#transport-failures) also closes it. If the server already reported a SQL error, its diagnostics take precedence.
 Losing the response does not tell you whether an autocommit write took effect. See [attempt lifetime](#attempt-lifetime) and [cancellation](Cancellation.md#query-cancellation).
+
+## Composing attempts with coroutines
+
+Use `tao::pq::task<T>` to write a sequence of operations as one pollable attempt.
+Include `<tao/pq/task.hpp>` explicitly. The task needs no scheduler or event loop library.
+
+```c++
+#include <string>
+
+#include <tao/pq.hpp>
+#include <tao/pq/task.hpp>
+
+auto answer( tao::pq::connection& c ) -> tao::pq::task< int >
+{
+   const auto r = co_await c.execute_start(
+      "SELECT $1::integer + $2", 19, 23 );
+   co_return r.as< int >();
+}
+
+auto run( std::string info ) -> tao::pq::task< int >
+{
+   const auto c = co_await tao::pq::connection::connect_start( info );
+   co_return co_await answer( *c );
+}
+```
+
+Call `auto op = run( info );` and [poll the task](#polling-an-attempt) like any other attempt.
+The first `op.poll()` starts the body. Each poll runs on the calling thread through all immediately completed operations, including nested tasks.
+When a child needs I/O, `poll()` returns pending. Read a fresh `op.interest()` for the innermost child each time.
+On success, this example returns an optional containing `42`.
+
+### Awaiting operations
+
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue.
+Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
+Remove any socket registration first. The operation continues from its current state.
+
+| [Start function](#start-functions) or task | Value of `co_await` |
+|---|---|
+| `connect_start`, `connection_start` | `std::shared_ptr<connection>` |
+| `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
+| `execute_start`, `describe_start` | `result` |
+| `prepare_start` | `prepared` |
+| `commit_start`, `rollback_start`, `cancel_start` | `void` |
+| `task<T>` | `T`, including `void` |
+
+Only these operations are supported. Drive streams, COPY and concurrent operations separately.
+Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-outcomes). You still need the original query response.
+
+### Task results and lifetime
+
+Use `co_return` with a value that constructs `T`, or `co_return;` for `task<void>`.
+A non-void `T` must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
+Move-only types are supported. References are excluded.
+
+| Task | Pending | Successful `poll()` |
+|---|---|---|
+| `task<T>` | `std::nullopt` | Engaged `std::optional<T>` |
+| `task<void>` | `false` | `true` |
+
+For example, a completed `task<bool>` can return an engaged optional containing `false`.
+For `task<std::optional<int>>`, only the outer optional reports completion.
+
+<details class="custom-block details">
+<summary>Task declarations</summary>
+
+```c++
+template< internal::task_result T >
+class [[nodiscard]] task final
+{
+public:
+   task( const task& ) = delete;
+   auto operator=( const task& ) -> task& = delete;
+   task( task&& ) noexcept;
+   auto operator=( task&& ) noexcept -> task&;
+   ~task();
+
+   [[nodiscard]] auto poll()
+      -> std::conditional_t< std::same_as< T, void >,
+                             bool, std::optional< T > >;
+   [[nodiscard]] auto interest() const -> socket_interest;
+};
+```
+
+</details>
+
+The coroutine frame holds by-value parameters. Keep borrowed data, including reference arguments, view storage, the object behind `this` and any capturing lambda's closure, alive and valid through their last use.
+Even the first use can occur after the coroutine call returns. In the example, `run()` keeps the connection alive while `answer()` borrows it.
+Never return a view into storage destroyed with the frame.
+
+Follow the [attempt lifetime rules](#attempt-lifetime). Move a task only between calls.
+Recursive polling throws `std::logic_error` and leaves the outer poll in control.
+Call `interest()` only between a pending poll and the next poll. Otherwise it throws `std::logic_error`.
+An exception from the child's `interest()` leaves the task pending.
+
+Frame allocation and parameter construction can throw at the coroutine call.
+An awaited operation's failure throws at the `co_await` expression, even after suspension.
+An uncaught exception propagates from `poll()`. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
+
+### Task deadlines and abandonment
+
+The caller controls waits and [deadlines](Timeouts.md#deadlines-in-an-event-loop).
+Check the deadline inside the coroutine before each start call. A single poll can submit several commands, and a start call can submit before `co_await` takes control.
+
+Destroying or overwriting an unfinished task destroys its frame without resuming the body.
+This abandons any pending child under that operation's rules and can close the connection.
+The task makes no cancellation request. Destructors of objects in the frame still run and can block.
+
+> [!WARNING]
+> Abandoning a task during a write does not establish whether the write took effect.
+> If you must [report a commit outcome on expiry](#handling-an-in-flight-commit), keep the transaction and drive `commit_start()` outside the task. Destroying a task cannot report that outcome.
 
 ## Streaming a query
 

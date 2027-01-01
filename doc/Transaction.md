@@ -874,7 +874,7 @@ The temporary tables belong to the session that created them before the retry lo
 
 ### Options and ownership
 
-Include `<tao/pq.hpp>` for the complete API. The options aggregate is also available in `<tao/pq/transaction_retry_options.hpp>`.
+Include `<tao/pq.hpp>` for the complete retry API. The options aggregate is also available in `<tao/pq/transaction_retry_options.hpp>`.
 
 Pass `transaction_retry_options` as the second argument or omit it to use all defaults.
 

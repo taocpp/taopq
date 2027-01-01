@@ -2,7 +2,8 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Use `#include <tao/pq.hpp>` for the public API and all built-in conversions.
+Use `#include <tao/pq.hpp>` for the standard operations and all built-in conversions.
+For [coroutine tasks](Event-Loop.md#composing-attempts-with-coroutines), also include `<tao/pq/task.hpp>`.
 Link [`taocpp::taopq`](Installation.md#using-the-installed-package) for the source and generated include directories.
 
 [Check the version](#version-macros) · [Choose individual headers](#choosing-headers) · [Customize conversions](#customizing-taopq)
@@ -29,7 +30,8 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 
 | What you need | Headers |
 |---|---|
-| Complete API | `<tao/pq.hpp>` |
+| Standard operations and built-in conversions | `<tao/pq.hpp>` |
+| [Coroutine tasks](Event-Loop.md#composing-attempts-with-coroutines) | `<tao/pq/task.hpp>` |
 | Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
 | [Transaction settings](Connection.md#creating-a-database-transaction) and [retry options](Transaction.md#options-and-ownership) | `<tao/pq/transaction_options.hpp>`, `<tao/pq/transaction_retry_options.hpp>` |
 | Nonblocking queries | `<tao/pq/query_attempt.hpp>`, `<tao/pq/query_stream.hpp>` |

@@ -84,6 +84,7 @@ taopq_add_tests(unit
   table_field_header
   table_reader_header
   table_row_header
+  task
   text_type
 )
 
@@ -145,6 +146,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     sql_diagnostics
     table_reader
     table_writer
+    task_attempts
     text_input
     traits
     transaction

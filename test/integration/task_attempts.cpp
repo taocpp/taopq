@@ -1,0 +1,161 @@
+// Copyright (c) 2027 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/attempt.hpp"
+#include "utils/expect.hpp"
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <memory>
+#include <string>
+#include <utility>
+
+#include <tao/pq.hpp>
+#include <tao/pq/task.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+   using internal::complete_attempt;
+   using internal::expect;
+
+   auto connect( std::string info ) -> task< std::shared_ptr< connection > >
+   {
+      co_return co_await connection::connect_start( info );
+   }
+
+   auto prepared_query( connection& c ) -> task< int >
+   {
+      const auto id = co_await c.prepare_start( "answer", "SELECT $1::integer + $2" );
+      const auto description = co_await c.describe_start( id );
+      TEST_ASSERT( description.parameters() == 2 );
+      const auto tr = co_await c.transaction_start();
+      const auto child = co_await tr->subtransaction_start();
+      co_await child->rollback_start();
+      const auto r = co_await tr->execute_start( id, 19, 23 );
+      co_await tr->commit_start();
+      co_await c.deallocate_start( id );
+      co_return r.as< int >();
+   }
+
+   auto checkout( connection_pool& pool ) -> task< int >
+   {
+      const auto c = co_await pool.connection_start();
+      co_return co_await prepared_query( *c );
+   }
+
+   auto dispatch( cancel_handle handle ) -> task< void >
+   {
+      co_await handle.cancel_start();
+   }
+
+   auto receive( query_attempt op ) -> task< result >
+   {
+      co_return co_await std::move( op );
+   }
+
+   auto nested( task< result > child ) -> task< int >
+   {
+      try {
+         const auto r = co_await std::move( child );
+         co_return r.as< int >();
+      }
+      catch( const sql_error& e ) {
+         TEST_ASSERT( e.sqlstate == "22012" );
+      }
+      co_return -1;
+   }
+
+   auto hold_query( const connection& c, connection& other )
+   {
+      // Hold the response back independently of client and server timing.
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
+      return blocker;
+   }
+
+   void check_pending( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto query = c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      TEST_ASSERT( !query.poll() );
+      auto child = receive( std::move( query ) );
+      TEST_ASSERT( !child.poll() );
+      auto op = nested( std::move( child ) );
+      TEST_ASSERT( !op.poll() );
+      const auto interest = op.interest();
+      TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
+      auto moved = std::move( op );
+      expect( [ & ] { return op.interest(); } );  // NOLINT(bugprone-use-after-move)
+      TEST_ASSERT( moved.interest().socket == interest.socket );
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( moved ) == 42 );
+      expect( [ & ] { return moved.poll(); } );
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void check_failure( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto op = nested( receive( c.execute_start( "SELECT 1 / (pg_backend_pid() - pg_backend_pid()) FROM pg_advisory_xact_lock(17424, pg_backend_pid())" ) ) );
+      TEST_ASSERT( !op.poll() );
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( op ) == -1 );
+      TEST_ASSERT( c.is_idle() );
+
+      auto failing = receive( c.execute_start( "SELECT 1 / 0" ) );
+      expect< division_by_zero >( [ & ] { return complete_attempt( failing ); } );
+      expect( [ & ] { return failing.interest(); } );
+   }
+
+   void check_abandonment( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      {
+         auto op = nested( receive( c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" ) ) );
+         TEST_ASSERT( !op.poll() );
+      }
+      TEST_ASSERT( !c.is_open() );
+      blocker->rollback();
+   }
+
+   auto finish( transaction_finish_attempt op ) -> task< void >
+   {
+      co_await std::move( op );
+   }
+
+   void check_commit_outcome( connection& c )
+   {
+      const auto tr = c.transaction();
+      auto op = finish( tr->commit_start() );
+      c.close();
+      expect< transaction_outcome_unknown >( [ & ] { return op.poll(); } );
+      expect( [ & ] { return op.poll(); } );
+   }
+
+   void run()
+   {
+      const auto info = internal::test_database();
+      const auto c = complete_attempt( connect( info ) );
+      const auto other = connection::create( info );
+      c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
+      TEST_ASSERT( complete_attempt( prepared_query( *c ) ) == 42 );
+      const auto pool = connection_pool::create( info );
+      auto op = checkout( *pool );
+      TEST_ASSERT( complete_attempt( op ) == 42 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
+      check_pending( *c, *other );
+      check_failure( *c, *other );
+      check_abandonment( *c, *other );
+      TEST_ASSERT( complete_attempt( dispatch( other->make_cancel_handle() ) ) );
+      check_commit_outcome( *connection::create( info ) );
+   }
+
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}
