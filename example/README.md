@@ -43,6 +43,7 @@ Compare the same query driven by individual attempts or a portable `task<int>`.
 | libevent | [One-shot callbacks](../doc/Integrations.md#libevent) | [Task callbacks](../doc/Integrations.md#libevent-task-example) |
 | libuv | [C callbacks](../doc/Integrations.md#libuv) | [Task callbacks](../doc/Integrations.md#libuv-task-example) |
 | Qt | [Reusable query](../doc/Integrations.md#qt) | [One request per task](../doc/Integrations.md#qt-task-example) |
+| [Qt (single file)](../doc/Integrations.md#single-file-qt-examples) | [SumQuery](../integration/qt_clean/main.cpp) | [TaskRunner](../integration/qt_task_clean/main.cpp) |
 
 For a longer transfer, see [COPY batches in Boost.Asio](../doc/Integrations.md#copy-batches-in-boostasio). Start with `sum_rows()` in [boost_asio_batch](../integration/boost_asio_batch/main.cpp).
 

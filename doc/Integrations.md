@@ -9,7 +9,7 @@ Each uses a single ten-second deadline for connection setup and the query.
 
 Choose **individual attempts** to see how the event loop moves from connecting to executing a statement.
 Choose **coroutine tasks** to keep that sequence in a portable [`task<int>`](Event-Loop.md#composing-attempts-with-coroutines).
-All five task examples use the same `query()` coroutine. Their [drivers also support explicit yields](#driving-a-task) for longer operations.
+The [task drivers support explicit yields](#driving-a-task) for longer operations.
 For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostasio).
 
 | Framework | Individual attempts | Coroutine tasks | Socket readiness | Deadline |
@@ -19,6 +19,7 @@ For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostas
 | libevent | [One-shot callbacks](#libevent) | [Task callbacks](#libevent-task-example) | `EV_READ` and `EV_WRITE` | Event timeout |
 | libuv | [C callbacks](#libuv) | [Task callbacks](#libuv-task-example) | `uv_poll_t` | `uv_timer_t` |
 | Qt | [Reusable query](#qt) | [One request per task](#qt-task-example) | `QSocketNotifier` | `QTimer` |
+| [Qt (single file)](#single-file-qt-examples) | [`SumQuery`](../integration/qt_clean/main.cpp) | [`TaskRunner`](../integration/qt_task_clean/main.cpp) | `QSocketNotifier` | `QTimer` |
 
 Poll each attempt or task immediately and wait on its current socket interest whenever it needs I/O.
 The Boost.Asio task adapter handles polling and socket waits for you.
@@ -44,9 +45,10 @@ When running an executable directly, set `TAOPQ_CONNECTION_STRING` or use libpq'
 
 ## Driving a task
 
-Once the connection is ready, `query()` can submit the statement in the same poll. It does little work between these operations, so it has no explicit yield.
+The `query()` coroutine can usually submit the statement in the same poll that finishes connecting.
+The [single-file Qt task example](#single-file-qt-examples) yields between those steps to demonstrate how to resume without a socket wait.
 For a longer transfer, you can [yield between batches of COPY rows](Event-Loop.md#yielding-to-the-event-loop) without changing the driver.
-Both Asio adapters and the four callback examples queue another turn when the task yields, including inside a nested task.
+Both Asio adapters and the callback examples queue another turn when the task yields, including inside a nested task.
 
 If you write your own driver, choose how it handles `co_await tao::pq::yield()`.
 The following sketches use a named `task<int>` called `op`. Remove any old socket watch and check the [original deadline](#handling-failures) before polling.
@@ -437,6 +439,25 @@ If the task needs I/O, `waitForSocket()` enables the requested directions on the
 On completion or failure, `advance()` releases the task before a connected slot can run.
 
 In a GUI application, give the request a parent on the event-loop thread. Destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
+
+### Single-file Qt examples
+
+Each project puts the driver and its caller in one source file.
+In [`SumQuery`](../integration/qt_clean/main.cpp), follow the two attempts from connection setup to result conversion.
+In [`TaskRunner`](../integration/qt_task_clean/main.cpp), `query()` explicitly yields after connecting.
+The driver queues the next poll without waiting for socket activity.
+
+With Qt 6.1 or newer, Qt Core and its meta-object compiler, build both projects from the checkout root.
+Each should print `42` and exit successfully.
+
+```sh
+for target in qt_clean qt_task_clean; do
+   cmake -S "integration/$target" -B "build/$target" \
+      -DCMAKE_PREFIX_PATH="$HOME/.local"
+   cmake --build "build/$target"
+   cmake -DEXAMPLE="$PWD/build/$target/$target" -P test/run_example.cmake
+done
+```
 
 ## Handling failures
 
