@@ -4,7 +4,7 @@
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
 - [Compose attempts with coroutines](#composing-attempts-with-coroutines) to poll a sequence of operations as one task.
-- [Stream a query](#streaming-a-query) with `poll_next()` to receive one chunk at a time.
+- [Stream a query](#streaming-a-query) with `poll_next()` or [await each result](#awaiting-stream-results) in a task.
 - [Drive a query manually](#driving-a-query) for [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
@@ -120,20 +120,21 @@ On success, this example returns an optional containing `42`.
 
 ### Awaiting operations
 
-Within a task, `co_await` takes ownership of a temporary or a non-const rvalue.
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue. The operation returned by `stream.next()` borrows the stream.
 Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
 Remove any socket registration first. The operation continues from its current state.
 
-| [Start function](#start-functions) or task | Value of `co_await` |
+| [Operation](#start-functions) or task | Value of `co_await` |
 |---|---|
 | `connect_start`, `connection_start` | `std::shared_ptr<connection>` |
 | `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
 | `execute_start`, `describe_start` | `result` |
+| [`stream.next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
 | `prepare_start` | `prepared` |
 | `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
 | `task<T>` | `T`, including `void` |
 
-Only these operations are supported. Drive streams, COPY and concurrent operations separately.
+Only these operations are supported. Drive COPY and concurrent operations separately.
 Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-outcomes). You still need the original query response.
 
 ### Task results and lifetime
@@ -227,7 +228,8 @@ auto stream = connection->stream_start(
    { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", 100000 );
 ```
 
-Call `stream.poll_next()` immediately. The [multiplexed example](../example/multiplexed/main.cpp) shows how to share the loop with another transfer.
+Call `stream.poll_next()` immediately or use [`co_await stream.next()`](#awaiting-stream-results) inside a task.
+The [multiplexed example](../example/multiplexed/main.cpp) shows how to share the loop with another transfer.
 
 | Outcome | Next step |
 |---|---|
@@ -262,7 +264,7 @@ template< statement_type S, typename... As >
 ```
 
 Include `<tao/pq.hpp>`. The move-only `query_stream` supports nonthrowing move construction and move assignment.
-A moved-from or finished stream throws `std::logic_error` on all three operations.
+Calling `poll_next()`, `interest()` or `make_cancel_handle()` on a moved-from or finished stream throws `std::logic_error`.
 
 </details>
 
@@ -278,6 +280,53 @@ Follow the [reuse rules after streaming](Transaction.md#reusing-a-connection-aft
 
 To [stop early](Transaction.md#stopping-a-stream-early), optionally request cancellation with `stream.make_cancel_handle()` between polls.
 Continue polling through the terminal response before starting rollback. Destroying or overwriting an active stream closes the connection without waiting, even after the last data chunk.
+
+### Awaiting stream results
+
+Inside a [taoPQ task](#composing-attempts-with-coroutines), keep the stream in a local variable and await one result at a time.
+This example sums the integers from 1 to 1,000. It returns `500500` only after the query succeeds.
+
+```c++
+#include <tao/pq.hpp>
+#include <tao/pq/task.hpp>
+
+auto sum( tao::pq::connection& c ) -> tao::pq::task< int >
+{
+   auto stream = c.stream_start(
+      { .rows_per_chunk = 128 },
+      "SELECT generate_series(1, $1)", 1000 );
+
+   int total = 0;
+   while( true ) {
+      const auto r = co_await stream.next();
+      // Even a short chunk can be followed by a SQL error.
+      if( r.status() != tao::pq::result_status::tuples_chunk ) {
+         co_return total;
+      }
+      for( const int value : r.iter< int >() ) {
+         total += value;
+      }
+   }
+}
+```
+
+```c++
+// query_stream
+[[nodiscard]] auto next() & noexcept;
+```
+
+`next()` creates an operation that borrows a non-const lvalue stream. It performs no I/O.
+Await the operation directly with `co_await stream.next()`. The task calls `poll_next()` immediately and suspends only when it needs I/O.
+The await expression returns an owning `result` with the [same statuses as manual polling](#streaming-a-query), including the final empty `tuples_ok` or `command_ok`.
+Errors propagate at the await expression. Awaiting a finished or moved-from stream throws `std::logic_error`.
+
+Keep the stream alive and in place until the await finishes. Only one operation may advance the stream at a time.
+If the task owns an active stream, an early return, an uncaught exception or task abandonment destroys the stream and closes its connection.
+If the caller owns the stream, abandoning the task ends the borrow. The caller can resume the stream or [stop it early](Transaction.md#stopping-a-stream-early).
+
+**Fairness.** A single `task::poll()` can process many chunks, even the entire stream, without returning to the event loop.
+`rows_per_chunk` bounds each result. Check application deadlines between chunks.
+For a fixed budget of chunks per turn, use `poll_next()` directly and [post a continuation](#buffered-data-and-fairness) when the budget runs out.
 
 ## Driving a query
 
@@ -407,6 +456,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
+| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | Use `poll_next()` directly for a per-turn budget |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
@@ -665,7 +715,7 @@ Use the same protocol for every attempt and for COPY startup. A query stream use
 | [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-control) | `transaction_attempt` | Shared transaction |
 | [`commit_start` or `rollback_start`](Transaction.md#nonblocking-control) | `transaction_finish_attempt` | `true` |
 | [`execute_start`](#running-one-statement) | `query_attempt` | Optional with `result` |
-| [`stream_start`](#streaming-a-query) | `query_stream` | One chunk or terminal result per successful `poll_next()` |
+| [`stream_start`](#streaming-a-query) | `query_stream` | One chunk or terminal result per successful `poll_next()` or [`co_await stream.next()`](#awaiting-stream-results) |
 | [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
 | [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
 | [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |

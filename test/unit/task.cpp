@@ -41,6 +41,12 @@ namespace
       promise.await_transform( std::forward< A >( op ) );
    };
 
+   template< typename S >
+   concept has_next = requires( S&& stream ) { std::forward< S >( stream ).next(); };
+
+   template< typename T >
+   concept pollable = requires( T& op ) { op.poll(); };
+
    struct unrelated
    {
       auto poll() -> bool;
@@ -86,8 +92,15 @@ namespace
    static_assert( accepted< query_attempt > && accepted< task< int > > );
    static_assert( !accepted< query_attempt& > && !accepted< const query_attempt > );
    static_assert( !accepted< task< int >& > && !accepted< const task< int > > );
-   static_assert( !accepted< query_stream > && !accepted< nonblocking_table_reader > && !accepted< nonblocking_table_writer > );
+   static_assert( !accepted< nonblocking_table_reader > && !accepted< nonblocking_table_writer > );
    static_assert( !accepted< unrelated > && !accepted< std::suspend_always > );
+
+   static_assert( !accepted< query_stream > && !accepted< query_stream& > );
+   static_assert( has_next< query_stream& > && !has_next< const query_stream& > && !has_next< query_stream > );
+   using next_operation = decltype( std::declval< query_stream& >().next() );
+   static_assert( accepted< next_operation > && !accepted< next_operation& > );
+   static_assert( !pollable< next_operation > );
+   static_assert( !valid_result< next_operation > );
 
    void inactive( auto& op )
    {

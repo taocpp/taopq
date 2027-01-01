@@ -39,6 +39,8 @@ namespace tao::pq
 
    namespace internal
    {
+      class stream_next;
+
       // Only optional integration headers define matching specializations.
       template< typename T, typename Token >
       struct task_initiation;
@@ -65,6 +67,7 @@ namespace tao::pq
                              std::same_as< A, describe_attempt > ||
                              std::same_as< A, prepare_attempt > ||
                              std::same_as< A, query_attempt > ||
+                             std::same_as< A, stream_next > ||
                              std::same_as< A, transaction_attempt > ||
                              std::same_as< A, transaction_finish_attempt >;
       // clang-format on

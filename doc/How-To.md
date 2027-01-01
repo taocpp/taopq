@@ -88,6 +88,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Check whether COPY succeeded | Check the [final read or drain](Bulk-Transfer.md#recognizing-reader-completion) or [writer commit](Bulk-Transfer.md#recognizing-writer-completion), then [finish any enclosing transaction](Bulk-Transfer.md#completing-the-transaction). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
 | Run an event loop | [Run one statement](Event-Loop.md#running-one-statement), [stream chunks](Event-Loop.md#streaming-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
+| Stream a query in a coroutine | [Await each result](Event-Loop.md#awaiting-stream-results) through the terminal response. |
 | Use an existing event loop | [Compare Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) and build a standalone example. |
 | Await a task in Boost.Asio or standalone Asio | [Enable experimental direct awaiting](Integrations.md#awaiting-tasks-in-asio). |
 

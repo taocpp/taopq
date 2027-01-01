@@ -107,6 +107,83 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   auto receive( query_stream& stream ) -> task< result >
+   {
+      co_return co_await stream.next();
+   }
+
+   auto stream_rows( connection& c ) -> task< void >
+   {
+      auto stream = c.stream_start( { .rows_per_chunk = 2 }, "SELECT generate_series(1, 3) FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      const auto first = co_await stream.next();
+      TEST_ASSERT( ( first.status() == result_status::tuples_chunk ) && ( first.size() == 2 ) );
+      const auto last = co_await stream.next();
+      TEST_ASSERT( ( last.status() == result_status::tuples_chunk ) && ( last.as< int >() == 3 ) );
+      const auto end = co_await stream.next();
+      TEST_ASSERT( ( end.status() == result_status::tuples_ok ) && end.empty() );
+      TEST_ASSERT( ( first[ 0 ].as< int >() == 1 ) && ( first[ 1 ].as< int >() == 2 ) );
+   }
+
+   void check_stream_wait( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto op = stream_rows( c );
+      TEST_ASSERT( !op.poll() );
+      const auto interest = op.interest();
+      TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
+      auto moved = std::move( op );
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( moved ) );
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   auto stream_failure( connection& c ) -> task< void >
+   {
+      constexpr stream_options options{ .rows_per_chunk = 3 };
+      auto command = c.stream_start( options, "CREATE TEMP TABLE task_stream (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      const auto created = co_await command.next();
+      TEST_ASSERT( created.status() == result_status::command_ok );
+
+      // Even a short chunk can precede a deferred constraint violation.
+      auto insert = c.stream_start( options, "INSERT INTO task_stream VALUES (1), (1) RETURNING id" );
+      const auto chunk = co_await insert.next();
+      TEST_ASSERT( ( chunk.status() == result_status::tuples_chunk ) && ( chunk.size() == 2 ) );
+      try {
+         (void)co_await insert.next();
+         TEST_FAILED;
+      }
+      catch( const unique_violation& ) {
+         TEST_ASSERT( c.is_idle() );
+      }
+
+      auto empty = c.stream_start( options, "SELECT id FROM task_stream" );
+      const auto end = co_await empty.next();
+      TEST_ASSERT( ( end.status() == result_status::tuples_ok ) && end.empty() );
+   }
+
+   void check_stream_abandonment( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto stream = c.stream_start( { .rows_per_chunk = 1 }, "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      {
+         auto borrowed = receive( stream );
+         TEST_ASSERT( !borrowed.poll() );
+      }
+      // The caller still owns the pending stream and can resume it.
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( receive( stream ) ).as< int >() == 42 );
+      TEST_ASSERT( complete_attempt( receive( stream ) ).status() == result_status::tuples_ok );
+      expect( [ & ] { return complete_attempt( receive( stream ) ); } );
+
+      const auto second = hold_query( c, other );
+      {
+         auto owned = stream_rows( c );
+         TEST_ASSERT( !owned.poll() );
+      }
+      TEST_ASSERT( !c.is_open() );
+      second->rollback();
+   }
+
    auto sum( connection& first, connection& second ) -> task< int >
    {
       const auto a = co_await first.execute_start( "SELECT 19 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
@@ -213,6 +290,9 @@ namespace
       TEST_ASSERT( complete_attempt( op ) == 42 );
       TEST_ASSERT( pool->statistics().idle == 1 );
       check_pending( *c, *other );
+      check_stream_wait( *c, *other );
+      TEST_ASSERT( complete_attempt( stream_failure( *c ) ) );
+      check_stream_abandonment( *connection::create( info ), *other );
       check_socket_switch( *c, *other, *connection::create( info ) );
       check_extraction( *c, *other );
       check_failure( *c, *other );

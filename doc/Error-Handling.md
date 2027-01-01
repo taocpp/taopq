@@ -353,7 +353,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 |---|---|
 | Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
 | [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
-| [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()` or [`stream.poll_next()`](Event-Loop.md#streaming-a-query), even after earlier chunks arrived |
+| [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()`, [`stream.poll_next()`](Event-Loop.md#streaming-a-query) or [`co_await stream.next()`](Event-Loop.md#awaiting-stream-results), even after earlier chunks arrived |
 | [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier chunks arrived |
 | [COPY](Bulk-Transfer.md#transfer-lifecycle) | The reader or writer constructor, the final read or drain, `table_writer::commit()` or a server error other than `57014` during [reader cancellation or writer abort](Bulk-Transfer.md#cancellation-and-abortion) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |

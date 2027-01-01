@@ -54,7 +54,7 @@ Member calls use `c` for a connection handle.
 |---|---|---|
 | [`execute()`](#executing-statements) | Run one statement | Waits for the result |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
-| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Call `poll_next()` through completion |
+| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Use `poll_next()` or [`co_await stream.next()`](Event-Loop.md#awaiting-stream-results) through completion |
 | [`prepare()`](#reusing-a-statement) | Name a statement for reuse | Local to the session |
 | [`direct()`](#creating-a-direct-transaction) | Get a transaction handle | No `BEGIN` |
 | [`transaction()`](#creating-a-database-transaction) | Start a transaction | Commit or roll back as a unit |
