@@ -48,7 +48,18 @@ namespace tao::pq::internal
       // Errors carry no T. Moves inside Asio's completion handler must not
       // throw, even when constructing or extracting the result can throw.
       static constexpr bool direct = std::is_nothrow_move_constructible_v< T >;
-      std::conditional_t< direct, std::optional< T >, std::unique_ptr< T > > value;
+
+      // Allocate the holder instead of invoking T's allocation functions.
+      struct holder
+      {
+         T value;
+
+         explicit holder( T&& result ) noexcept( direct )
+            : value( std::move( result ) )
+         {}
+      };
+
+      std::conditional_t< direct, std::optional< holder >, std::unique_ptr< holder > > storage;
 
       [[nodiscard]] auto poll( task< T >& op ) -> bool
       {
@@ -57,20 +68,20 @@ namespace tao::pq::internal
             return false;
          }
          if constexpr( direct ) {
-            value.emplace( std::move( *result ) );
+            storage.emplace( std::move( *result ) );
          }
          else {
-            value = std::make_unique< T >( std::move( *result ) );
+            storage = std::make_unique< holder >( std::move( *result ) );
          }
          return true;
       }
 
       [[nodiscard]] auto take() && -> T
       {
-         if( !value ) {
+         if( !storage ) {
             throw std::bad_optional_access();
          }
-         return std::move( *value );
+         return T( std::move( storage->value ) );
       }
 
       // Experimental dependency: Asio's transformed awaiter has our signature

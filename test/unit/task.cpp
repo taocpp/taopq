@@ -72,7 +72,7 @@ namespace
       co_return std::nullopt;
    }
 
-   struct value
+   struct alignas( __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) value
    {
       int n;
 
@@ -86,6 +86,13 @@ namespace
       void operator=( value&& ) = delete;
       ~value() = default;
    };
+
+   struct alignas( 2 * __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) over_aligned
+   {};
+
+   static_assert( valid_result< value > );
+   static_assert( !valid_result< over_aligned > );
+   static_assert( valid_result< std::unique_ptr< over_aligned > > );
 
    auto answer() -> task< value >
    {

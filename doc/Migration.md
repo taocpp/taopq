@@ -608,6 +608,11 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Coroutine alignment
+
+For over-aligned types `T`, replace `task<T>` with `task<std::unique_ptr<T>>` and construct the result with `std::make_unique<T>( ... )`.
+Check by-value parameters, locals and temporaries against the [coroutine alignment limit](Event-Loop.md#task-results-and-lifetime) even if the task still compiles.
+
 ### Placeholder ranges
 
 Replace `placeholders( count, first )` with [`placeholders( { .first = first, .count = count } )`](Statement.md#generating-placeholders).

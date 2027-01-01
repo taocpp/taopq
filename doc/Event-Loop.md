@@ -141,6 +141,11 @@ Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-out
 Use `co_return` with a value that constructs `T`, or `co_return;` for `task<void>`.
 A non-void `T` must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
 Move-only types are supported. References are excluded.
+A non-void result must satisfy `alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__` because both the task and an awaiting parent can store the result in their coroutine frames.
+
+Even in a `task<void>`, avoid by-value parameters, local variables and temporaries that require stricter alignment.
+Some compilers can misalign these objects in the coroutine frame, causing undefined behavior. taoPQ can check only the result type.
+For an over-aligned type `X`, use `std::make_unique<X>( ... )` to construct the object outside the frame and return it as a `task<std::unique_ptr<X>>` if needed.
 
 | Task | Pending | Successful `poll()` |
 |---|---|---|

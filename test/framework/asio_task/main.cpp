@@ -29,6 +29,7 @@ using driver = tao::pq::internal::asio_driver;
 
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,12 +55,31 @@ namespace
    static_assert( boost::asio::is_async_operation< task< result > >::value );
 #endif
 
+   struct number
+   {
+      int n;
+
+      explicit number( const int i ) noexcept
+         : n( i )
+      {}
+
+      explicit number( number&& ) noexcept = default;
+   };
+
+   auto make_number() -> task< number >
+   {
+      co_return 42;
+   }
+
    struct move_failure
    {};
 
    struct value
    {
       int remaining;
+
+      // Delivery may allocate storage, but T need not support new T.
+      static auto operator new( std::size_t ) -> void* = delete;
 
       explicit value( const int n ) noexcept
          : remaining( n )
@@ -121,6 +141,10 @@ namespace
       const auto missing = co_await empty();
       static_assert( std::same_as< decltype( missing ), const std::optional< int > > );
       TEST_ASSERT( !missing );
+
+      const auto moved = co_await make_number();
+      static_assert( std::same_as< decltype( moved ), const number > );
+      TEST_ASSERT( moved.n == 42 );
 
       const auto v = co_await make_value( 10 );
       static_assert( std::same_as< decltype( v ), const value > );
