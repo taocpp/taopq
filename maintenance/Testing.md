@@ -333,6 +333,20 @@ cmake --build build/framework-qt
 cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" -P test/run_example.cmake
 ```
 
+The [single-file Qt tests](../test/framework/qt_clean/CMakeLists.txt) run
+the same reuse and task checks against `SumQuery` and `TaskRunner`.
+The test headers rename each example's `main()` so the driver can supply its own.
+
+```sh
+dir=build/framework-qt-clean
+cmake -S test/framework/qt_clean -B "$dir" -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build "$dir"
+for target in qt_clean_reuse qt_task_clean_test; do
+  QT_FATAL_WARNINGS=1 cmake -DEXAMPLE="$PWD/$dir/$target" \
+    -P test/run_example.cmake
+done
+```
+
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.
 Use the same convention for framework examples under `integration/` and regression tests under `test/`.

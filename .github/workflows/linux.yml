@@ -274,6 +274,15 @@ jobs:
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/qt_task qt_task_test database
 
+    - name: Test the single-file Qt examples for reuse, yields and cleanup
+      if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: |
+        .github/scripts/test-framework.sh test/framework/qt_clean qt_clean_reuse database 45s
+        .github/scripts/test-framework.sh test/framework/qt_clean qt_task_clean_test database
+
   minimum-cmake:
     runs-on: ubuntu-24.04
     env:

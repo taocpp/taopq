@@ -443,7 +443,10 @@ In a GUI application, give the request a parent on the event-loop thread. Destro
 ### Single-file Qt examples
 
 Each project puts the driver and its caller in one source file.
-In [`SumQuery`](../integration/qt_clean/main.cpp), follow the two attempts from connection setup to result conversion.
+Call [`SumQuery::start(info)`](../integration/qt_clean/main.cpp) with the connection settings for each run.
+It ignores overlapping starts. You can restart from either completion slot.
+An immediate error can emit `failed()` before `start()` returns, so avoid unconditional retries.
+
 In [`TaskRunner`](../integration/qt_task_clean/main.cpp), `query()` explicitly yields after connecting.
 The driver queues the next poll without waiting for socket activity.
 

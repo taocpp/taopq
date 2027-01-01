@@ -9,8 +9,6 @@
 #include <iostream>
 #include <optional>
 #include <stdexcept>
-#include <string>
-#include <utility>
 
 #include <tao/pq.hpp>
 
@@ -30,8 +28,8 @@ class SumQuery final
    Q_OBJECT
 
 public:
-   explicit SumQuery( std::string info )
-      : connectionInfo( std::move( info ) )
+   explicit SumQuery( QObject* parent = nullptr )
+      : QObject( parent )
    {
       connect( &reader, &QSocketNotifier::activated, this, &SumQuery::advance );
       connect( &writer, &QSocketNotifier::activated, this, &SumQuery::advance );
@@ -40,13 +38,24 @@ public:
       connect( &timeout, &QTimer::timeout, this, &SumQuery::advance );
    }
 
-   // Wait for either signal before starting another operation.
-   void start()
+   void start( const char* info )
    {
-      Q_ASSERT( !timeout.isActive() );
+      if( connecting || running ) {
+         return;
+      }
+
       constexpr auto limit = 10s;
       deadline = QDeadlineTimer( limit, Qt::PreciseTimer );
       timeout.start( limit );
+      try {
+         checkDeadline();
+         connecting.emplace( pq::connection::connect_start( info ) );
+      }
+      catch( const std::exception& e ) {
+         timeout.stop();
+         emit failed( QString::fromUtf8( e.what() ) );
+         return;
+      }
       advance();
    }
 
@@ -55,19 +64,20 @@ signals:
    void failed( const QString& message );
 
 private:
-   const std::string connectionInfo;
    QDeadlineTimer deadline;
+
+   // Destroy both notifiers before an abandoned attempt closes its socket.
    std::optional< pq::connection_attempt > connecting;
    std::optional< pq::query_attempt > running;
 
-   QSocketNotifier reader{ QSocketNotifier::Read };
-   QSocketNotifier writer{ QSocketNotifier::Write };
-   QTimer timeout;
+   QSocketNotifier reader{ QSocketNotifier::Read, this };
+   QSocketNotifier writer{ QSocketNotifier::Write, this };
+   QTimer timeout{ this };
 
    void checkDeadline() const
    {
       if( deadline.hasExpired() ) {
-         throw std::runtime_error( "PostgreSQL operation timed out" );
+         throw std::runtime_error( "operation deadline expired" );
       }
    }
 
@@ -80,6 +90,23 @@ private:
       writer.setEnabled( interest.write );
    }
 
+   bool connectDatabase()
+   {
+      const auto connection = connecting->poll();
+      if( !connection ) {
+         waitFor( connecting->interest() );
+         return false;
+      }
+
+      connecting.reset();
+      checkDeadline();
+      // The query attempt keeps the connection alive.
+      running.emplace( connection->execute_start(
+         "SELECT $1::integer + $2", 19, 23 ) );
+      checkDeadline();
+      return true;
+   }
+
    void advance()
    {
       // Either event suffices. Polling can invalidate the socket.
@@ -90,23 +117,8 @@ private:
       QString error;
       try {
          checkDeadline();
-         if( !running ) {
-            if( !connecting ) {
-               connecting.emplace(
-                  pq::connection::connect_start( connectionInfo ) );
-               checkDeadline();
-            }
-            const auto connection = connecting->poll();
-            if( !connection ) {
-               waitFor( connecting->interest() );
-               return;
-            }
-
-            // The query attempt keeps the connection alive.
-            checkDeadline();
-            running.emplace( connection->execute_start(
-               "SELECT $1::integer + $2", 19, 23 ) );
-            checkDeadline();
+         if( connecting && !connectDatabase() ) {
+            return;
          }
 
          const auto result = running->poll();
@@ -116,6 +128,11 @@ private:
          }
          checkDeadline();
          answer = result->as< int >();
+      }
+      catch( const pq::sql_error& e ) {
+         error = QStringLiteral( "SQLSTATE %1: %2" )
+                    .arg( QString::fromStdString( e.sqlstate ),
+                          QString::fromUtf8( e.what() ) );
       }
       catch( const std::exception& e ) {
          error = QString::fromUtf8( e.what() );
@@ -140,8 +157,8 @@ private:
 auto main( int argc, char** argv ) -> int
 {
    QCoreApplication app( argc, argv );
-   const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
-   SumQuery query( info ? info : "" );
+   SumQuery query;
+
    QObject::connect( &query, &SumQuery::finished, &app, []( int answer ) {
       if( answer != 42 ) {
          std::cerr << "Expected 42, got " << answer << '\n';
@@ -155,7 +172,12 @@ auto main( int argc, char** argv ) -> int
       std::cerr << e.toStdString() << '\n';
       QCoreApplication::exit( 1 );
    } );
-   QTimer::singleShot( 0, &query, &SumQuery::start );
+
+   // Even an immediate connection failure needs a running event loop.
+   QTimer::singleShot( 0, &query, [ &query ] {
+      const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      query.start( info ? info : "" );
+   } );
    return app.exec();
 }
 

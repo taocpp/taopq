@@ -29,7 +29,7 @@ using namespace std::chrono_literals;
 void check_deadline( const clock_type::time_point deadline )
 {
    if( clock_type::now() >= deadline ) {
-      throw std::runtime_error( "PostgreSQL operation timed out" );
+      throw std::runtime_error( "operation deadline expired" );
    }
 }
 
@@ -53,8 +53,11 @@ class TaskRunner final
    Q_OBJECT
 
 public:
-   TaskRunner( pq::task< int > operation, clock_type::time_point end )
-      : task( std::move( operation ) ),
+   TaskRunner( pq::task< int > operation,
+               clock_type::time_point end,
+               QObject* parent = nullptr )
+      : QObject( parent ),
+        task( std::move( operation ) ),
         deadline( end )
    {
       const auto ready = &QSocketNotifier::activated;
@@ -63,6 +66,8 @@ public:
       timeout.setSingleShot( true );
       timeout.setTimerType( Qt::PreciseTimer );
       connect( &timeout, &QTimer::timeout, this, &TaskRunner::advance );
+
+      // Let the caller connect both signals before the first poll.
       QTimer::singleShot( 0, this, &TaskRunner::advance );
    }
 
@@ -71,11 +76,12 @@ signals:
    void failed( const QString& message );
 
 private:
+   // Destroy both notifiers before an abandoned task closes its socket.
    std::optional< pq::task< int > > task;
    const clock_type::time_point deadline;
-   QSocketNotifier reader{ QSocketNotifier::Read };
-   QSocketNotifier writer{ QSocketNotifier::Write };
-   QTimer timeout;
+   QSocketNotifier reader{ QSocketNotifier::Read, this };
+   QSocketNotifier writer{ QSocketNotifier::Write, this };
+   QTimer timeout{ this };
 
    void waitFor( const pq::socket_interest interest )
    {
@@ -107,11 +113,16 @@ private:
             return;
          }
          if( step.yielded() ) {
-            // A yield has no socket interest. Resume on a later turn.
+            // Restarting timeout at 0ms can resume in the same dispatch.
             QTimer::singleShot( 0, this, &TaskRunner::advance );
             return;
          }
          answer = step.value();
+      }
+      catch( const pq::sql_error& e ) {
+         error = QStringLiteral( "SQLSTATE %1: %2" )
+                    .arg( QString::fromStdString( e.sqlstate ),
+                          QString::fromUtf8( e.what() ) );
       }
       catch( const std::exception& e ) {
          error = QString::fromUtf8( e.what() );
@@ -132,24 +143,31 @@ private:
 
 auto main( int argc, char** argv ) -> int
 {
-   QCoreApplication app( argc, argv );
-   const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
-   const auto deadline = clock_type::now() + 10s;
-   TaskRunner task( query( info ? info : "", deadline ), deadline );
-   QObject::connect( &task, &TaskRunner::finished, &app, []( int answer ) {
-      if( answer != 42 ) {
-         std::cerr << "Expected 42, got " << answer << '\n';
+   try {
+      QCoreApplication app( argc, argv );
+      const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto deadline = clock_type::now() + 10s;
+      TaskRunner op( query( info ? info : "", deadline ), deadline );
+
+      QObject::connect( &op, &TaskRunner::finished, &app, []( int answer ) {
+         if( answer != 42 ) {
+            std::cerr << "Expected 42, got " << answer << '\n';
+            QCoreApplication::exit( 1 );
+            return;
+         }
+         std::cout << answer << '\n';
+         QCoreApplication::quit();
+      } );
+      QObject::connect( &op, &TaskRunner::failed, &app, []( const QString& e ) {
+         std::cerr << e.toStdString() << '\n';
          QCoreApplication::exit( 1 );
-         return;
-      }
-      std::cout << answer << '\n';
-      QCoreApplication::quit();
-   } );
-   QObject::connect( &task, &TaskRunner::failed, &app, []( const QString& e ) {
-      std::cerr << e.toStdString() << '\n';
-      QCoreApplication::exit( 1 );
-   } );
-   return app.exec();
+      } );
+      return app.exec();
+   }
+   catch( const std::exception& e ) {
+      std::cerr << e.what() << '\n';
+      return 1;
+   }
 }
 
 #include "main.moc"
