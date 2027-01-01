@@ -36,6 +36,15 @@ Creating a handle prepares an independent libpq cancellation object without send
 The query and its socket interest stay unchanged even if creation fails.
 A moved-from or consumed attempt or stream throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
 
+### Cancelling an awaited query
+
+For graceful cancellation, prefer [polling the query directly](Event-Loop.md#running-one-statement) so the driver can obtain its cancellation handle on demand.
+Inside a [task](Event-Loop.md#awaiting-operations), start a named query, give the controller `query.make_cancel_handle()`, then `co_await std::move( query )`.
+The task takes ownership and exposes no cancellation handle.
+
+Keep the checkout outside the task. [Drive cancellation and the task independently](#graceful-cancellation) until both finish.
+One poll can submit the next command before a late cancellation arrives. Start subsequent work only after [recovery](#recovering-the-connection).
+
 ### Graceful cancellation
 
 When a user asks to stop the query or the execution deadline expires, start dispatch if the query is still pending.

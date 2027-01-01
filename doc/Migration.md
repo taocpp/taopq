@@ -682,7 +682,7 @@ Keep the existing names for synchronous calls, manual polling, `*_start()`, `ins
 
 ### Coroutine return conversions
 
-When the value in [`co_return`](Event-Loop.md#task-results-and-lifetime) has a different type from the task result, it must now be implicitly convertible to that result type.
+When the value in [`co_return`](Event-Loop.md#returning-values) has a different type from the task result, it must now be implicitly convertible to that result type.
 Write explicit conversions at the return site. For example, in a `task<std::string>`, replace `co_return view;` with `co_return std::string( view );` for a `std::string_view`.
 If you returned an optional from a `task<bool>`, use `co_return value.has_value();` to preserve the previous presence check. An engaged optional containing `false` returned `true`.
 
@@ -697,7 +697,7 @@ If a custom conversion returns independent values, check its [ownership declarat
 ### Coroutine alignment
 
 For over-aligned types `T`, replace `task<T>` with `task<std::unique_ptr<T>>` and construct the result with `std::make_unique<T>( ... )`.
-Check by-value parameters, locals and temporaries against the [coroutine alignment limit](Event-Loop.md#task-results-and-lifetime) even if the task still compiles.
+Check by-value parameters, locals and temporaries against the [coroutine alignment limit](Event-Loop.md#type-and-alignment-requirements) even if the task still compiles.
 
 ### Placeholder ranges
 

@@ -117,73 +117,15 @@ auto run( std::string info ) -> tao::pq::task< int >
 }
 ```
 
-Call `auto op = run( info );` and [poll the task](#polling-an-attempt) like any other attempt.
-The first `op.poll()` starts the body. Each poll runs on the calling thread through all immediately completed operations, including nested tasks.
-When a child needs I/O, `poll()` returns pending. Read a fresh `op.interest()` for the innermost child each time.
-On success, this example returns an optional containing `42`.
-To give other work a turn while processing buffered data, [await `tao::pq::yield()` in the task and pass `tao::pq::stop_on_yield` to the driver's poll](#yielding-to-the-event-loop).
+To wait synchronously, use the [example helper](#waiting-in-the-examples) from `example/attempt.hpp` in the checkout.
+With a connection string `info` and an absolute deadline in libpq microseconds, `complete( run( info ), deadline )` returns `42`.
 
-### Awaiting operations
+### Polling and completion
 
-Within a task, `co_await` takes ownership of a temporary or a non-const rvalue attempt, task or borrowed operation.
-Methods with the `co_` prefix create operations exclusively for `co_await`. They borrow the stream or COPY handle and perform no I/O until awaited.
-
-You can [poll](#polling-an-attempt) a `*_start()` attempt directly.
-Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
-Remove any socket registration first. The operation continues from its current state.
-
-| [Operation](#start-functions) or task | Value of `co_await` |
-|---|---|
-| `connect_start`, `connection_start` | `std::shared_ptr<connection>` |
-| `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
-| `execute_start`, `describe_start` | `result` |
-| [`stream.co_next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
-| [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_drain()`, `bool` for `co_get_row()`, `std::string_view` for `co_get_raw_data()` |
-| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_abort()`, `std::size_t` for `co_commit()` |
-| `prepare_start` | `prepared` |
-| `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
-| `task<T>` | `T`, including `void` |
-| [`tao::pq::yield()`](#yielding-to-the-event-loop) | `void` |
-
-Only these operations are supported. Drive concurrent operations separately.
-Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-outcomes). You still need the original query response.
-
-### Task results and lifetime
-
-Use `co_return;` for `task<void>`. For `task<T>`, the returned value must construct `T`.
-You can return a `T` even if its move constructor is explicit. A value of a different type must also be implicitly convertible to `T`.
-For example, in a `task<std::string>`, copy a `std::string_view` with `co_return std::string( view );`.
-
-In a `task<bool>`, returning a flag of type `std::optional<bool>` directly fails to compile.
-Use `co_return flag.value_or( false );` to treat SQL NULL as false. To preserve SQL NULL, change the return type to `task<std::optional<bool>>` and use `co_return flag;`.
-
-Return an owning value such as `std::string`, `std::tuple<int, std::string>` or a [self-contained aggregate](#returning-an-aggregate) when converting a local query result.
-To borrow text, return the whole result with `task<result>` and `co_return r;`.
-The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
-
-The ownership checks ignore top-level `const` and `volatile` and apply even when the caller owns the storage.
-
-- `T` cannot be `row`, `field`, `table_row` or `table_field`. Copy [borrowed COPY data](Bulk-Transfer.md#keeping-data-across-reads) before returning it.
-- If `T` is a query result conversion type, it must satisfy [`self_contained_result_type<T>`](Result-Type-Conversion.md#self-contained-and-borrowed-results). This excludes `std::string_view` and `std::tuple<int, std::string_view>`.
-- If [`as_container<T>()`](Result.md#as_container) supports `T`, its entire `value_type` must be self-contained, including both keys and mapped values for maps. Use `task<std::vector<std::string>>` to return multiple names. `task<std::vector<std::string_view>>` is rejected.
-
-Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
-These checks cannot detect all borrows, for example in application types without a result conversion.
-
-> [!WARNING]
-> Both `co_return r.begin();` and `co_return r.iter< int >();` can compile with the corresponding task result type, but both borrow from `r`.
-> If `r` is a local result, the iterator or view dangles when the task finishes. Even for `int`, [typed iteration](Result.md#typed-iteration) reads the rows lazily.
-> Return the whole result with `co_return r;` or collect the values with `co_return r.as_container< std::vector< int > >();`.
-> For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
-
-A non-void `T` must be complete before the first use of `task<T>`.
-It must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
-Move-only types are supported. References are excluded.
-A non-void result must satisfy `alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__` because both the task and an awaiting parent can store the result in their coroutine frames.
-
-Even in a `task<void>`, avoid by-value parameters, local variables and temporaries that require stricter alignment.
-Some compilers can misalign these objects in the coroutine frame, causing undefined behavior. taoPQ can check only the result type.
-For an over-aligned type `X`, use `std::make_unique<X>( ... )` to construct the object outside the frame and return it as a `task<std::unique_ptr<X>>` if needed.
+In an event loop, keep `auto op = run( info );` and [poll it like any attempt](#polling-an-attempt).
+The first poll starts the body. Ordinary `poll()` runs on the calling thread through immediate completions, nested tasks and explicit yields.
+When a child needs I/O, read a fresh `op.interest()` for the innermost child.
+To [stop at each yield](#yielding-to-the-event-loop), use `op.poll( tao::pq::stop_on_yield )`.
 
 | Task | Pending | Successful `poll()` |
 |---|---|---|
@@ -217,21 +159,88 @@ public:
 
 </details>
 
-The coroutine frame holds by-value parameters. Keep borrowed data, including reference arguments, view storage, the object behind `this` and any capturing lambda's closure, alive and valid through their last use.
-Even the first use can occur after the coroutine call returns. In the example, `run()` keeps the connection alive while `answer()` borrows it.
-Never return a view into storage destroyed with the frame.
-
 Follow the [attempt lifetime rules](#attempt-lifetime). Move a task only between calls.
 The same lifetime and failure rules apply to `poll()` and [`poll( stop_on_yield )`](#yielding-to-the-event-loop).
 Recursive polling throws `std::logic_error` and leaves the outer poll in control.
 Call `interest()` only while waiting for I/O. Otherwise it throws `std::logic_error`, including after a yield.
 An exception from the child's `interest()` leaves the task pending.
 
-Frame allocation and parameter construction can throw at the coroutine call.
-An awaited operation's failure throws at the `co_await` expression, even after suspension.
-An uncaught exception propagates from the polling call. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
+### Awaiting operations
 
-### Returning an aggregate
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue attempt, task or borrowed operation.
+Methods with the `co_` prefix create operations exclusively for `co_await`. They borrow the stream or COPY handle and perform no I/O until awaited.
+
+A task starts lazily, but its arguments are evaluated immediately.
+Passing `c.execute_start( ... )` by value to a coroutine can submit SQL before the first poll. Destroying the unpolled task then abandons the pending query and closes the connection.
+
+Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
+Remove any socket registration first. The operation continues from its current state.
+
+| [Operation](#start-functions) or task | Value of `co_await` |
+|---|---|
+| `connect_start`, `connection_start` | `std::shared_ptr<connection>` |
+| `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
+| `execute_start`, `describe_start` | `result` |
+| [`stream.co_next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
+| [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_drain()`, `bool` for `co_get_row()`, `std::string_view` for `co_get_raw_data()` |
+| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `co_ready()` and `co_abort()`, `std::size_t` for `co_commit()` |
+| `prepare_start` | `prepared` |
+| `commit_start`, `rollback_start`, `deallocate_start` | `void` |
+| `cancel_start` | `void` confirms [dispatch only](Cancellation.md#cancellation-outcomes) |
+| `task<T>` | `T`, including `void` |
+| [`tao::pq::yield()`](#yielding-to-the-event-loop) | `void` |
+
+Only these operations are supported. Drive concurrent operations separately.
+For [graceful cancellation](Cancellation.md#cancelling-an-awaited-query), arrange access to the cancellation handle before transferring the query.
+
+### Task results and lifetime
+
+The coroutine frame holds by-value parameters. Keep borrowed data, including reference arguments, view storage, the object behind `this` and any capturing lambda's closure, alive and valid through their last use.
+Even the first use can occur after the coroutine call returns. In the example, `run()` keeps the connection alive while `answer()` borrows it.
+Never return a view into storage destroyed with the frame.
+
+#### Returning values
+
+Use `co_return;` for `task<void>`. For `task<T>`, the returned value must construct `T`.
+You can return a `T` even if its move constructor is explicit. A value of a different type must also be implicitly convertible to `T`.
+For example, in a `task<std::string>`, copy a `std::string_view` with `co_return std::string( view );`.
+
+In a `task<bool>`, returning a flag of type `std::optional<bool>` directly fails to compile.
+Use `co_return flag.value_or( false );` to treat SQL NULL as false. To preserve SQL NULL, change the return type to `task<std::optional<bool>>` and use `co_return flag;`.
+
+#### Ownership checks
+
+Return an owning value such as `std::string`, `std::tuple<int, std::string>` or a [self-contained aggregate](#returning-an-aggregate) when converting a local query result.
+To borrow text, return the whole result with `task<result>` and `co_return r;`.
+The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
+
+The ownership checks ignore top-level `const` and `volatile` and apply even when the caller owns the storage.
+
+- `T` cannot be `row`, `field`, `table_row` or `table_field`. Copy [borrowed COPY data](Bulk-Transfer.md#keeping-data-across-reads) before returning it.
+- If `T` is a query result conversion type, it must satisfy [`self_contained_result_type<T>`](Result-Type-Conversion.md#self-contained-and-borrowed-results). This excludes `std::string_view` and `std::tuple<int, std::string_view>`.
+- If [`as_container<T>()`](Result.md#as_container) supports `T`, its entire `value_type` must be self-contained, including both keys and mapped values for maps. Use `task<std::vector<std::string>>` to return multiple names. `task<std::vector<std::string_view>>` is rejected.
+
+Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
+These checks cannot detect all borrows, for example in application types without a result conversion.
+
+> [!WARNING]
+> Both `co_return r.begin();` and `co_return r.iter< int >();` can compile with the corresponding task result type, but both borrow from `r`.
+> If `r` is a local result, the iterator or view dangles when the task finishes. Even for `int`, [typed iteration](Result.md#typed-iteration) reads the rows lazily.
+> Return the whole result with `co_return r;` or collect the values with `co_return r.as_container< std::vector< int > >();`.
+> For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
+
+#### Type and alignment requirements
+
+A non-void `T` must be complete before the first use of `task<T>`.
+It must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
+Move-only types are supported. References are excluded.
+A non-void result must satisfy `alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__` because both the task and an awaiting parent can store the result in their coroutine frames.
+
+Even in a `task<void>`, avoid by-value parameters, local variables and temporaries that require stricter alignment.
+Some compilers can misalign these objects in the coroutine frame, causing undefined behavior. taoPQ can check only the result type.
+For an over-aligned type `X`, use `std::make_unique<X>( ... )` to construct the object outside the frame and return it as a `task<std::unique_ptr<X>>` if needed.
+
+#### Returning an aggregate
 
 [Register the aggregate](Aggregate-Support.md#registration) for result conversion before using it as a task result.
 Include `<string>`, `<tao/pq.hpp>` and `<tao/pq/task.hpp>`.
@@ -257,6 +266,47 @@ auto load_person( tao::pq::connection& c ) -> tao::pq::task< person >
 The returned `person` owns the name `"Ada"` even after the local result `r` is destroyed.
 Changing `name` to `std::string_view` would make it borrow from `r`. The conversion would still work while `r` is alive, but `task<person>` would fail to compile because [every member must be self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
+### Exceptions and recovery
+
+Frame allocation and parameter construction can throw at the coroutine call.
+An awaited operation's failure throws at the `co_await` expression, even after suspension.
+An uncaught exception propagates from the polling call. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
+
+To roll back after a failed query, save the exception and await rollback **outside** the `catch` block. C++ forbids `co_await` in a handler.
+This example uses `<exception>` and names from `tao::pq`. It keeps [commit outcomes](Transaction.md#top-level-commit-outcomes) separate from failures during the work.
+
+<!-- source: test/integration/task_attempts.cpp -->
+```c++
+auto divide( connection& c, int divisor ) -> task< int >
+{
+   const auto tr = co_await c.transaction_start();
+   std::exception_ptr failure;
+   int answer = 0;
+   try {
+      const auto r = co_await tr->execute_start(
+         "SELECT 84 / $1::integer", divisor );
+      answer = r.as< int >();
+   }
+   catch( ... ) {
+      failure = std::current_exception();
+   }
+   if( failure ) {
+      try {
+         co_await tr->rollback_start();
+      }
+      catch( ... ) {
+         c.close();  // Preserve the work error and discard the session.
+      }
+      std::rethrow_exception( failure );
+   }
+   co_await tr->commit_start();
+   co_return answer;
+}
+```
+
+With a zero divisor, successful rollback leaves the connection idle and the caller receives `division_by_zero`.
+If [rollback fails](Transaction.md#rollback-outcomes), this example closes the connection and reports only the original error.
+
 ### Task deadlines and abandonment
 
 The caller controls waits and [deadlines](Timeouts.md#deadlines-in-an-event-loop).
@@ -274,7 +324,7 @@ The task makes no cancellation request. Destructors of objects in the frame stil
 
 Use `co_await tao::pq::yield()` inside a task to give other work a chance to run while keeping local state in the coroutine.
 The [Asio adapters and example task drivers](Integrations.md#driving-a-task) schedule the next step automatically. In a custom driver, call `op.poll( tao::pq::stop_on_yield )`.
-**Ordinary `poll()` continues inline through every yield.** Use [batch tasks](#batch-tasks) if the driver only supports `poll()` and you need a scheduling opportunity.
+**Ordinary `poll()` continues inline through every yield.** For drivers limited to `poll()`, [schedule separate batches](#batch-tasks).
 
 This task sums 512 integers and requests a break every 256 rows. It still reads the final COPY response after the second yield before returning `131328`.
 Include `<tao/pq.hpp>` and `<tao/pq/task.hpp>`. The example uses `using namespace tao::pq;`.
@@ -614,13 +664,12 @@ The continuation should try buffered work immediately. Register socket interest 
 
 ### Batch tasks
 
-To give other work a turn while using coroutines, keep the stream or COPY handle and any accumulated state in the caller.
-Let a task borrow them for a bounded number of chunks, rows or bytes. Drive that task through any socket waits until it finishes.
-If the batch reaches its limit, **post the next batch to the event loop**. Waiting for a new socket event can stall work already buffered in libpq.
+Prefer [explicit yields](#yielding-to-the-event-loop) within one task when the driver supports them.
+Use separate tasks if the caller owns the transfer state or the driver only calls `poll()`.
 
-Awaiting successive batches inside another `tao::pq::task` can still run them all in one poll unless you [explicitly yield](#yielding-to-the-event-loop) with a driver that supports it.
-The [Boost.Asio example](Integrations.md#copy-batches-in-boostasio) uses an outer Asio coroutine because the adapter posts the first poll of each task.
-With a callback driver, queue the next task yourself. Each batch creates a new coroutine frame, so choose a size that balances scheduling overhead and responsiveness.
+Let each task borrow the stream or COPY handle and process a bounded number of chunks, rows or bytes.
+Drive it through any socket waits. At the limit, **post the next batch** even if the socket is quiet. libpq may already have buffered data.
+The [Boost.Asio example](Integrations.md#copy-batches-in-boostasio) gets this scheduling step from the adapter. A taoPQ parent can await all batches in one poll unless it yields. Each batch creates a new coroutine frame.
 
 ### Consumer backpressure
 

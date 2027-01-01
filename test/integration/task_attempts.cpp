@@ -9,6 +9,7 @@
 #include "utils/run.hpp"
 #include "utils/task.hpp"
 
+#include <exception>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -44,6 +45,32 @@ namespace
    auto connect( std::string info ) -> task< std::shared_ptr< connection > >
    {
       co_return co_await connection::connect_start( info );
+   }
+
+   auto divide( connection& c, int divisor ) -> task< int >
+   {
+      const auto tr = co_await c.transaction_start();
+      std::exception_ptr failure;
+      int answer = 0;
+      try {
+         const auto r = co_await tr->execute_start(
+            "SELECT 84 / $1::integer", divisor );
+         answer = r.as< int >();
+      }
+      catch( ... ) {
+         failure = std::current_exception();
+      }
+      if( failure ) {
+         try {
+            co_await tr->rollback_start();
+         }
+         catch( ... ) {
+            c.close();  // Preserve the work error and discard the session.
+         }
+         std::rethrow_exception( failure );
+      }
+      co_await tr->commit_start();
+      co_return answer;
    }
 
    auto prepared_query( connection& c ) -> task< int >
@@ -330,6 +357,9 @@ namespace
       const auto c = complete_attempt( connect( info ) );
       const auto other = connection::create( info );
       c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
+      expect< division_by_zero >( [ & ] { return complete_attempt( divide( *c, 0 ) ); } );
+      TEST_ASSERT( c->is_idle() );
+      TEST_ASSERT( complete_attempt( divide( *c, 2 ) ) == 42 );
       TEST_ASSERT( complete_attempt( prepared_query( *c ) ) == 42 );
       TEST_ASSERT( complete_attempt( names( *c ) ) == std::vector< std::string >{ "Ada", "Grace" } );
       const auto p = complete_attempt( load_person( *c ) );

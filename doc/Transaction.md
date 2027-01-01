@@ -1616,6 +1616,7 @@ while attempts and time remain:
 ```
 
 Handle checkout and transaction start failures separately. If a [local check prevents commit submission](#before-submission), resolve the problem or roll back the still-active transaction.
+In a coroutine, [await rollback outside the exception handler](Event-Loop.md#exceptions-and-recovery).
 Before rollback, [finish any active operation](Event-Loop.md#driving-a-query). Drive `rollback_start()` through completion on a usable connection.
 
 #### Deciding whether to replay
