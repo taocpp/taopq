@@ -22,6 +22,11 @@ Keep the returned handle alive until the operation finishes.
 3. Register the borrowed socket for the requested events. At least one flag is set. When both are set, **either event** is enough to resume.
 4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
 
+> [!WARNING]
+> Keep the attempt or [task](#composing-attempts-with-coroutines) between polls. In `auto value = answer( c ).poll();`, the temporary task is destroyed at the semicolon.
+> This can appear to work when the first poll completes. If it returns pending, destruction [abandons the task](#task-deadlines-and-abandonment) and can close the connection.
+> Use `auto op = answer( c );` followed by `auto value = op.poll();` so you can resume `op` on socket readiness.
+
 For example, call `tao::pq::connection::connect_start( info )` once and keep the attempt in your operation state.
 See how [Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) drive the same query.
 Use a [one-shot callback](#one-shot-adapter) to repeat these steps, or see the [example helper](#waiting-in-the-examples) for a loop that waits on one socket.
@@ -163,6 +168,12 @@ The ownership checks ignore top-level `const` and `volatile` and apply even when
 
 Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
 These checks cannot detect all borrows, for example in application types without a result conversion.
+
+> [!WARNING]
+> Both `co_return r.begin();` and `co_return r.iter< int >();` can compile with the corresponding task result type, but both borrow from `r`.
+> If `r` is a local result, the iterator or view dangles when the task finishes. Even for `int`, [typed iteration](Result.md#typed-iteration) reads the rows lazily.
+> Return the whole result with `co_return r;` or collect the values with `co_return r.as_container< std::vector< int > >();`.
+> For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
 
 A non-void `T` must be complete before the first use of `task<T>`.
 It must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
