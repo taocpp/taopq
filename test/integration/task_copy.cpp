@@ -13,6 +13,8 @@
 #include <string_view>
 #include <utility>
 
+#include <libpq-fe.h>
+
 #include <tao/pq.hpp>
 #include <tao/pq/task.hpp>
 
@@ -148,15 +150,14 @@ namespace
       {
          auto op = read_one( reader );
          TEST_ASSERT( !op.poll() && !reader.has_row() );
-         const auto interest = op.interest();
+         auto moved = std::move( op );
+         const auto interest = moved.interest();
          TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
       }
       // Abandoning a borrowed read leaves the handle with the caller.
-      auto op = read_one( reader );
-      TEST_ASSERT( !op.poll() );
-      auto moved = std::move( op );
       blocker->rollback();
-      TEST_ASSERT( complete_attempt( moved ) && ( reader.row().as< std::string >() == "last" ) );
+      internal::wait_for_interest( reader.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
+      TEST_ASSERT( complete_attempt( read_one( reader ) ) && ( reader.row().as< std::string >() == "last" ) );
       TEST_ASSERT( !complete_attempt( read_one( reader ) ) && c.is_idle() );
       expect( [ & ] { return complete_attempt( read_one( reader ) ); } );
    }

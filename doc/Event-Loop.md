@@ -172,8 +172,9 @@ Methods with the `co_` prefix create operations exclusively for `co_await`. They
 A task starts lazily, but its arguments are evaluated immediately.
 Passing `c.execute_start( ... )` by value to a coroutine can submit SQL before the first poll. Destroying the unpolled task then abandons the pending query and closes the connection.
 
-Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
-Remove any socket registration first. The operation continues from its current state.
+Use `co_await std::move( op )` for a named attempt or task. The await expression immediately polls it.
+If the previous poll requested I/O, [wait for readiness](#polling-an-attempt) and remove any socket registration before awaiting it.
+A task suspended at [`yield()`](#yielding-to-the-event-loop) can resume immediately.
 
 | [Operation](#start-functions) or task | Value of `co_await` |
 |---|---|
@@ -599,7 +600,8 @@ Synchronous pool checkout, synchronous transaction and prepared statement method
 ### Attempt lifetime
 
 Each attempt exclusively owns its operation. Serialize access to the handle.
-You can move it between calls, including after `poll()` returns pending. Continue polling through the new owner.
+You can move it between calls, even while waiting for I/O. The move preserves the operation's state.
+If the previous poll requested I/O, [wait for readiness](#polling-an-attempt) before polling again. You can wait before or after the move.
 Keep the handle alive and in place throughout each call. Callbacks must not move, overwrite or destroy the active handle.
 If a callback requests abandonment, record the request and let `poll()` finish. Handle any result or exception. If the operation is still pending, remove its registrations before destroying the handle.
 

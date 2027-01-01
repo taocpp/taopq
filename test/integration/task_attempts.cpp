@@ -136,21 +136,31 @@ namespace
 
    void check_pending( connection& c, connection& other )
    {
+      constexpr auto sql = "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())";
       const auto blocker = hold_query( c, other );
-      auto query = c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      auto query = c.execute_start( sql );
       TEST_ASSERT( !query.poll() );
-      auto child = receive( std::move( query ) );
-      TEST_ASSERT( !child.poll() );
-      auto op = nested( std::move( child ) );
-      TEST_ASSERT( !op.poll() );
-      const auto interest = op.interest();
-      TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
-      auto moved = std::move( op );
-      expect( [ & ] { return op.interest(); } );  // NOLINT(bugprone-use-after-move)
-      TEST_ASSERT( moved.interest().socket == interest.socket );
+      const auto interest = query.interest();
+      // The parent can take ownership now, but its first poll advances the query.
+      auto parent = receive( std::move( query ) );
       blocker->rollback();
-      TEST_ASSERT( complete_attempt( moved ) == 42 );
-      expect( [ & ] { return moved.poll(); } );
+      internal::wait_for_interest( interest, PQgetCurrentTimeUSec() + 10'000'000 );
+      TEST_ASSERT( complete_attempt( parent ).as< int >() == 42 );
+
+      const auto second = hold_query( c, other );
+      auto child = receive( c.execute_start( sql ) );
+      TEST_ASSERT( !child.poll() );
+      const auto before = child.interest();
+      TEST_ASSERT( ( before.socket == c.socket() ) && before.read );
+      auto moved = std::move( child );
+      expect( [ & ] { return child.interest(); } );  // NOLINT(bugprone-use-after-move)
+      const auto after = moved.interest();
+      TEST_ASSERT( ( after.socket == before.socket ) && ( after.read == before.read ) && ( after.write == before.write ) );
+      second->rollback();
+      internal::wait_for_interest( after, PQgetCurrentTimeUSec() + 10'000'000 );
+      auto op = nested( std::move( moved ) );
+      TEST_ASSERT( complete_attempt( op ) == 42 );
+      expect( [ & ] { return op.poll(); } );
       TEST_ASSERT( c.is_idle() );
    }
 
@@ -216,6 +226,7 @@ namespace
       TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
       auto moved = std::move( op );
       blocker->rollback();
+      internal::wait_for_interest( moved.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
       TEST_ASSERT( complete_attempt( moved ) );
       TEST_ASSERT( c.is_idle() );
    }
@@ -254,6 +265,7 @@ namespace
       }
       // The caller still owns the pending stream and can resume it.
       blocker->rollback();
+      internal::wait_for_interest( stream.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
       TEST_ASSERT( complete_attempt( receive( stream ) ).as< int >() == 42 );
       TEST_ASSERT( complete_attempt( receive( stream ) ).status() == result_status::tuples_ok );
       expect( [ & ] { return complete_attempt( receive( stream ) ); } );
@@ -294,6 +306,7 @@ namespace
       TEST_ASSERT( ( next.socket == second.socket() ) && next.read );
 
       block_second->rollback();
+      internal::wait_for_interest( op.interest(), deadline );
       TEST_ASSERT( complete_attempt( op ) == 42 );
       TEST_ASSERT( first.is_idle() && second.is_idle() );
    }
@@ -312,6 +325,7 @@ namespace
          auto op = internal::recover_extraction( delayed_value( c, moves ) );
          TEST_ASSERT( !op.poll() );
          blocker->rollback();
+         internal::wait_for_interest( op.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
          TEST_ASSERT( complete_attempt( op ) );
          TEST_ASSERT( c.is_idle() );
       }
@@ -323,6 +337,7 @@ namespace
       auto op = nested( receive( c.execute_start( "SELECT 1 / (pg_backend_pid() - pg_backend_pid()) FROM pg_advisory_xact_lock(17424, pg_backend_pid())" ) ) );
       TEST_ASSERT( !op.poll() );
       blocker->rollback();
+      internal::wait_for_interest( op.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
       TEST_ASSERT( complete_attempt( op ) == -1 );
       TEST_ASSERT( c.is_idle() );
 

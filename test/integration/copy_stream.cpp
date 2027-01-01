@@ -793,7 +793,9 @@ namespace
       else {
          writer.insert( counted_value{ calls } );
       }
-      TEST_ASSERT( !writer.poll() && writer.interest().read && writer.interest().write );
+      if( action != pending_write::await_ready ) {
+         TEST_ASSERT( !writer.poll() && writer.interest().read && writer.interest().write );
+      }
       expect_copy_error( "poll() or await co_ready()", [ & ] { writer.insert( counted_value{ calls } ); } );
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
@@ -804,6 +806,7 @@ namespace
          const auto interest = op.interest();
          TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read && interest.write );
          blocker->rollback();
+         internal::wait_for_interest( interest, PQgetCurrentTimeUSec() + 10'000'000 );
          TEST_ASSERT( complete_attempt( op ) );
          TEST_ASSERT( ( commit( moved ) == 2 ) && ( calls == 1 ) );
       }
