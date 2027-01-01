@@ -460,8 +460,12 @@ namespace tao::pq
       }
    };
 
-   template< typename T >
-   inline constexpr bool internal::is_task< task< T > > = true;
+   namespace internal
+   {
+      template< typename T >
+      inline constexpr bool is_task< task< T > > = true;
+
+   }  // namespace internal
 
 }  // namespace tao::pq
 

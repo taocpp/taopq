@@ -147,6 +147,11 @@ auto write_ids( connection& c ) -> task< std::size_t >
 
 <!-- source: test/integration/task_copy.cpp -->
 ```c++
+auto read_id( const nonblocking_table_reader& reader ) -> int
+{
+   return reader.row().get< int >( 0 );
+}
+
 auto sum_ids( connection& c ) -> task< int >
 {
    auto reader = table_reader::start(
@@ -156,7 +161,7 @@ auto sum_ids( connection& c ) -> task< int >
    int total = 0;
    // The final read checks the server response.
    while( co_await reader.co_get_row() ) {
-      total += reader.row().as< int >();
+      total += read_id( reader );
    }
    co_return total;
 }

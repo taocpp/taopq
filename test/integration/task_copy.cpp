@@ -38,6 +38,16 @@ namespace
       co_return co_await writer.co_commit();
    }
 
+#if defined( __clang__ ) && defined( _MSC_VER ) && defined( _M_X64 ) && ( __clang_major__ == 22 )
+   // clang-cl 22.1.3 crashes in calculateCXXStateNumbers when this conversion is inlined.
+   // Remove once supported clang-cl versions compile both coroutine loops with /O2.
+   [[clang::noinline]]
+#endif
+   auto read_id( const nonblocking_table_reader& reader ) -> int
+   {
+      return reader.row().get< int >( 0 );
+   }
+
    auto sum_ids( connection& c ) -> task< int >
    {
       auto reader = table_reader::start(
@@ -47,7 +57,7 @@ namespace
       int total = 0;
       // The final read checks the server response.
       while( co_await reader.co_get_row() ) {
-         total += reader.row().as< int >();
+         total += read_id( reader );
       }
       co_return total;
    }
@@ -145,14 +155,14 @@ namespace
       auto reader = table_reader::start( c.direct(), "COPY (SELECT i, CASE WHEN i = 33 THEN pg_advisory_xact_lock(17424, pg_backend_pid())::text "
                                                      "ELSE repeat('x', 1024) END FROM generate_series(1, 33) i ORDER BY i) TO STDOUT" );
       TEST_ASSERT( complete_attempt( reader ) );
-      TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() && ( reader.row().get< int >( 0 ) == 1 ) );
+      TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() && ( read_id( reader ) == 1 ) );
       return reader;
    }
 
    auto read_until_last( nonblocking_table_reader& reader ) -> task< bool >
    {
       while( co_await reader.co_get_row() ) {
-         if( reader.row().get< int >( 0 ) == 33 ) {
+         if( read_id( reader ) == 33 ) {
             co_return true;
          }
       }
