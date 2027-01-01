@@ -505,7 +505,7 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).read( internal::copy_read_mode::drain ).has_value();
    }
 
-   auto nonblocking_table_reader::parse_row() -> bool
+   auto nonblocking_table_reader::parse_row() & -> bool
    {
       return internal::copy_operation::get( m_operation ).parse();
    }
@@ -532,7 +532,7 @@ namespace tao::pq
       m_operation->submit();
    }
 
-   void nonblocking_table_writer::insert_raw( const binary_view data )
+   void nonblocking_table_writer::insert_raw( const binary_view data ) &
    {
       insert_raw( internal::copy_input_view( data ) );
    }

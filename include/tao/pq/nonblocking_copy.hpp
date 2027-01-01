@@ -67,7 +67,7 @@ namespace tao::pq
 
       [[nodiscard]] auto try_get_row() & -> copy_read_status;
       [[nodiscard]] auto try_get_raw_data() & -> std::optional< std::string_view >;
-      [[nodiscard]] auto parse_row() -> bool;
+      [[nodiscard]] auto parse_row() & -> bool;
       [[nodiscard]] auto has_row() const noexcept -> bool;
       [[nodiscard]] auto row() const& -> table_row;
       auto row() const&& -> table_row = delete;
@@ -119,7 +119,7 @@ namespace tao::pq
 
       template< typename... As >
          requires internal::copy_parameters< As... >
-      void insert( As&&... as )
+      void insert( As&&... as ) &
       {
          auto [ c, buffer ] = begin_insert( internal::copy_columns< As... > );
          internal::serialize_copy_row( c, buffer, std::forward< As >( as )... );
@@ -127,14 +127,14 @@ namespace tao::pq
       }
 
       template< text_type T >
-      void insert_raw( T&& data )
+      void insert_raw( T&& data ) &
       {
          auto& buffer = begin_insert().buffer;
          buffer.assign( internal::copy_input_view( data ) );
          submit();
       }
 
-      void insert_raw( binary_view data );
+      void insert_raw( binary_view data ) &;
       [[nodiscard]] auto try_commit() & -> std::optional< std::size_t >;
       [[nodiscard]] auto try_abort() & -> bool;
 

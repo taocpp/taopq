@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <tao/pq/binary.hpp>
 #include <tao/pq/cancel_attempt.hpp>
 #include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_pool_attempt.hpp>
@@ -59,9 +60,20 @@ namespace
    using writer = tao::pq::nonblocking_table_writer;
    static_assert( lvalue_step< reader, &reader::try_get_row > );
    static_assert( lvalue_step< reader, &reader::try_get_raw_data > );
+   static_assert( lvalue_step< reader, &reader::parse_row > );
    static_assert( lvalue_step< reader, &reader::try_drain > );
    static_assert( lvalue_step< writer, &writer::try_commit > );
    static_assert( lvalue_step< writer, &writer::try_abort > );
+
+   template< typename T >
+   concept can_insert = requires( T&& w ) { std::forward< T >( w ).insert( 42 ); };
+
+   template< typename T, typename Data >
+   concept can_insert_raw = requires( T&& w, Data data ) { std::forward< T >( w ).insert_raw( data ); };
+
+   static_assert( can_insert< writer& > && !can_insert< writer > );
+   static_assert( can_insert_raw< writer&, const char* > && !can_insert_raw< writer, const char* > );
+   static_assert( can_insert_raw< writer&, tao::pq::binary_view > && !can_insert_raw< writer, tao::pq::binary_view > );
 
    static_assert( std::is_same_v< tao::pq::poll::callback, tao::pq::poll::status( tao::pq::socket_interest, std::optional< milliseconds > ) > );
 

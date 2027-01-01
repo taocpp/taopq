@@ -13,7 +13,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_star
 
 See the [transfer lifecycle](Bulk-Transfer.md#transfer-lifecycle) for completion and transaction boundaries. Check the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 For a current transaction `tr`, `table_reader::start(tr, statement)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
-Keep the reader or writer in a named variable. Both `poll()` and the COPY `try_*()` methods require a non-const lvalue.
+Keep the reader or writer in a named variable. `poll()`, the COPY `try_*()` methods, `parse_row()`, `insert()` and `insert_raw()` require a non-const lvalue handle.
 For manual polling, call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
 After progress, try the next step before waiting again. After startup, `columns() const` returns `std::size_t`.
 
@@ -37,7 +37,7 @@ Use `poll()` only for startup and writer progress. Once draining, committing or 
 | [`try_get_raw_data()`](#reading-without-waiting) | `std::nullopt` | A nonempty view borrows a chunk. An engaged optional with an empty view confirms completion. |
 | [`try_drain()`](#reading-without-waiting) | `false` | `true` after discarding all remaining data and checking the response |
 
-For local reader access use `parse_row() → bool`, `has_row() const noexcept → bool` and `row() const& → table_row`.
+For local reader access use `parse_row() & → bool`, `has_row() const noexcept → bool` and `row() const& → table_row`.
 The [COPY borrowing rules](Bulk-Transfer.md#ownership-and-lifetimes) apply. See [ownership and recovery](#copy-ownership-and-recovery) before moving or discarding a handle.
 
 ### Writing
@@ -215,7 +215,7 @@ Check deadlines between rows. To limit rows or bytes per turn, use manual [read 
 ```c++
 [[nodiscard]] auto try_get_raw_data() & -> std::optional<
    std::string_view >;
-[[nodiscard]] auto parse_row() -> bool;
+[[nodiscard]] auto parse_row() & -> bool;
 [[nodiscard]] auto has_row() const noexcept -> bool;
 [[nodiscard]] auto row() const& -> table_row;
 auto row() const&& -> table_row = delete;
@@ -315,7 +315,7 @@ Keep reading through the final response so that late server errors propagate. Di
 ```c++
 template< typename... As >
    requires internal::copy_parameters< As... >
-void insert( As&&... as );
+void insert( As&&... as ) &;
 ```
 
 </details>
@@ -325,8 +325,8 @@ void insert( As&&... as );
 
 ```c++
 template< text_type T >
-void insert_raw( T&& data );
-void insert_raw( binary_view data );
+void insert_raw( T&& data ) &;
+void insert_raw( binary_view data ) &;
 ```
 
 </details>
