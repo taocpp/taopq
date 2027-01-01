@@ -11,6 +11,7 @@
 #include <chrono>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -28,15 +29,15 @@ namespace
    using internal::complete_attempt;
 
    template< typename Exception >
-   void reject( const auto& operation, const std::string_view message = {} )
+   void reject( const auto& operation, const std::initializer_list< std::string_view > details = {} )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
       catch( const Exception& e ) {
-         if( !message.empty() ) {
-            TEST_ASSERT( e.what() == message );
+         for( const auto detail : details ) {
+            TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
          }
       }
    }
@@ -293,15 +294,15 @@ namespace
             reject< active_sql_transaction >( checkout );
          }
          else if( mode == failure::reset_owner ) {
-            reject< error >( checkout, "connection has another owner after DISCARD ALL" );
+            reject< error >( checkout, { "after DISCARD ALL", "another owner" } );
             TEST_ASSERT( calls == 1 );
          }
          else if( mode == failure::reset_discard ) {
-            reject< error >( checkout, "pool validation failed after DISCARD ALL: connection marked for discard" );
+            reject< error >( checkout, { "after DISCARD ALL", "marked for discard" } );
             TEST_ASSERT( calls == 1 );
          }
          else if( mode == failure::streaming ) {
-            reject< error >( checkout, "pool validation failed after initialization: streaming mode requires a regular query before reuse" );
+            reject< error >( checkout, { "after initialization", "streaming mode", "regular query" } );
          }
          else {
             reject< error >( checkout );

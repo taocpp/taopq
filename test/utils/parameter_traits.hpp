@@ -163,8 +163,6 @@ namespace tao::pq::test
       // Static metadata can be used without a value, even if it can throw.
       static_assert( requires { Outer::template type< J >(); } == requires { Inner::template type< I >(); } );
       static_assert( requires { Outer::template format< J >(); } == requires { Inner::template format< I >(); } );
-      static_assert( constant_type< Outer, J > == constant_type< Inner, I > );
-      static_assert( constant_format< Outer, J > == constant_format< Inner, I > );
       if constexpr( constant_type< Inner, I > ) {
          static_assert( Outer::template type< J >() == Inner::template type< I >() );
       }

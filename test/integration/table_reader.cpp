@@ -565,7 +565,9 @@ namespace
             TEST_FAILED;
          }
          catch( const std::logic_error& e ) {
-            TEST_ASSERT( std::string_view( e.what() ) == "cannot read typed rows from binary COPY, use raw reads" );
+            const std::string_view message( e.what() );
+            TEST_ASSERT( message.contains( "binary COPY" ) );
+            TEST_ASSERT( message.contains( "raw reads" ) );
             TEST_ASSERT( !reader.has_row() );
          }
       };

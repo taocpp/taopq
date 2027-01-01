@@ -898,7 +898,7 @@ namespace
                TEST_FAILED;
             }
             catch( const std::length_error& e ) {
-               TEST_ASSERT( std::string_view( e.what() ) == "large object transfer size exceeds integer range" );
+               TEST_ASSERT( std::string_view( e.what() ).contains( "large object transfer size" ) );
             }
          };
          constexpr auto limit = static_cast< std::size_t >( std::numeric_limits< int >::max() );

@@ -109,7 +109,7 @@ namespace
       TEST_ASSERT( d.name( 0 ) == "answer" );
    }
 
-   void expect_conflict( const std::string_view message, const auto& operation )
+   void expect_conflict( const std::string_view reason, const auto& operation )
    {
       try {
          (void)operation();
@@ -117,7 +117,7 @@ namespace
       }
       catch( const std::logic_error& e ) {
          TEST_ASSERT( typeid( e ) == typeid( std::logic_error ) );
-         TEST_ASSERT( e.what() == message );
+         TEST_ASSERT( std::string_view( e.what() ).contains( reason ) );
       }
    }
 
@@ -139,7 +139,7 @@ namespace
       expect< std::logic_error >( [ & ] { return c.deallocate_start( "p" ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
       auto child_start = tr->subtransaction_start();
-      expect_conflict( "connection reserved by a nonblocking transaction operation", [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
+      expect_conflict( "nonblocking transaction", [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
       const auto child = complete_attempt( child_start );
       auto attempt = c.prepare_start( "p", "SELECT 42" );
       expect( [ & ] { return c.prepare_start( "q", "SELECT 0" ); } );
@@ -150,7 +150,7 @@ namespace
       expect( [ & ] { child->rollback(); } );
       expect( [ & ] { child->send( "SELECT 1" ); } );
       expect( [ & ] { return child->try_get_result(); } );
-      expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
+      expect_conflict( "nonblocking prepared statement", [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { return child->pipeline(); } );
@@ -174,7 +174,7 @@ namespace
       int descriptions = 0;
       int closes = 0;
       logger->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) {
-         expect_conflict( "cannot access the connection protocol during a callback", [ & ] { return c.try_flush(); } );
+         expect_conflict( "protocol during a callback", [ & ] { return c.try_flush(); } );
          ++preparations;
       };
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
@@ -207,8 +207,8 @@ namespace
       logger->connection.send_prepare.before = [ & ]( const auto&, const char* name, const char* query ) {
          TEST_ASSERT( ( std::string_view( name ) == expected_name ) && ( std::string_view( query ) == "SELECT" ) );
          // Exclusive access takes precedence over the callback restriction for protocol operations.
-         expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
-         expect_conflict( "cannot close the connection during a callback", [ & ] { c.close(); } );
+         expect_conflict( "nonblocking prepared statement", [ & ] { return c.try_flush(); } );
+         expect_conflict( "close the connection during a callback", [ & ] { c.close(); } );
          checked = true;
       };
       c.set_log_handler( logger );

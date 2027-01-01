@@ -546,12 +546,12 @@ namespace
       using traits = parameter_traits< std::optional< throwing_metadata > >;
       static_assert( noexcept( parameter_traits< std::optional< int > >::type< 0 >() ) );
       static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
-      check( traits::type< 0 >, "type" );
-      check( traits::format< 0 >, "format" );
+      check( [] { return traits::type< 0 >(); }, "type" );
+      check( [] { return traits::format< 0 >(); }, "format" );
 
       using converted = parameter_traits< example::converted< throwing_metadata > >;
-      check( converted::type< 0 >, "type" );
-      check( converted::format< 0 >, "format" );
+      check( [] { return converted::type< 0 >(); }, "type" );
+      check( [] { return converted::format< 0 >(); }, "format" );
 
       using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
       const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );
@@ -561,8 +561,8 @@ namespace
       check( [ & ] { return composite.format< 2 >(); }, "format" );
 
       using absent = parameter_traits< std::optional< nested > >;
-      check( absent::type< 2 >, "type" );
-      check( absent::format< 2 >, "format" );
+      check( [] { return absent::type< 2 >(); }, "type" );
+      check( [] { return absent::format< 2 >(); }, "format" );
       const tracked_parameter original{ std::make_shared< int >( 42 ) };
       tao::pq::parameter list( original );
       check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );

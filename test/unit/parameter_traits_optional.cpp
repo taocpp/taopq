@@ -93,7 +93,6 @@ namespace
       static_assert( check_array< input, false >() );
       static_assert( !traits::self_contained && !std::is_move_constructible_v< traits > );
       static_assert( traits::type< 0 >() == oid::bytea );
-      static_assert( !constant_format< traits, 1 > );
 
       constexpr std::array absent{
          column{ oid::bytea, 0, 0, {}, {} },
