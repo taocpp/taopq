@@ -141,12 +141,22 @@ namespace
    auto start_blocked_reader( connection& c, transaction& blocker )
    {
       blocker.execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
-      // Force the server to send the first row before it waits on the second.
-      auto reader = table_reader::start( c.direct(), "COPY (SELECT repeat('x', 65536) UNION ALL "
-                                                     "SELECT 'last' FROM pg_advisory_xact_lock(17424, pg_backend_pid())) TO STDOUT" );
+      // Fill the server's output buffer with several rows. The last row sent can be partial.
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT i, CASE WHEN i = 33 THEN pg_advisory_xact_lock(17424, pg_backend_pid())::text "
+                                                     "ELSE repeat('x', 1024) END FROM generate_series(1, 33) i ORDER BY i) TO STDOUT" );
       TEST_ASSERT( complete_attempt( reader ) );
-      TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() );
+      TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() && ( reader.row().get< int >( 0 ) == 1 ) );
       return reader;
+   }
+
+   auto read_until_last( nonblocking_table_reader& reader ) -> task< bool >
+   {
+      while( co_await reader.co_get_row() ) {
+         if( reader.row().get< int >( 0 ) == 33 ) {
+            co_return true;
+         }
+      }
+      co_return false;
    }
 
    void check_pending_read( connection& c, connection& other )
@@ -154,7 +164,7 @@ namespace
       const auto blocker = other.transaction();
       auto reader = start_blocked_reader( c, *blocker );
       {
-         auto op = read_one( reader );
+         auto op = read_until_last( reader );
          TEST_ASSERT( !op.poll() && !reader.has_row() );
          auto moved = std::move( op );
          const auto interest = moved.interest();
@@ -163,14 +173,14 @@ namespace
       // Abandoning a borrowed read leaves the handle with the caller.
       blocker->rollback();
       internal::wait_for_interest( reader.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
-      TEST_ASSERT( complete_attempt( read_one( reader ) ) && ( reader.row().as< std::string >() == "last" ) );
+      TEST_ASSERT( complete_attempt( read_until_last( reader ) ) );
       TEST_ASSERT( !complete_attempt( read_one( reader ) ) && c.is_idle() );
       expect( [ & ] { return complete_attempt( read_one( reader ) ); } );
    }
 
    auto read_owned( nonblocking_table_reader reader ) -> task< bool >
    {
-      co_return co_await reader.co_get_row();
+      co_return co_await read_until_last( reader );
    }
 
    auto yield_once() -> task< bool >
