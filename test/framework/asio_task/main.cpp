@@ -192,7 +192,16 @@ namespace
          TEST_FAILED;
       }
 
-      const auto c = co_await connect( internal::test_database() );
+      // Hand off a pending task after the requested socket event.
+      auto connecting = connect( internal::test_database() );
+      TEST_ASSERT( !connecting.poll() );
+      const auto interest = connecting.interest();
+      TEST_ASSERT( !interest.read && interest.write );
+      internal::wait_for_interest( interest, PQgetCurrentTimeUSec() + 10'000'000 );
+
+      const auto c = co_await std::move( connecting );
+      TEST_ASSERT( c->is_idle() && strand.running_in_this_thread() );
+
       try {
          (void)co_await receive( c->execute_start( "SELECT 1 / 0" ) );
          TEST_FAILED;
