@@ -196,7 +196,6 @@ For [graceful cancellation](Cancellation.md#cancelling-an-awaited-query), arrang
 
 The coroutine frame holds by-value parameters. Keep borrowed data, including reference arguments, view storage, the object behind `this` and any capturing lambda's closure, alive and valid through their last use.
 Even the first use can occur after the coroutine call returns. In the example, `run()` keeps the connection alive while `answer()` borrows it.
-Never return a view into storage destroyed with the frame.
 
 #### Returning values
 
@@ -207,26 +206,35 @@ For example, in a `task<std::string>`, copy a `std::string_view` with `co_return
 In a `task<bool>`, returning a flag of type `std::optional<bool>` directly fails to compile.
 Use `co_return flag.value_or( false );` to treat SQL NULL as false. To preserve SQL NULL, change the return type to `task<std::optional<bool>>` and use `co_return flag;`.
 
-#### Ownership checks
+#### Returning borrowed values
 
-Return an owning value such as `std::string`, `std::tuple<int, std::string>` or a [self-contained aggregate](#returning-an-aggregate) when converting a local query result.
-To borrow text, return the whole result with `task<result>` and `co_return r;`.
-The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
-
-The ownership checks ignore top-level `const` and `volatile` and apply even when the caller owns the storage.
-
-- `T` cannot be `row`, `field`, `table_row` or `table_field`. Copy [borrowed COPY data](Bulk-Transfer.md#keeping-data-across-reads) before returning it.
-- If `T` is a query result conversion type, it must satisfy [`self_contained_result_type<T>`](Result-Type-Conversion.md#self-contained-and-borrowed-results). This excludes `std::string_view` and `std::tuple<int, std::string_view>`.
-- If [`as_container<T>()`](Result.md#as_container) supports `T`, its entire `value_type` must be self-contained, including both keys and mapped values for maps. Use `task<std::vector<std::string>>` to return multiple names. `task<std::vector<std::string_view>>` is rejected.
-
-Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
-These checks cannot detect all borrows, for example in application types without a result conversion.
+A `task<T>` can return a borrowed value. Keep the underlying storage alive and valid through the caller's last use, including for views inside aggregates and containers.
+The task destroys its frame before the caller receives the value, even with an immediate `co_await`.
+The usual [restrictions on conversions from temporary results](Result.md#borrowing-and-temporaries) still apply inside a task.
 
 > [!WARNING]
-> Both `co_return r.begin();` and `co_return r.iter< int >();` can compile with the corresponding task result type, but both borrow from `r`.
-> If `r` is a local result, the iterator or view dangles when the task finishes. Even for `int`, [typed iteration](Result.md#typed-iteration) reads the rows lazily.
-> Return the whole result with `co_return r;` or collect the values with `co_return r.as_container< std::vector< int > >();`.
-> For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
+> Never return a view into a temporary, local variable or by-value parameter that the task destroys.
+> For a local query result `r`, both `co_return r[ 0 ];` in a `task<row>` and `co_return r.as< std::string_view >();` in a `task<std::string_view>` compile but leave dangling views.
+> In a `task<std::string_view>`, even `co_return r.as< std::string >();` borrows from a temporary string.
+
+For a local query result, return a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results) such as `std::string`, `std::vector<std::string>` or an [aggregate with owning members](#returning-an-aggregate).
+To let the caller borrow, return the whole result with `task<result>` and `co_return r;`.
+The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
+
+A `row` or `field` needs the specific result object it came from. Keeping another copy of the result alive is insufficient.
+Iterators from `r.begin()` and [typed views](Result.md#typed-iteration) from `r.iter< int >()` also borrow from `r`.
+For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
+
+For COPY, a task can return a `table_row`, `table_field` or raw chunk from a caller-owned reader.
+For example, after [startup](Nonblocking-COPY.md#copy-await-expressions), the caller can await this task and use the returned bytes before the [next read or drain](Bulk-Transfer.md#what-invalidates-borrowed-data).
+
+<!-- source: test/integration/task_copy.cpp -->
+```c++
+auto read_chunk( nonblocking_table_reader& reader ) -> task< std::string_view >
+{
+   co_return co_await reader.co_get_raw_data();
+}
+```
 
 #### Type and alignment requirements
 
@@ -241,7 +249,7 @@ For an over-aligned type `X`, use `std::make_unique<X>( ... )` to construct the 
 
 #### Returning an aggregate
 
-[Register the aggregate](Aggregate-Support.md#registration) for result conversion before using it as a task result.
+[Register the aggregate](Aggregate-Support.md#registration) for the `r.as< person >()` conversion.
 Include `<string>`, `<tao/pq.hpp>` and `<tao/pq/task.hpp>`.
 
 <!-- source: test/integration/task_attempts.cpp -->
@@ -263,7 +271,7 @@ auto load_person( tao::pq::connection& c ) -> tao::pq::task< person >
 ```
 
 The returned `person` owns the name `"Ada"` even after the local result `r` is destroyed.
-Changing `name` to `std::string_view` would make it borrow from `r`. The conversion would still work while `r` is alive, but `task<person>` would fail to compile because [every member must be self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+Changing `name` to `std::string_view` would still compile, but the member would already dangle by the time the caller receives the `person`.
 
 ### Exceptions and recovery
 

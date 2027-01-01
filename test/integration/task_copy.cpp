@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <tao/pq.hpp>
@@ -49,6 +50,11 @@ namespace
       co_return total;
    }
 
+   auto read_chunk( nonblocking_table_reader& reader ) -> task< std::string_view >
+   {
+      co_return co_await reader.co_get_raw_data();
+   }
+
    auto check_raw( connection& c ) -> task< void >
    {
       auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN WHERE id > 0" );
@@ -61,7 +67,7 @@ namespace
       co_await reader.co_ready();
       std::string bytes;
       while( true ) {
-         const auto data = co_await reader.co_get_raw_data();
+         const auto data = co_await read_chunk( reader );
          if( data.empty() ) {
             break;
          }

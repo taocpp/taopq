@@ -688,11 +688,9 @@ If you returned an optional from a `task<bool>`, use `co_return value.has_value(
 
 ### Coroutine result ownership
 
-Replace `task<row>`, `task<field>` and tasks returning borrowed conversions such as `task<std::string_view>` with an [owning task result](Event-Loop.md#task-results-and-lifetime).
-Use `task<std::string>` to copy text or `task<result>` to let the caller borrow from the result.
-Replace `task<table_row>` and `task<table_field>` with tasks returning [self-contained values from the COPY reader](Bulk-Transfer.md#keeping-data-across-reads).
-For containers supported by [`as_container<T>()`](Result.md#as_container), use self-contained elements. For example, replace `task<std::vector<std::string_view>>` with `task<std::vector<std::string>>` and update the `as_container` call to match.
-If a custom conversion returns independent values, check its [ownership declaration](Result-Type-Conversion.md#ownership-of-custom-conversions).
+Tasks now accept [borrowed values](Event-Loop.md#returning-borrowed-values), including rows, fields and containers of views.
+Check that the storage outlives every use by the caller. For a local query result, return an owning value such as `std::string` or return the whole result with `task<result>`.
+If the task owns the COPY reader, [copy the data you need](Bulk-Transfer.md#keeping-data-across-reads) before returning.
 
 ### Coroutine alignment
 

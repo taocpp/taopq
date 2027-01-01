@@ -768,7 +768,7 @@ auto as_container() const&& = delete;
 </details>
 
 **Requirements.** `as_container()` requires a [container that supports insertion](#insertion-requirements) and a `value_type` that supports query row conversion.
-The entire `value_type` must be [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) when calling `as_container()` on an rvalue result or returning the container from a [taoPQ coroutine task](Event-Loop.md#task-results-and-lifetime).
+The entire `value_type` must be [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) when calling `as_container()` on an rvalue result.
 
 **Ownership.** You own the returned container. For borrowed elements, keep the original result alive and unchanged.
 

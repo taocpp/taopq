@@ -9,25 +9,14 @@
 #include <concepts>
 #include <coroutine>
 #include <exception>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 
-// Keep the ownership check independent of which built-in conversions the caller includes.
-#include <tao/pq/chrono.hpp>
 #include <tao/pq/internal/borrowed_operation.hpp>
 #include <tao/pq/internal/is_task.hpp>
-#include <tao/pq/result_traits.hpp>
-#include <tao/pq/result_traits_aggregate.hpp>
-#include <tao/pq/result_traits_array.hpp>
-#include <tao/pq/result_traits_optional.hpp>
-#include <tao/pq/result_traits_pair.hpp>
-#include <tao/pq/result_traits_tuple.hpp>
-#include <tao/pq/row.hpp>
 #include <tao/pq/socket_interest.hpp>
-#include <tao/pq/table_row.hpp>
 
 namespace tao::pq
 {
@@ -62,19 +51,12 @@ namespace tao::pq
 
       // clang-format off
       template< typename T >
-      concept task_result_ownership = !std::same_as< T, row > && !std::same_as< T, field > &&
-                                      !std::same_as< T, table_row > && !std::same_as< T, table_field > &&
-                                      ( !result_type< T > || self_contained_result_type< T > ) &&
-                                      ( !result_container< T, row > || self_contained_result_type< typename T::value_type > );
-
-      template< typename T >
       concept task_result = ( std::same_as< T, void > ||
                               ( std::is_object_v< T > &&
                                 ( alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) &&
                                 std::constructible_from< T, T > ) ) &&
                             !std::same_as< std::remove_cv_t< T >, std::nullopt_t > &&
-                            !std::same_as< std::remove_cv_t< T >, std::in_place_t > &&
-                            task_result_ownership< std::remove_cv_t< T > >;
+                            !std::same_as< std::remove_cv_t< T >, std::in_place_t >;
 
       template< typename A >
       concept task_attempt = std::same_as< A, cancel_attempt > ||

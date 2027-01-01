@@ -10,41 +10,22 @@
 #include "utils/run.hpp"
 #include "utils/task.hpp"
 
-#include <array>
 #include <concepts>
 #include <coroutine>
 #include <cstddef>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
-#include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
-#include <tao/pq/result_traits.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/table_row.hpp>
-
-namespace example
-{
-   template< typename Name >
-   struct person
-   {
-      int id;
-      Name name;
-   };
-
-}  // namespace example
-
-template< typename Name >
-inline constexpr bool tao::pq::is_aggregate_result< example::person< Name > > = true;
 
 namespace
 {
@@ -89,17 +70,6 @@ namespace
       auto interest() const -> socket_interest;
    };
 
-   template< typename T >
-   struct label
-   {
-      T text;
-
-      static auto from_taopq( T text ) -> label
-      {
-         return { std::move( text ) };
-      }
-   };
-
    static_assert( internal::valid_attempt< task< int > > );
    static_assert( internal::valid_attempt< task< void > > );
    static_assert( requires( task< int >& op, task< void >& done ) {
@@ -125,30 +95,10 @@ namespace
    static_assert( !valid_result< int[ 2 ] > && !valid_result< const void > );
 
    static_assert( valid_result< result > );
-   static_assert( !valid_result< row > && !valid_result< field > );
-   static_assert( !valid_result< const row > && !valid_result< const field > );
-   static_assert( !valid_result< table_row > && !valid_result< table_field > );
-   static_assert( !valid_result< const table_row > && !valid_result< const table_field > );
-   static_assert( valid_result< std::string > && !valid_result< std::string_view > );
-   static_assert( !valid_result< const std::string_view > && !valid_result< const char* > );
-   static_assert( valid_result< std::tuple< int, std::string > > );
-   static_assert( !valid_result< std::tuple< int, std::string_view > > );
-   static_assert( !valid_result< std::optional< std::pair< int, std::string_view > > > );
-   static_assert( valid_result< label< std::string > > && !valid_result< label< std::string_view > > );
-
-   using owned_person = example::person< std::string >;
-   using borrowed_person = example::person< std::string_view >;
-   static_assert( result_type< owned_person > && valid_result< owned_person > );
-   static_assert( result_type< borrowed_person > && !valid_result< borrowed_person > );
-
-   static_assert( valid_result< std::vector< std::string > > );
-   static_assert( !valid_result< std::vector< std::string_view > > );
-   static_assert( !valid_result< const std::vector< std::tuple< int, std::string_view > > > );
-   static_assert( valid_result< std::map< int, std::string > > );
-   static_assert( !valid_result< std::map< int, std::string_view > > );
-   static_assert( !valid_result< std::map< std::string_view, int > > );
-   // A value_type alone does not make a type an as_container() target.
-   static_assert( valid_result< std::array< std::string_view, 2 > > );
+   static_assert( valid_result< row > && valid_result< field > );
+   static_assert( valid_result< table_row > && valid_result< table_field > );
+   static_assert( valid_result< std::string_view > && valid_result< const char* > );
+   static_assert( valid_result< std::vector< std::string_view > > );
 
    static_assert( accepted< query_attempt > && accepted< task< int > > );
    static_assert( !accepted< query_attempt& > && !accepted< const query_attempt > );
