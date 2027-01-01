@@ -333,7 +333,7 @@ namespace
       auto start = table_writer::start( child, in );
       const char* missing = nullptr;
       expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.columns(); } );
-      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { start.insert( 1, "bad" ); } );
+      expect_copy_error( "await co_ready()", [ & ] { start.insert( 1, "bad" ); } );
       expect_copy_error( "COPY startup incomplete", [ & ] { start.insert_raw( missing ); } );
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
@@ -794,7 +794,7 @@ namespace
          writer.insert( counted_value{ calls } );
       }
       TEST_ASSERT( !writer.poll() && writer.interest().read && writer.interest().write );
-      expect_copy_error( "COPY insertion pending, call poll()", [ & ] { writer.insert( counted_value{ calls } ); } );
+      expect_copy_error( "poll() or await co_ready()", [ & ] { writer.insert( counted_value{ calls } ); } );
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
       inactive( writer );
@@ -809,14 +809,14 @@ namespace
       }
       else if( abort ) {
          TEST_ASSERT( !moved.try_abort() );
-         expect_copy_error( "continue with try_abort()", [ & ] { return moved.poll(); } );
+         expect_copy_error( "try_abort() or await co_abort()", [ & ] { return moved.poll(); } );
          expect_copy_error( "COPY abort in progress, continue with try_abort()", [ & ] { return moved.try_commit(); } );
          blocker->rollback();
          abort_copy( moved );
       }
       else {
          TEST_ASSERT( !moved.try_commit() );
-         expect_copy_error( "continue with try_commit()", [ & ] { moved.insert( counted_value{ calls } ); } );
+         expect_copy_error( "try_commit() or await co_commit()", [ & ] { moved.insert( counted_value{ calls } ); } );
          expect_copy_error( "COPY commit in progress, continue with try_commit()", [ & ] { return moved.try_abort(); } );
          writer = std::move( moved );
          inactive( moved );
@@ -992,7 +992,7 @@ namespace
          auto moved = std::move( reader );
          inactive( reader );
          TEST_ASSERT( ( moved.interest().socket == interest.socket ) && moved.interest().read && !moved.interest().write );
-         expect_copy_error( "continue with try_drain()", [ & ] { return moved.poll(); } );
+         expect_copy_error( "try_drain() or await co_drain()", [ & ] { return moved.poll(); } );
          expect_copy_error( "COPY reader is draining, continue with try_drain()", [ & ] { return moved.try_get_row(); } );
          TEST_ASSERT( complete_attempt( handle.cancel_start() ) );
          expect< query_canceled >( [ & ] { drain( moved ); } );

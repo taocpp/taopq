@@ -95,20 +95,20 @@ namespace tao::pq
          {
             switch( m_phase ) {
                case phase::starting:
-                  throw std::logic_error( "COPY startup incomplete, call poll() until it returns true" );
+                  throw std::logic_error( "COPY startup incomplete, call poll() until it returns true or await co_ready()" );
                case phase::ready:
                case phase::reading_end:
                   if( m_draining ) {
-                     throw std::logic_error( "COPY reader is draining, continue with try_drain()" );
+                     throw std::logic_error( "COPY reader is draining, continue with try_drain() or await co_drain()" );
                   }
                   if( m_phase == phase::reading_end ) {
                      throw std::logic_error( "COPY reader is awaiting the final response, repeat the read" );
                   }
-                  throw std::logic_error( "COPY insertion pending, call poll() until it returns true before inserting again" );
+                  throw std::logic_error( "COPY insertion pending, finish with poll() or await co_ready() before inserting again" );
                case phase::committing:
-                  throw std::logic_error( "COPY commit in progress, continue with try_commit()" );
+                  throw std::logic_error( "COPY commit in progress, continue with try_commit() or await co_commit()" );
                case phase::aborting:
-                  throw std::logic_error( "COPY abort in progress, continue with try_abort()" );
+                  throw std::logic_error( "COPY abort in progress, continue with try_abort() or await co_abort()" );
                case phase::finished:
                   throw std::logic_error( "COPY transfer already finished" );
             }

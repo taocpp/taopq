@@ -70,6 +70,15 @@ namespace
       TEST_ASSERT( bytes == "1\n2\n3\n" );
    }
 
+   auto recover_startup( connection& c ) -> task< std::size_t >
+   {
+      auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN" );
+      expect( [ & ] { writer.insert( 42 ); } );
+      co_await writer.co_ready();
+      writer.insert( 42 );
+      co_return co_await writer.co_commit();
+   }
+
    auto check_cleanup( connection& c ) -> task< void >
    {
       auto reader = table_reader::start( c.direct(), "COPY samples TO STDOUT" );
@@ -158,6 +167,8 @@ namespace
       TEST_ASSERT( complete_attempt( check_raw( *c ) ) );
       TEST_ASSERT( complete_attempt( check_cleanup( *c ) ) );
       TEST_ASSERT( complete_attempt( check_errors( *c ) ) );
+      TEST_ASSERT( complete_attempt( recover_startup( *c ) ) == 1 );
+      TEST_ASSERT( c->is_idle() );
       check_pending_read( *c, *connection::create( info ) );
    }
 
