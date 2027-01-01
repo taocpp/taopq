@@ -124,7 +124,7 @@ namespace tao::pq
          void operator=( const task_pending& ) = delete;
          void operator=( task_pending&& ) = delete;
 
-         virtual auto advance() -> bool = 0;
+         virtual auto advance() noexcept -> bool = 0;
          [[nodiscard]] virtual auto interest() const -> socket_interest = 0;
 
       protected:
@@ -172,14 +172,6 @@ namespace tao::pq
                // Only the outermost driver decides whether to honor yields.
                return accept_step( m_attempt.poll( stop_on_yield ) );
             }
-            else if constexpr( optional_response ) {
-               // Construct the result in place. T need not be assignable.
-               if( auto value = m_attempt.poll() ) {
-                  m_response.emplace( std::move( *value ) );
-                  return true;
-               }
-               return false;
-            }
             else {
                m_response = m_attempt.poll();
                return static_cast< bool >( m_response );
@@ -192,7 +184,7 @@ namespace tao::pq
             parent.promise().pending = this;
          }
 
-         auto advance() -> bool override
+         auto advance() noexcept -> bool override
          {
             try {
                return await_ready();
@@ -328,7 +320,7 @@ namespace tao::pq
          template< internal::task_attempt A >
          auto await_transform( A&& attempt ) const noexcept
          {
-            return internal::task_awaiter< A >( std::forward< A >( attempt ) );
+            return internal::task_awaiter( std::forward< A >( attempt ) );
          }
 
          template< typename Handle, auto Step >
@@ -340,7 +332,7 @@ namespace tao::pq
          template< typename U >
          auto await_transform( task< U >&& child ) const noexcept
          {
-            return internal::task_awaiter< task< U > >( std::move( child ) );
+            return internal::task_awaiter( std::move( child ) );
          }
       };
 
@@ -419,7 +411,7 @@ namespace tao::pq
       }
 
    public:
-      [[nodiscard]] auto poll() & -> std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >
+      [[nodiscard]] auto poll() & -> internal::task_response< T >
       {
          return poll_impl< false >();
       }

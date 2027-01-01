@@ -303,6 +303,12 @@ namespace
       throw failure();
    }
 
+   auto value_after_yield( const int moves ) -> task< internal::task_value >
+   {
+      co_await yield();
+      co_return moves;
+   }
+
    void check_steps()
    {
       int phase = 0;
@@ -340,6 +346,12 @@ namespace
       auto throwing = internal::make_value( 0 );
       expect< internal::move_failure >( [ & ] { return throwing.poll( stop_on_yield ); } );
       inactive( throwing );
+
+      // Move out of the child successfully, then fail in the suspended parent's awaiter.
+      auto parent = internal::recover_extraction( value_after_yield( 1 ) );
+      TEST_ASSERT( parent.poll( stop_on_yield ).yielded() );
+      TEST_ASSERT( parent.poll() == true );
+      inactive( parent );
 
       auto owner = std::make_shared< int >( 0 );
       const std::weak_ptr< int > weak = owner;
