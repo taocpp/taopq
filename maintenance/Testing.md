@@ -236,7 +236,9 @@ cleanup. The Asio test also checks peer hangup. The libuv test requires
 the loop to close cleanly after both readiness and expiry.
 
 The GLib, libevent and libuv projects build [the same test](../test/framework/task_driver.cpp)
-against each example's `request.hpp`. The [Qt test](../test/framework/qt_task/task.cpp)
+against each example's `request.hpp`. The shared test passes `time_point::min()`
+to `run()` and checks that expiry prevents the first poll.
+The [Qt test](../test/framework/qt_task/task.cpp)
 uses the same [database operations](../test/framework/task_queries.hpp) and
 checks the completion signals and destruction of a pending request by its parent.
 Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
@@ -269,9 +271,9 @@ For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
   descriptor readable after switching. Verify that only the new one
   triggers dispatch and that the destroy notifier runs on completion,
   timeout and explicit source destruction.
-- In the [task test](../test/framework/glib_task/turns.hpp), check that an
-  expired deadline prevents the first poll. Use `g_main_context_query()`
-  to inspect socket watches. At the yield after the blocked query finishes,
+- In the [task test](../test/framework/glib_task/turns.hpp), use
+  `g_main_context_query()` to inspect socket watches.
+  At the yield after the blocked query finishes,
   verify that the source remains attached without the query's socket.
   For the socket switch, hold back each result with an advisory lock.
   Server messages can still make the socket readable. Check the registered
@@ -298,16 +300,22 @@ still has a pending timeout.
   causes no input read and that the rearmed socket and directions match the
   task's interest. Release the lock and let the query finish.
 
-In the [libuv task test](../test/framework/libuv_task/turns.hpp), check
-that an expired deadline prevents the first poll. Force an early timeout
-during a yield and a blocked query. Stop the one-shot timer and call its
-callback directly to exclude idle and socket events. Check the rearmed
-delay with `uv_timer_get_due_in()` before the loop updates its cached time.
-Verify that the yield stays pending and that the socket watch survives
-without an input read. Let both tasks finish. Between dispatches, check
-that the timer stays active and the idle handle and socket watch alternate.
-For abandonment, drain close callbacks before releasing the request and
-check the connection afterward.
+In the [libuv task test](../test/framework/libuv_task/turns.hpp), isolate
+the idle and timer callbacks to check deadlines without sleeping.
+
+- Set the request's deadline to `time_point::min()` just before the idle
+  callback or inside the resumed coroutine. The first case must prevent
+  resumption. The second must reject the late result.
+- Force an early timeout during a yield and a blocked query. Stop the
+  one-shot timer and call its callback directly. Check the rearmed delay
+  with `uv_timer_get_due_in()` before the loop updates its cached time.
+  Verify that the yield stays pending and that the socket watch survives
+  without an input read. Let both tasks finish.
+- Across yields and socket waits, check that the timer stays active and
+  that `uv_now()` plus `uv_timer_get_due_in()` stays constant. Restarting
+  the timer could otherwise extend the wait. Check that the idle handle
+  and socket watch alternate. For abandonment, drain close callbacks
+  before releasing the request and check the connection afterward.
 
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset

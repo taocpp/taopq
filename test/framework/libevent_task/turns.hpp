@@ -11,8 +11,6 @@
 
 #include <chrono>
 #include <memory>
-#include <stdexcept>
-#include <string_view>
 
 #include <event2/event.h>
 
@@ -21,19 +19,6 @@
 namespace
 {
    using namespace std::chrono_literals;
-
-   void check_expired_entry( tao::pq::connection& c )
-   {
-      int phase = 0;
-      try {
-         (void)run( yielding_query( c, phase ), clock_type::time_point::min() );
-         TEST_FAILED;
-      }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
-         TEST_ASSERT( phase == 0 );
-      }
-   }
 
    void check_early_timeout( event_base* base, tao::pq::connection& c, tao::pq::connection& other )
    {
@@ -68,7 +53,6 @@ namespace
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other )
    {
-      check_expired_entry( c );
       const std::unique_ptr< event_base, decltype( &event_base_free ) > base( event_base_new(), event_base_free );
       TEST_ASSERT( base );
       check_early_timeout( base.get(), c, other );

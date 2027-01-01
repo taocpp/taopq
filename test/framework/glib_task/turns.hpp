@@ -15,8 +15,6 @@
 #include <cstddef>
 #include <exception>
 #include <memory>
-#include <stdexcept>
-#include <string_view>
 #include <vector>
 
 #include <glib.h>
@@ -24,19 +22,6 @@
 namespace
 {
    using namespace std::chrono_literals;
-
-   void check_expired_entry( tao::pq::connection& c )
-   {
-      int phase = 0;
-      try {
-         (void)run( yielding_query( c, phase ), clock_type::time_point::min() );
-         TEST_FAILED;
-      }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
-         TEST_ASSERT( phase == 0 );
-      }
-   }
 
    void dispatch_once( GMainContext* context, GSource* source, const request& state )
    {
@@ -137,8 +122,6 @@ namespace
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other )
    {
-      check_expired_entry( c );
-
       int phase = 0;
       const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
       request state{ yielding_query( c, phase ), clock_type::now() + 5s };

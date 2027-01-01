@@ -11,6 +11,8 @@
 #include "utils/macros.hpp"
 
 #include <chrono>
+#include <exception>
+#include <initializer_list>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -18,6 +20,7 @@
 #include <uv.h>
 
 #include <tao/pq/log.hpp>
+#include <tao/pq/task.hpp>
 
 namespace
 {
@@ -28,16 +31,37 @@ namespace
       return uv_is_active( reinterpret_cast< const uv_handle_t* >( &handle ) ) != 0;
    }
 
-   void check_expired_entry( tao::pq::connection& c )
+   auto expire_on_resume( request& state, bool& resumed ) -> tao::pq::task< int >
    {
-      int phase = 0;
-      try {
-         (void)run( yielding_query( c, phase ), clock_type::time_point::min() );
-         TEST_FAILED;
-      }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
-         TEST_ASSERT( phase == 0 );
+      co_await tao::pq::yield();
+      resumed = true;
+      state.deadline = clock_type::time_point::min();
+      co_return 42;
+   }
+
+   void check_poll_deadlines( uv_loop_t& loop )
+   {
+      for( const bool expire_before_poll : { true, false } ) {
+         bool resumed = false;
+         // The lazy task first accesses the request after construction.
+         request state{ expire_on_resume( state, resumed ), clock_type::now() + 5s };
+         state.start( loop );
+         TEST_ASSERT( !state.error && active( state.idle ) && !resumed );
+
+         // Deliver just the continuation so the timer cannot report expiry for us.
+         if( expire_before_poll ) {
+            state.deadline = clock_type::time_point::min();
+         }
+         request::on_idle( &state.idle );
+         TEST_ASSERT( resumed == !expire_before_poll );
+         TEST_ASSERT( state.error && ( state.answer == 0 ) );
+         TEST_ASSERT( uv_run( &loop, UV_RUN_DEFAULT ) == 0 );
+         try {
+            std::rethrow_exception( state.error );
+         }
+         catch( const std::runtime_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
+         }
       }
    }
 
@@ -106,9 +130,9 @@ namespace
 
    void check_yields( tao::pq::connection& c, tao::pq::connection& other )
    {
-      check_expired_entry( c );
       uv_loop_t loop;
       check_uv( "uv_loop_init", uv_loop_init( &loop ) );
+      check_poll_deadlines( loop );
       check_early_timeout( loop, c, other );
       check_abandonment( loop, other );
 
@@ -116,8 +140,10 @@ namespace
       request state{ yielding_query( c, phase ), clock_type::now() + 5s };
       state.start( loop );
       fire_early( state );
+      const auto due = uv_now( &loop ) + uv_timer_get_due_in( &state.timer );
       check_turns( phase, c, other, [ & ] {
          TEST_ASSERT( active( state.timer ) );
+         TEST_ASSERT( ( uv_now( &loop ) + uv_timer_get_due_in( &state.timer ) ) == due );
          if( phase == 3 ) {
             TEST_ASSERT( state.poll && active( *state.poll ) && !active( state.idle ) );
             uv_run( &loop, UV_RUN_ONCE );
