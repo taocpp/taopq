@@ -6,6 +6,7 @@
 - **Results** · [Retrieval and ownership](#result-retrieval-and-ownership) · [Pipeline accounting](#pipeline-accounting) · [Views](#row-and-field-views) · [Diagnostics](#result-conversion-diagnostics) · [Containers](#collecting-rows-into-containers)
 - **Parameters** · [Expansion](#fixed-width-parameter-expansion) · [Adapter lifetimes](#adapter-lifetimes) · [Owned text](#single-column-parameters-that-own-their-text) · [Aggregates](#aggregate-member-counting) · [Pairs and tuples](#pair-and-tuple-parameters) · [Dynamic storage](#dynamic-parameter-storage)
 - **Build constraints** · [Application conversions](#keeping-application-conversions-out-of-library-code)
+- **Coroutines** · [Direct task awaits in Asio](#direct-task-awaits-in-asio)
 
 ## Connection implementation
 
@@ -182,6 +183,21 @@ Keep [reserved scalar conversions](../doc/Headers.md#reserved-scalar-conversions
 The ten integer result specializations share `internal::integer_result<T>` for parsing and ownership.
 The [compile-only test](../test/trait_instantiation.cpp) redeclares the specializations and checks that the types still support direct conversion.
 With only a partial specialization, the declaration would leave the corresponding traits incomplete.
+
+## Direct task awaits in Asio
+
+The [experimental integration](../doc/Integrations.md#awaiting-tasks-in-asio) keeps the definition of [`task<T>`](../include/tao/pq/task.hpp) identical across translation units.
+Its rvalue call operator participates only when a matching `task_initiation` specialization is visible.
+The [Boost.Asio](../include/tao/pq/experimental/boost_asio.hpp) and [standalone Asio](../include/tao/pq/experimental/asio.hpp) headers recognize their own operation and signature probes.
+Both libraries can accept the actual handler. Its associated executor selects the right implementation, even when `get_executor()` returns a reference.
+
+The [shared operation](../include/tao/pq/internal/asio_task.hpp) uses `async_compose` to drive the whole task tree.
+Keep the descriptor at a stable address when moving the handler into a wait. Release the registration before polling, since libpq can change the socket. Destroy a pending task before resuming the caller on cancellation.
+
+The non-void completion signature carries an exception pointer and a private `asio_delivery<T>`. An error needs no default-constructed `T`.
+Asio rethrows the exception on resume. On success, the awaiter extracts the value where a throwing move can propagate into the coroutine.
+This relies on the transformed awaiter having the completion signature among its template arguments. Argument-dependent lookup then finds the hidden `operator co_await` in `asio_delivery<T>`.
+Asio does not guarantee this representation. Keep the [exact-type checks](Testing.md#direct-task-awaits-in-asio) to catch a change that would expose the delivery object to callers.
 
 ## Row and field views
 

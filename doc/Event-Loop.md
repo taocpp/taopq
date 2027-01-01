@@ -91,6 +91,7 @@ Losing the response does not tell you whether an autocommit write took effect. S
 
 Use `tao::pq::task<T>` to write a sequence of operations as one pollable attempt.
 Include `<tao/pq/task.hpp>` explicitly. The task needs no scheduler or event loop library.
+To await a task directly in a Boost.Asio or standalone Asio coroutine, opt into [experimental Asio support](Integrations.md#awaiting-tasks-in-asio).
 
 ```c++
 #include <string>

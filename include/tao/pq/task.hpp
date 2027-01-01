@@ -30,6 +30,10 @@ namespace tao::pq
 
    namespace internal
    {
+      // Only optional integration headers define matching specializations.
+      template< typename T, typename Token >
+      struct task_initiation;
+
       // clang-format off
       template< typename T >
       concept task_result = std::same_as< T, void > ||
@@ -266,6 +270,12 @@ namespace tao::pq
             throw std::logic_error( "task has no pending operation" );
          }
          return m_frame.promise().pending->interest();
+      }
+
+      template< typename Token >
+      auto operator()( Token&& token ) && -> decltype( internal::task_initiation< T, Token >::start( std::move( *this ), token ) )
+      {
+         return internal::task_initiation< T, Token >::start( std::move( *this ), token );
       }
    };
 

@@ -89,6 +89,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
 | Run an event loop | [Run one statement](Event-Loop.md#running-one-statement), [stream chunks](Event-Loop.md#streaming-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
 | Use an existing event loop | [Compare Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) and build a standalone example. |
+| Await a task in Boost.Asio or standalone Asio | [Enable experimental direct awaiting](Integrations.md#awaiting-tasks-in-asio). |
 
 ## Observe a session
 

@@ -122,6 +122,7 @@ must leave the command successful and report the failure through
 | Behavior | Tests |
 |---|---|
 | Coroutine ownership, nested results, exceptions, suspension and abandonment | [`task`](../test/unit/task.cpp) (unit), [`task_attempts`](../test/integration/task_attempts.cpp) |
+| Experimental direct task awaits, result delivery, executor, cancellation and shutdown | [Asio task tests](../test/framework/asio_task/main.cpp) ([separate build](Testing.md#direct-task-awaits-in-asio)) |
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
 | A drained pipeline still blocks competing commands and prepared statement management until `finish()` | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |

@@ -1,0 +1,258 @@
+// Copyright (c) 2027 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#ifdef TAOPQ_TEST_BOOST_ASIO
+#include <tao/pq/experimental/boost_asio.hpp>
+#ifdef TAOPQ_TEST_BOTH_ASIO
+#include <tao/pq/experimental/asio.hpp>
+#endif
+#include <boost/asio.hpp>
+namespace net = boost::asio;
+using wait_error = boost::system::system_error;
+using driver = tao::pq::internal::boost_asio_driver;
+#else
+#include <tao/pq/experimental/asio.hpp>
+#ifdef TAOPQ_TEST_BOTH_ASIO
+#include <tao/pq/experimental/boost_asio.hpp>
+#endif
+#include <asio.hpp>
+namespace net = asio;
+using wait_error = std::system_error;
+using driver = tao::pq::internal::asio_driver;
+#endif
+
+#include "utils/expect.hpp"
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <chrono>
+#include <concepts>
+#include <memory>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+
+   static_assert( net::is_async_operation< task< int > >::value );
+   static_assert( !net::is_async_operation< task< int >& >::value );
+   static_assert( !net::is_async_operation< const task< int > >::value );
+   static_assert( !net::is_async_operation< query_attempt >::value );
+   static_assert( !std::invocable< task< int >, int > );
+#ifdef TAOPQ_TEST_BOTH_ASIO
+   static_assert( asio::is_async_operation< task< result > >::value );
+   static_assert( boost::asio::is_async_operation< task< result > >::value );
+#endif
+
+   struct move_failure
+   {};
+
+   struct value
+   {
+      int remaining;
+
+      explicit value( const int n ) noexcept
+         : remaining( n )
+      {}
+
+      value( const value& ) = delete;
+      value( value&& other ) noexcept( false )  // NOLINT(bugprone-exception-escape)
+         : remaining( other.remaining - 1 )
+      {
+         if( remaining < 0 ) {
+            throw move_failure();
+         }
+      }
+
+      void operator=( const value& ) = delete;
+      void operator=( value&& ) = delete;
+      ~value() = default;
+   };
+
+   auto make_value( const int moves ) -> task< value >
+   {
+      co_return moves;
+   }
+
+   auto empty() -> task< std::optional< int > >
+   {
+      co_return std::nullopt;
+   }
+
+   auto mark( bool& ran ) -> task< void >
+   {
+      ran = true;
+      co_return;
+   }
+
+   auto connect( std::string info ) -> task< std::shared_ptr< connection > >
+   {
+      co_return co_await connection::connect_start( info );
+   }
+
+   auto receive( query_attempt op ) -> task< result >
+   {
+      co_return co_await std::move( op );
+   }
+
+   auto nested( connection& c ) -> task< result >
+   {
+      co_return co_await receive( c.execute_start( "SELECT $1::integer + $2", 19, 23 ) );
+   }
+
+   auto check_results( const net::strand< net::io_context::executor_type >& strand ) -> net::awaitable< void >
+   {
+      bool ran = false;
+      auto op = mark( ran );
+      TEST_ASSERT( !ran );
+      co_await std::move( op );
+      TEST_ASSERT( ran && strand.running_in_this_thread() );
+      internal::expect( [ & ] { return op.poll(); } );  // NOLINT(bugprone-use-after-move)
+      const auto missing = co_await empty();
+      static_assert( std::same_as< decltype( missing ), const std::optional< int > > );
+      TEST_ASSERT( !missing );
+
+      const auto v = co_await make_value( 10 );
+      static_assert( std::same_as< decltype( v ), const value > );
+      TEST_ASSERT( v.remaining > 0 );
+      // Fail in poll(), in delivery preparation and in await_resume().
+      for( int i = 0; i < 3; ++i ) {
+         try {
+            (void)co_await make_value( i );
+         }
+         catch( const move_failure& ) {
+            continue;
+         }
+         TEST_FAILED;
+      }
+
+      const auto c = co_await connect( internal::test_database() );
+      try {
+         (void)co_await receive( c->execute_start( "SELECT 1 / 0" ) );
+         TEST_FAILED;
+      }
+      catch( const division_by_zero& e ) {
+         TEST_ASSERT( e.sqlstate == "22012" );
+      }
+      const auto r = co_await nested( *c );
+      static_assert( std::same_as< decltype( r ), const result > );
+      TEST_ASSERT( ( r.as< int >() == 42 ) && c->is_idle() );
+      TEST_ASSERT( strand.running_in_this_thread() );
+   }
+
+   enum class action : unsigned char
+   {
+      release,
+      cancel_during_poll,
+      cancel_during_wait,
+      shutdown
+   };
+
+   auto pending( connection& c, bool& started, net::cancellation_signal* cancel ) -> task< int >
+   {
+      auto q = c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17425, pg_backend_pid())" );
+      started = true;
+      if( cancel ) {
+         cancel->emit( net::cancellation_type::terminal );
+      }
+      co_return ( co_await std::move( q ) ).as< int >();
+   }
+
+   auto wait( connection& c, bool& started, net::cancellation_signal& signal, const action finish ) -> net::awaitable< void >
+   {
+      try {
+         const auto n = co_await pending( c, started, ( finish == action::cancel_during_poll ) ? &signal : nullptr );
+         TEST_ASSERT( ( finish == action::release ) && ( n == 42 ) && c.is_idle() );
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( ( finish == action::cancel_during_poll ) || ( finish == action::cancel_during_wait ) );
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+         // The driver must abandon the query before resuming the caller.
+         TEST_ASSERT( !c.is_open() );
+      }
+   }
+
+   void check_wait( const action finish )
+   {
+      using namespace std::chrono_literals;
+      const auto info = internal::test_database();
+      const auto c = connection::create( info );
+      const auto other = connection::create( info );
+      const auto blocker = other->transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c->backend_pid() );
+
+      net::cancellation_signal signal;
+      bool started = false;
+      {
+         net::io_context context;
+         auto done = net::co_spawn( context, wait( *c, started, signal, finish ), net::bind_cancellation_slot( signal.slot(), net::use_future ) );
+         while( !started ) {
+            TEST_ASSERT( context.run_one_for( 5s ) == 1 );
+         }
+         if( finish == action::cancel_during_wait ) {
+            signal.emit( net::cancellation_type::terminal );
+         }
+         else if( finish == action::release ) {
+            blocker->rollback();
+         }
+         if( finish != action::shutdown ) {
+            context.run();
+            done.get();
+         }
+      }
+      TEST_ASSERT( c->is_open() == ( finish == action::release ) );
+   }
+
+   void check_either()
+   {
+      // Reproduce a write-ready socket with no readable input independently
+      // of libpq's output buffering and the operating system's send buffer.
+      int sockets[ 2 ];
+      TEST_ASSERT( socketpair( AF_UNIX, SOCK_STREAM, 0, sockets ) == 0 );
+      net::io_context context;
+      bool written = false;
+      {
+         internal::asio_borrowed_socket< driver::descriptor > watch( context.get_executor() );
+         watch.socket.assign( sockets[ 0 ] );
+         auto done = net::bind_executor( context, [ & ]( const auto& order, auto, const auto& error ) {
+            TEST_ASSERT( ( order.front() == 1 ) && !error );
+            written = true;
+         } );
+         driver::wait_either( watch.socket, done );
+         context.run();
+      }
+      TEST_ASSERT( written );
+      TEST_ASSERT( close( sockets[ 0 ] ) == 0 );
+      TEST_ASSERT( close( sockets[ 1 ] ) == 0 );
+   }
+
+   void run()
+   {
+      net::io_context context;
+      const auto strand = net::make_strand( context );
+      auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
+      context.run();
+      done.get();
+      check_either();
+      check_wait( action::release );
+      check_wait( action::cancel_during_poll );
+      check_wait( action::cancel_during_wait );
+      check_wait( action::shutdown );
+   }
+
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

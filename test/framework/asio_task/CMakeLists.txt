@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.25)
+project(taopq_asio_task LANGUAGES CXX)
+
+find_package(taopq CONFIG REQUIRED)
+find_package(Boost 1.82 CONFIG REQUIRED)
+find_package(Threads REQUIRED)
+find_path(ASIO_INCLUDE_DIR asio.hpp REQUIRED)
+
+enable_testing()
+function(add_task_test name)
+  add_executable(${name} main.cpp)
+  target_include_directories(${name} PRIVATE ../..)
+  target_link_libraries(${name} PRIVATE taocpp::taopq Threads::Threads)
+  target_compile_definitions(${name} PRIVATE ${ARGN})
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+endfunction()
+
+add_task_test(asio_task)
+target_include_directories(asio_task SYSTEM PRIVATE "${ASIO_INCLUDE_DIR}")
+add_task_test(boost_asio_task TAOPQ_TEST_BOOST_ASIO)
+target_link_libraries(boost_asio_task PRIVATE Boost::headers)
+
+# Keep the two libraries' helper namespaces distinct in the same translation unit.
+if(Boost_VERSION VERSION_GREATER_EQUAL 1.92)
+  add_task_test(asio_first TAOPQ_TEST_BOTH_ASIO BOOST_ASIO_ENABLE_VERSION_NAMESPACE)
+  add_task_test(boost_first TAOPQ_TEST_BOTH_ASIO BOOST_ASIO_ENABLE_VERSION_NAMESPACE TAOPQ_TEST_BOOST_ASIO)
+  foreach(name IN ITEMS asio_first boost_first)
+    target_link_libraries(${name} PRIVATE Boost::headers)
+    target_include_directories(${name} SYSTEM PRIVATE "${ASIO_INCLUDE_DIR}")
+  endforeach()
+endif()

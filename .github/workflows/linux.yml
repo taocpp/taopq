@@ -124,7 +124,7 @@ jobs:
       if: matrix.integrations
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libboost-dev libevent-dev libglib2.0-dev libuv1-dev pkg-config qt6-base-dev
+        sudo apt-get install -y --no-install-recommends libasio-dev libboost-dev libevent-dev libglib2.0-dev libuv1-dev pkg-config qt6-base-dev
 
     - name: Build and run the standalone Boost.Asio example
       if: matrix.integrations
@@ -157,6 +157,15 @@ jobs:
       if: matrix.integrations
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/boost_asio boost_asio_wait standalone
+
+    - name: Test direct task awaits in Boost.Asio and standalone Asio
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S test/framework/asio_task -B build/asio_task \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/asio_task --parallel 2
+        ctest --test-dir build/asio_task --no-tests=error --output-on-failure
 
     - name: Test GLib source dispatch and cleanup
       if: matrix.integrations

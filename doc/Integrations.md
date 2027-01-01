@@ -2,6 +2,8 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+To await a taoPQ task directly in Boost.Asio or standalone Asio, see [experimental Asio support](#awaiting-tasks-in-asio).
+
 Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
 Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. Poll it immediately, then wait on its current socket interest whenever it needs I/O.
@@ -26,12 +28,66 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 
 Each directory is a standalone CMake project. Copy just the one you need.
 [Install taoPQ](Installation.md#installing-from-source) and the development files listed for your framework.
-The framework dependencies apply only to that example. Linux CI checks both a successful query and rejection of an invalid connection option for each example.
+The framework dependencies are optional. Linux CI checks both a successful query and rejection of an invalid connection option for each example.
 
 The commands below use a POSIX shell in the taoPQ checkout root. Replace `$HOME/.local` with your installation prefix.
 Set [`TAOPQ_TEST_CONNECTION_STRING`](Getting-Started.md#build-and-run) for a dedicated test database.
 The [launcher](../test/run_example.cmake) checks that setting and passes it to the example.
 When running an executable directly, set `TAOPQ_CONNECTION_STRING` or use libpq's defaults.
+
+## Awaiting tasks in Asio
+
+**Experimental.** Changes in taoPQ or either Asio library can break direct awaiting at any time, including in patch releases.
+The [compatibility guarantees](Development.md#compatibility) still cover the framework-independent [task API](Event-Loop.md#composing-attempts-with-coroutines).
+
+On POSIX, include the matching header before using a task in an Asio coroutine. Each header includes `<tao/pq/task.hpp>`.
+
+| Library | Header |
+|---|---|
+| Boost.Asio | `<tao/pq/experimental/boost_asio.hpp>` |
+| Standalone Asio | `<tao/pq/experimental/asio.hpp>` |
+
+Use the default `any_io_executor` and an event loop with POSIX stream descriptors. Start with Boost 1.82 or newer, or standalone Asio 1.27 or newer.
+The integration depends on how Asio transforms an awaited operation. A version number alone cannot guarantee compatibility.
+
+Keep the database code independent of Asio. For example, call the [`answer()` task](Event-Loop.md#composing-attempts-with-coroutines) from a Boost.Asio coroutine.
+
+```c++
+#include <tao/pq/experimental/boost_asio.hpp>
+
+auto query( tao::pq::connection& c )
+   -> boost::asio::awaitable< int >
+{
+   co_return co_await answer( c );
+}
+```
+
+For standalone Asio, change the header and use `asio::awaitable<int>`.
+To include both headers in one translation unit, the Asio libraries themselves must coexist.
+For example, with Boost 1.92 and standalone Asio 1.38.2, define `BOOST_ASIO_ENABLE_VERSION_NAMESPACE` consistently across the program before including any Asio header. This separates their internal helper names.
+
+### Results and execution
+
+Await a temporary with `co_await make_task()`. For a named task, use `co_await std::move( op )`. Remove any existing socket registration before transferring a pending task.
+The operation takes ownership of the task. The result is `T`, including `void`. Both move-only types and non-default-constructible types such as [`result`](Result.md) work.
+Exceptions from the task or result extraction propagate at the await expression.
+Await individual attempts inside a taoPQ task. Direct awaiting in Asio applies only to tasks. The task's call operator is an implementation detail for Asio. Other completion tokens are unsupported.
+
+Asio posts the first poll to the coroutine's executor, even for an immediately ready task.
+After each pending poll the operation waits for either requested socket event. It releases the borrowed descriptor before polling again.
+Nested taoPQ tasks share this driver. There is no additional `co_spawn()`.
+The first socket wait allocates descriptor storage that the operation reuses. A result with a potentially throwing move needs separate storage for delivery. Asio can also allocate memory.
+Keep [borrowed data](Event-Loop.md#task-results-and-lifetime) alive and serialize access, including cancellation, on the event-loop thread or a strand.
+
+### Cancellation and failure
+
+The application controls deadlines. The driver checks for terminal Asio cancellation before each poll and before starting each socket wait. Cancellation at either check or during a wait abandons the task and reports Asio's `operation_aborted`.
+Cancellation and other descriptor errors throw `boost::system::system_error` in Boost.Asio or `std::system_error` in standalone Asio.
+Cancellation cannot interrupt a running poll or [cancel a PostgreSQL command](Cancellation.md#choosing-a-cancellation-strategy). A completed operation can win a race with cancellation.
+Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop. Destroying the context with a wait outstanding abandons the task without resuming the caller.
+
+Abandonment can close the connection and leave the outcome of a write unknown. If you need a [commit outcome](Event-Loop.md#handling-an-in-flight-commit), drive the commit separately.
+For control over every socket wait and deadline, see the [explicit Boost.Asio example](#boostasio).
 
 ## Boost.Asio
 

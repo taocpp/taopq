@@ -294,6 +294,24 @@ When run directly, each example uses `TAOPQ_CONNECTION_STRING` if set to a nonem
 Otherwise it passes an empty connection string to libpq, which reads its [environment variables](https://www.postgresql.org/docs/17/libpq-envars.html).
 For example, set `PGDATABASE=taopq_test` to select a database by name.
 
+### Direct task awaits in Asio
+
+The [Asio task tests](../test/framework/asio_task/CMakeLists.txt) use the installed package on POSIX.
+Install both sets of Asio headers and set [`TAOPQ_TEST_CONNECTION_STRING`](../doc/Getting-Started.md#build-and-run) for a dedicated database.
+Run the CTest project directly. Its tests use the same database guard as the main suite.
+
+```sh
+cmake -S test/framework/asio_task -B build/asio_task \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/asio_task
+ctest --test-dir build/asio_task --no-tests=error --output-on-failure
+```
+
+Set `ASIO_INCLUDE_DIR` to the directory containing `asio.hpp` if needed.
+Expect one test per library. With Boost 1.92 or newer, two more tests enable a version namespace and include both headers in opposite orders.
+When updating Asio, verify the [result type and exception checks](../test/framework/asio_task/main.cpp) as well as successful queries.
+The [implementation](Implementation-Notes.md#direct-task-awaits-in-asio) relies on an undocumented property of Asio's transformed awaiter.
+
 ## Testing public headers
 
 The unit tests for individual result and COPY headers compile convenience methods in separate translation units.
@@ -301,7 +319,7 @@ The field tests also take the addresses of conversion specializations so missing
 Use `ctest --preset dev -R '_header$'` to run these tests and the logging header test without PostgreSQL.
 
 With `BUILD_TESTING=ON`, the optional `TAOPQ_TEST_HEADERS` check compiles one generated source file per public header, including `<tao/pq.hpp>` and `<tao/pq/version.hpp>`.
-It excludes internal headers. The check runs during the build and is enabled in the Linux GCC 13 compiler job. To run it locally in a separate build directory, use
+It excludes internal headers and the [experimental Asio headers](#direct-task-awaits-in-asio), which have their own tests. The check runs during the build and is enabled in the Linux GCC 13 compiler job. To run it locally in a separate build directory, use
 
 ```sh
 cmake --preset dev -B build/headers -DTAOPQ_TEST_HEADERS=ON
