@@ -253,14 +253,21 @@ cmake --build build/glib_task
 cmake -DEXAMPLE="$PWD/build/glib_task/glib_task" -P test/run_example.cmake
 ```
 
-In [main.cpp](../integration/glib_task/main.cpp), `query()` awaits the connection and the statement. Pass the resulting task and its deadline to [`run()`](../integration/glib_task/request.hpp).
-It attaches one source to a private `GMainContext` and iterates until the source removes itself. An iteration can wake without dispatching the source.
+In [main.cpp](../integration/glib_task/main.cpp), `query()` awaits the connection and the statement. Pass the fresh task and its deadline to [`run()`](../integration/glib_task/request.hpp).
+The local `request` owns the task. One source borrows the request while `run()` iterates a private `GMainContext` until the source removes itself.
+An iteration can wake without dispatching the source.
 
-The first dispatch polls immediately. Later dispatches remove any old descriptor before polling again.
+The first dispatch polls immediately. If you transfer a task that already requested I/O,
+[wait for readiness](Event-Loop.md#attempt-lifetime) and remove its watch before calling `run()`.
+Later dispatches remove any old descriptor before polling again.
 On a [yield](#driving-a-task), `advance()` sets the same source's ready time to zero so GLib can dispatch it again without a descriptor.
-When the task needs I/O, `advance()` registers its current socket and converts the remaining time to a GLib ready time. The two clocks can have different origins.
+When the task needs I/O, `advance()` registers its current socket and sets the ready time to the original deadline.
+The example's `clock_type` uses GLib's monotonic clock in microseconds. The source and the checks in `advance()` and `query()` all use the same absolute time.
 
-In a shared main context, let the application drive the loop. Keep the task and callback data alive until source removal and deliver completion from the callback.
+In a shared main context, let the application drive the loop and deliver completion from the callback.
+Keep the request at a stable address until the source is removed and any active callback has returned.
+To abandon the task, call [`g_source_destroy()`](https://docs.gtk.org/glib/method.Source.destroy.html) on the loop thread before releasing the request.
+Dropping your source reference alone leaves the context's reference intact.
 
 ## libevent
 

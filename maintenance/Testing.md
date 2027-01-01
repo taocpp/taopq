@@ -242,10 +242,13 @@ checks the completion signals and destruction of a pending request by its parent
 Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
 across two consecutive yields, an advisory-lock wait and another yield.
 Checking only the final answer would also pass if the driver consumed yields inline.
-Qt also checks destruction with a continuation queued.
-Each test checks SQL error propagation after a yield, reuses the connection in a task that
-switches sockets and holds an advisory lock to keep a query pending across a yield until expiry.
-Check that abandonment closes the connection.
+GLib and Qt also check destruction with a continuation queued.
+Each test checks SQL error propagation after a yield and reuses the connection
+in a task that switches sockets. For the shared timeout test, let the driver
+start the blocked query after the yield. If the child has already requested
+I/O, [wait for readiness](../doc/Event-Loop.md#awaiting-operations) before
+awaiting it. Yielding in the parent does not satisfy that requirement.
+Keep the advisory lock until expiry and check that abandonment closes the connection.
 
 With `TAOPQ_TEST_CONNECTION_STRING` set for a dedicated database, run
 
@@ -259,13 +262,18 @@ for name in qt glib libevent libuv; do
 done
 ```
 
-For GLib, use a private `GMainContext` and the example's custom source.
-Switch to a different descriptor while the old one remains readable.
-Verify that only the new one triggers dispatch and that the destroy
-notifier runs on completion, timeout and explicit source destruction.
-A context iteration can wake without dispatching a source. Wait for
-completion when testing the deadline. Run with `G_DEBUG=fatal-warnings`
-to catch invalid source operations.
+For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
+`GMainContext`. An iteration can wake without dispatching a source.
+
+- In the [socket test](../test/framework/glib/wait.cpp), leave the old
+  descriptor readable after switching. Verify that only the new one
+  triggers dispatch and that the destroy notifier runs on completion,
+  timeout and explicit source destruction.
+- In the [task test](../test/framework/glib_task/turns.hpp), hold back each
+  response with an advisory lock. Check the exact source ready time and
+  verify that a writable socket alone cannot resume a read wait.
+  Destroy the source during a yield and during a socket wait. Releasing
+  the request closes the connection only when it owns a pending query.
 
 For libevent, install `libevent-dev` on the marked Linux runner and use
 `libevent_core` through pkg-config. Check that a one-shot wait leaves the

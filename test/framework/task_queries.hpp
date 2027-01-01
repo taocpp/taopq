@@ -34,6 +34,13 @@ namespace
       co_return a.as< int >() + b.as< int >();
    }
 
+   auto hold_query( tao::pq::connection& c, tao::pq::connection& other )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c.backend_pid() );
+      return blocker;
+   }
+
    auto blocked( tao::pq::connection& c ) -> tao::pq::task< int >
    {
       const auto r = co_await c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17425, pg_backend_pid())" );
@@ -62,8 +69,7 @@ namespace
       dispatch_once();
       TEST_ASSERT( phase == 2 );
 
-      const auto blocker = other.transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c.backend_pid() );
+      const auto blocker = hold_query( c, other );
       dispatch_once();
       TEST_ASSERT( ( phase == 3 ) && !c.is_idle() );
       blocker->rollback();

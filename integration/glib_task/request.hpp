@@ -9,6 +9,7 @@
 #include <exception>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include <glib.h>
 
@@ -16,20 +17,31 @@
 
 namespace
 {
-   using clock_type = std::chrono::steady_clock;
-
-   auto check_deadline( const clock_type::time_point deadline ) -> clock_type::duration
+   // Use the source's clock and units throughout, including inside the task.
+   struct clock_type
    {
-      const auto remaining = deadline - clock_type::now();
-      if( remaining <= clock_type::duration::zero() ) {
+      using duration = std::chrono::microseconds;
+      using rep = duration::rep;
+      using period = duration::period;
+      using time_point = std::chrono::time_point< clock_type >;
+      static constexpr bool is_steady = true;
+
+      static auto now() noexcept -> time_point
+      {
+         return time_point( duration( g_get_monotonic_time() ) );
+      }
+   };
+
+   void check_deadline( const clock_type::time_point deadline )
+   {
+      if( clock_type::now() >= deadline ) {
          throw std::runtime_error( "operation deadline expired" );
       }
-      return remaining;
    }
 
    struct request
    {
-      tao::pq::task< int >& op;
+      tao::pq::task< int > op;
       clock_type::time_point deadline;
       gpointer tag = nullptr;
       std::exception_ptr error{};
@@ -59,10 +71,8 @@ namespace
             const auto interest = op.interest();
             const int events = ( interest.read ? G_IO_IN : 0 ) | ( interest.write ? G_IO_OUT : 0 );
 
-            // GLib and steady_clock need not have the same epoch.
-            const auto remaining = std::chrono::ceil< std::chrono::microseconds >( check_deadline( deadline ) );
-            g_source_set_ready_time( source, g_get_monotonic_time() + remaining.count() );
             tag = g_source_add_unix_fd( source, interest.socket, static_cast< GIOCondition >( events ) );
+            g_source_set_ready_time( source, deadline.time_since_epoch().count() );
             return G_SOURCE_CONTINUE;
          }
          catch( ... ) {
@@ -94,10 +104,10 @@ namespace
    auto run( tao::pq::task< int > op, const clock_type::time_point deadline ) -> int
    {
       const std::unique_ptr< GMainContext, decltype( &g_main_context_unref ) > context( g_main_context_new(), g_main_context_unref );
-      request state{ op, deadline };
+      request state{ std::move( op ), deadline };
       const auto source = attach( state, context.get() );
 
-      // Keep the task and callback data alive until the source removes itself.
+      // The source borrows state. An iteration can wake without dispatching it.
       while( !g_source_is_destroyed( source.get() ) ) {
          g_main_context_iteration( context.get(), TRUE );
       }

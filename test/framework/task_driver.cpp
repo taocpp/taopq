@@ -12,7 +12,6 @@
 #include <chrono>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
 
 #include <tao/pq.hpp>
 #include <tao/pq/task.hpp>
@@ -36,14 +35,11 @@ namespace
       }
       TEST_ASSERT( run( sum( *c, *other ), clock_type::now() + 5s ) == 42 );
 
-      // Keep the response pending until the driver abandons the task.
-      const auto blocker = other->transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c->backend_pid() );
-      auto op = blocked( *c );
-      TEST_ASSERT( !op.poll() );
+      // Let the driver start the query after the yield and time out while waiting.
+      const auto blocker = hold_query( *c, *other );
       const auto deadline = clock_type::now() + 100ms;
       try {
-         (void)run( after_yield( std::move( op ) ), deadline );
+         (void)run( after_yield( blocked( *c ) ), deadline );
          TEST_FAILED;
       }
       catch( const std::runtime_error& e ) {
