@@ -65,14 +65,8 @@ namespace
       }
    }
 
-   void fire_early( request& state )
+   void check_delay( const request& state, const clock_type::time_point before, const clock_type::time_point deadline )
    {
-      // Simulate a one-shot timer firing without dispatching socket or idle events.
-      TEST_ASSERT( active( state.timer ) );
-      TEST_ASSERT( uv_timer_stop( &state.timer ) == 0 );
-      const auto deadline = state.deadline;
-      const auto before = clock_type::now();
-      request::on_timeout( &state.timer );
       const auto after = clock_type::now();
       TEST_ASSERT( !state.error && active( state.timer ) );
 
@@ -82,14 +76,30 @@ namespace
       TEST_ASSERT( delay <= std::chrono::ceil< std::chrono::milliseconds >( deadline - before ) );
    }
 
+   void fire_early( request& state )
+   {
+      // Simulate a one-shot timer firing without dispatching socket or idle events.
+      TEST_ASSERT( active( state.timer ) );
+      TEST_ASSERT( uv_timer_stop( &state.timer ) == 0 );
+      const auto deadline = state.deadline;
+      const auto before = clock_type::now();
+      request::on_timeout( &state.timer );
+      check_delay( state, before, deadline );
+   }
+
    void check_early_timeout( uv_loop_t& loop, tao::pq::connection& c, tao::pq::connection& other )
    {
       const auto blocker = hold_query( c, other );
-      request state{ blocked( c ), clock_type::now() + 5s };
+      const auto before = clock_type::now();
+      const auto deadline = before + 5s;
+      request state{ blocked( c ), deadline };
       state.start( loop );
+      check_delay( state, before, deadline );
       auto* const watch = state.poll;
-      TEST_ASSERT( !state.error && watch && active( *watch ) );
+      TEST_ASSERT( watch && active( *watch ) );
 
+      // Distinguish the remaining time from the initial delay even within one millisecond.
+      state.deadline -= 1s;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.consume_input.before = []( const auto& ) { TEST_FAILED; };
       c.set_log_handler( logger );

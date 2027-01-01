@@ -307,8 +307,11 @@ the idle and timer callbacks to check deadlines without sleeping.
   callback or inside the resumed coroutine. The first case must prevent
   resumption. The second must reject the late result.
 - Force an early timeout during a yield and a blocked query. Stop the
-  one-shot timer and call its callback directly. Check the rearmed delay
-  with `uv_timer_get_due_in()` before the loop updates its cached time.
+  one-shot timer and call its callback directly. For the blocked query,
+  check the initial delay and shorten the deadline by one second before
+  firing the timer. This exposes reuse of the initial delay even if both
+  calls occur in the same millisecond. Check each delay with
+  `uv_timer_get_due_in()` before the loop updates its cached time.
   Verify that the yield stays pending and that the socket watch survives
   without an input read. Let both tasks finish.
 - Across yields and socket waits, check that the timer stays active and
