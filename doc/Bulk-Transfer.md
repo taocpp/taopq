@@ -290,7 +290,7 @@ A failed field conversion leaves the parsed row available. An operation rejected
 
 **Moving between fields and moving between rows have different effects.** A `table_row` or slice supports random access to the current fields.
 Its `std::ranges::borrowed_range` guarantee lets field iterators outlive the row view, but they still depend on the reader's current buffer.
-[Reader iterators](#iterating-over-rows-and-fields) share one single-pass stream. [Typed iteration](#typed-copy-iteration) also requires the transform view to outlive its iterators.
+[Reader iterators](#iterating-over-rows-and-fields) share one single-pass stream. [Typed iteration](#typed-copy-iteration) also requires the view to outlive its iterators.
 taoPQ's [container conversions](#collecting-rows) require self-contained elements. Standard range adaptors and collectors can still store borrowed values.
 
 ### Transfer handles and input buffers
@@ -568,6 +568,7 @@ template< internal::result_type_for< table_row > T >
 Use `reader.iter<T>()` on a named, non-const blocking reader to convert each row on demand.
 As with [query results](Result.md#typed-iteration), choose one type for the entire row.
 It must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support).
+The return type of `iter<T>()` is unspecified. It models `std::ranges::view` and is a single-pass input range that supports const iteration.
 
 You need permission to create temporary tables. Run this setup once on the same connection as the following examples.
 
@@ -600,7 +601,7 @@ During binary COPY, `iter()` throws `std::logic_error` before checking the colum
 A column count mismatch throws `tao::pq::result_error`, even for an empty stream or after completion or cancellation.
 Either failure leaves the reader and any current row unchanged.
 
-The returned transform view is a single-pass input range. Keep the reader alive for the view and keep the view alive for its iterators.
+Keep the reader alive for the view and keep the view alive for its iterators.
 A range-based loop keeps the temporary view alive through the loop.
 
 * Each call to `begin()` and each increment fetches the next unread row and can block or throw. All views share the same stream.

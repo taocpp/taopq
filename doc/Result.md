@@ -985,7 +985,7 @@ auto iter() const&& = delete;
 </details>
 
 `T` must satisfy [`result_type`](Result-Type-Conversion.md#checking-conversion-support).
-The returned `std::ranges::transform_view` is a sized, common, random-access range that supports const iteration.
+The return type is unspecified. It models `std::ranges::view` and is a sized, common, random-access range that supports const iteration.
 
 **Ownership.** The result expression determines what the view keeps alive.
 
@@ -1074,8 +1074,8 @@ auto it = ids.begin();  // Keep ids and rows alive.
 // auto bad = rows.iter< int >().begin();
 ```
 
-For a borrowing view like `ids`, `ids.base()` returns a `std::ranges::subrange` of [result iterators](#row-and-field-iterators) by value.
-It yields rows without converting them. The subrange and its iterators can outlive `ids` while [an owner retains the original data](#copies-moves-and-assignment).
+For a borrowing view like `ids`, `ids.base()` returns a `std::ranges::subrange<result::const_iterator>` by value.
+Its [result iterators](#row-and-field-iterators) yield rows without converting them. The subrange and its iterators can outlive `ids` while [an owner retains the original data](#copies-moves-and-assignment).
 
 #### Skipping conversions
 

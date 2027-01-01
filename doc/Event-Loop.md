@@ -339,6 +339,8 @@ The task makes no cancellation request. Destructors of objects in the frame stil
 ### Yielding to the event loop
 
 Use `co_await tao::pq::yield()` inside a task to give other work a chance to run while keeping local state in the coroutine.
+`yield()` returns an object of unspecified type. The await expression has type `void`.
+
 The [task groups](Task-Groups.md), [Asio adapters and example task drivers](Integrations.md#driving-a-task) schedule the next step automatically. In a custom driver, call `op.poll( tao::pq::stop_on_yield )`.
 **Ordinary `poll()` continues inline through every yield.** For drivers limited to `poll()`, [schedule separate batches](#batch-tasks).
 
@@ -519,7 +521,7 @@ auto sum( tao::pq::connection& c ) -> tao::pq::task< int >
 [[nodiscard]] auto co_next() & noexcept;
 ```
 
-`co_next()` creates an operation that borrows a non-const lvalue stream. It performs no I/O.
+`co_next()` returns an operation of unspecified type that borrows a non-const lvalue stream. Creating the operation performs no I/O.
 Await the operation directly with `co_await stream.co_next()`. The task calls `poll_next()` immediately and suspends only when it needs I/O.
 The await expression returns an owning `result` with the [same statuses as manual polling](#streaming-a-query), including the final empty `tuples_ok` or `command_ok`.
 Errors propagate at the await expression. Awaiting a finished or moved-from stream throws `std::logic_error`.

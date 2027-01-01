@@ -301,8 +301,6 @@ The pool copies the absolute limit. It covers idle selection, [establishment](Co
   If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
 * A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
 
-Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
-
 ## Thread Safety
 
 Each checkout follows the [connection access rules](Connection.md#thread-safety). Borrow separate connections for concurrent commands.

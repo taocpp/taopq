@@ -167,7 +167,7 @@ Copy any text or raw bytes that you need later. To stop early, use `co_await rea
 
 ### COPY await expressions
 
-Each method below creates an operation that borrows a non-const lvalue handle. Creating the operation performs no I/O.
+Each method below returns an operation of unspecified type that borrows a non-const lvalue handle. Creating the operation performs no I/O.
 Awaiting it tries the step immediately and suspends only when the step needs socket readiness. The task resumes the same step and propagates errors at the await expression.
 
 | Expression | Awaited value | Operation |
