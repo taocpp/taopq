@@ -370,16 +370,22 @@ cmake -DEXAMPLE="$PWD/build/libuv_task/libuv_task" -P test/run_example.cmake
 Compare [`query()` in the libuv example](../integration/libuv_task/main.cpp) with [the same coroutine in Boost.Asio](../integration/boost_asio_task/main.cpp).
 Both await connection setup and the query in a `tao::pq::task<int>`. You can add another statement to `query()` without changing the libuv callbacks.
 
-The [libuv driver](../integration/libuv_task/request.hpp) owns the task in `run()`. It calls `advance()` immediately and again on socket readiness, timeout or a scheduled continuation.
-Each call stops the old watch and its timer before polling can change the socket. For I/O the driver watches the current `interest()` and arms the timer for the remaining time.
+The [request](../integration/libuv_task/request.hpp) owns the task. `run()` starts the request and polls the task before entering the private loop.
+If the task already requested I/O, [wait for readiness](Event-Loop.md#attempt-lifetime) and remove its watch before calling `run()`.
+For I/O, `advance()` watches the task's current `interest()`. On readiness it closes the old watch before polling can change the socket.
+
+One timer covers all socket waits and yields. The driver checks the same steady-clock deadline before and after each poll.
+The [libuv timer](https://docs.libuv.org/en/v1.x/timer.html) uses the loop's cached time in milliseconds and can fire early.
+If time remains, the callback rearms only the timer. It leaves the task suspended and its socket watch or continuation in place.
+`query()` also checks the deadline before starting each operation because one poll can start both before the timer runs.
 
 On the first [yield](#driving-a-task), the driver initializes a reusable `uv_idle_t` handle.
 This avoids a [busy loop with zero-timeout timers in libuv versions before 1.48](https://github.com/libuv/libuv/releases/tag/v1.48.0).
 The idle callback stops the handle before polling again. Leaving it active during a socket wait would keep the loop busy.
-On completion or failure, the driver closes every initialized handle and drains the close callbacks before releasing the request.
 
-The driver and `query()` check the same deadline. A single poll can start both operations before libuv gets to run the timer.
-On timeout, `run()` closes the loop before propagating the exception. [Abandoning the task](Event-Loop.md#task-deadlines-and-abandonment) can close the connection.
+On completion or failure, the request closes every initialized handle. `run()` drains the close callbacks and closes the loop before returning or rethrowing.
+In a shared loop, call `finish()` to abandon a suspended request and keep it at a stable address until all close callbacks have run.
+Releasing the request [abandons any pending task](Event-Loop.md#task-deadlines-and-abandonment) and can close the connection.
 
 ## Qt
 

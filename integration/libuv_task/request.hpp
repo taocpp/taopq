@@ -1,16 +1,17 @@
-// Copyright (c) 2027 Daniel Frey and Dr. Colin Hirsch
+// Copyright (c) 2026-2027 Daniel Frey and Dr. Colin Hirsch
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #ifndef TAOPQ_INTEGRATION_LIBUV_TASK_REQUEST_HPP
 #define TAOPQ_INTEGRATION_LIBUV_TASK_REQUEST_HPP
 
-#include "wait.hpp"
-
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <format>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include <uv.h>
 
@@ -20,29 +21,67 @@ namespace
 {
    using clock_type = std::chrono::steady_clock;
 
-   void check_deadline( const clock_type::time_point deadline )
+   void check_uv( const char* operation, const int status )
    {
-      if( clock_type::now() >= deadline ) {
+      if( status < 0 ) {
+         throw std::runtime_error( std::format( "{}: {}", operation, uv_strerror( status ) ) );
+      }
+   }
+
+   auto check_deadline( const clock_type::time_point deadline ) -> clock_type::duration
+   {
+      const auto now = clock_type::now();
+      if( now >= deadline ) {
          throw std::runtime_error( "operation deadline expired" );
       }
+      return deadline - now;
    }
 
    struct request
    {
-      tao::pq::task< int >& op;
+      tao::pq::task< int > op;
       clock_type::time_point deadline;
-      socket_wait wait{};
+      uv_timer_t timer{};
+      uv_poll_t* poll = nullptr;
+      uv_idle_t idle{};
       std::exception_ptr error{};
       int answer = 0;
 
-      static void on_ready( uv_poll_t* handle, const int status, int ) noexcept
+      void start( uv_loop_t& loop ) noexcept
       {
-         static_cast< request* >( handle->data )->advance( status );
+         try {
+            check_uv( "uv_timer_init", uv_timer_init( &loop, &timer ) );
+            timer.data = this;
+            arm_timer();
+            advance();
+         }
+         catch( ... ) {
+            fail();
+         }
+      }
+
+      void arm_timer()
+      {
+         uv_update_time( timer.loop );
+         const auto delay = std::chrono::ceil< std::chrono::milliseconds >( check_deadline( deadline ) );
+         check_uv( "uv_timer_start", uv_timer_start( &timer, on_timeout, static_cast< std::uint64_t >( delay.count() ), 0 ) );
       }
 
       static void on_timeout( uv_timer_t* handle ) noexcept
       {
-         static_cast< request* >( handle->data )->advance();
+         auto& self = *static_cast< request* >( handle->data );
+         try {
+            // libuv's millisecond timer can fire early. Only rearm it, leaving the task suspended.
+            self.arm_timer();
+         }
+         catch( ... ) {
+            self.fail();
+         }
+      }
+
+      static void on_ready( uv_poll_t* handle, const int status, int ) noexcept
+      {
+         static_cast< request* >( handle->data )->advance( status );
       }
 
       static void on_idle( uv_idle_t* handle ) noexcept
@@ -55,7 +94,7 @@ namespace
       void advance( const int status = 0 ) noexcept
       {
          // A poll can replace or close the socket.
-         wait.stop_watching();
+         stop_watching();
          try {
             check_uv( "uv_poll callback", status );
             check_deadline( deadline );
@@ -63,26 +102,68 @@ namespace
             check_deadline( deadline );
             if( step.completed() ) {
                answer = step.value();
-               wait.finish();
-               return;
+               finish();
             }
-            if( step.yielded() ) {
-               wait.resume_later( on_idle );
-               return;
+            else if( step.yielded() ) {
+               resume_later();
             }
-
-            wait.watch( op.interest(), on_ready );
-            // Refresh libuv's cached time and round up to whole milliseconds.
-            uv_update_time( wait.timer.loop );
-            const auto remaining = std::chrono::ceil< std::chrono::milliseconds >( deadline - clock_type::now() );
-            const auto delay = ( remaining.count() > 0 ) ? static_cast< std::uint64_t >( remaining.count() ) : 0;
-            check_uv( "uv_timer_start", uv_timer_start( &wait.timer, on_timeout, delay, 0 ) );
+            else {
+               watch();
+            }
          }
          catch( ... ) {
-            // Rethrow only after libuv has drained the close callbacks.
-            error = std::current_exception();
-            wait.finish();
+            fail();
          }
+      }
+
+      void resume_later()
+      {
+         // Initialize the handle on the first yield and reuse it thereafter.
+         if( !idle.data ) {
+            check_uv( "uv_idle_init", uv_idle_init( timer.loop, &idle ) );
+            idle.data = this;
+         }
+         check_uv( "uv_idle_start", uv_idle_start( &idle, on_idle ) );
+      }
+
+      void watch()
+      {
+         const auto interest = op.interest();
+         auto handle = std::make_unique< uv_poll_t >();
+         check_uv( "uv_poll_init_socket", uv_poll_init_socket( timer.loop, handle.get(), interest.socket ) );
+
+         // After initialization only the close callback can free the handle.
+         poll = handle.release();
+         poll->data = this;
+         const int events = ( interest.read ? UV_READABLE : 0 ) | ( interest.write ? UV_WRITABLE : 0 );
+         check_uv( "uv_poll_start", uv_poll_start( poll, events, on_ready ) );
+      }
+
+      void stop_watching() noexcept
+      {
+         // Closing the watch stops polling immediately. libpq owns the socket.
+         if( auto* handle = std::exchange( poll, nullptr ) ) {
+            uv_close( reinterpret_cast< uv_handle_t* >( handle ), []( uv_handle_t* closed ) {
+               delete reinterpret_cast< uv_poll_t* >( closed );
+            } );
+         }
+      }
+
+      void finish() noexcept
+      {
+         stop_watching();
+         if( idle.data ) {
+            uv_close( reinterpret_cast< uv_handle_t* >( &idle ), nullptr );
+         }
+         if( timer.data ) {
+            uv_close( reinterpret_cast< uv_handle_t* >( &timer ), nullptr );
+         }
+      }
+
+      void fail() noexcept
+      {
+         error = std::current_exception();
+         finish();
       }
    };
 
@@ -90,15 +171,10 @@ namespace
    {
       uv_loop_t loop;
       check_uv( "uv_loop_init", uv_loop_init( &loop ) );
-      request state{ op, deadline };
-      const int status = uv_timer_init( &loop, &state.wait.timer );
-      if( status < 0 ) {
-         uv_loop_close( &loop );
-         check_uv( "uv_timer_init", status );
-      }
+      request state{ std::move( op ), deadline };
+      state.start( loop );
 
-      state.wait.timer.data = &state;
-      state.advance();
+      // Drain close callbacks before releasing the request, even on startup failure.
       uv_run( &loop, UV_RUN_DEFAULT );
       check_uv( "uv_loop_close", uv_loop_close( &loop ) );
       if( state.error ) {

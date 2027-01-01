@@ -242,7 +242,7 @@ checks the completion signals and destruction of a pending request by its parent
 Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
 across two consecutive yields, an advisory-lock wait and another yield.
 Checking only the final answer would also pass if the driver consumed yields inline.
-GLib and Qt also check destruction with a continuation queued.
+GLib, libuv and Qt also check abandonment with a continuation queued.
 Each test checks SQL error propagation after a yield and reuses the connection
 in a task that switches sockets. For the shared timeout test, let the driver
 start the blocked query after the yield. If the child has already requested
@@ -297,6 +297,17 @@ still has a pending timeout.
   it so server messages cannot add read readiness. Verify that the timeout
   causes no input read and that the rearmed socket and directions match the
   task's interest. Release the lock and let the query finish.
+
+In the [libuv task test](../test/framework/libuv_task/turns.hpp), check
+that an expired deadline prevents the first poll. Force an early timeout
+during a yield and a blocked query. Stop the one-shot timer and call its
+callback directly to exclude idle and socket events. Check the rearmed
+delay with `uv_timer_get_due_in()` before the loop updates its cached time.
+Verify that the yield stays pending and that the socket watch survives
+without an input read. Let both tasks finish. Between dispatches, check
+that the timer stays active and the idle handle and socket watch alternate.
+For abandonment, drain close callbacks before releasing the request and
+check the connection afterward.
 
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset
