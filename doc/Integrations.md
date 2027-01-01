@@ -301,10 +301,12 @@ cmake -DEXAMPLE="$PWD/build/qt_task/qt_task" -P test/run_example.cmake
 In [main.cpp](../integration/qt_task/main.cpp), create one [`Request`](../integration/qt_task/request.hpp) for each `query()` task.
 The constructor schedules the first poll for the event loop, giving you time to connect `finished(int)` and `failed(const QString&)` even for immediate completion.
 
-[`Request::advance()`](../integration/qt_task/request.cpp) disables both socket notifiers before polling because a poll can close or replace the socket.
+[`Request::advance()`](../integration/qt_task/request.cpp) stops the timer and disables both socket notifiers before polling.
+This prevents a timeout from reentering `advance()` if the task opens a nested event loop, for example through a modal dialog.
+A poll can also close or replace the socket.
 `pollTask()` checks the same steady-clock deadline as `query()` before and after each poll.
 If the task needs I/O, `waitForSocket()` enables the requested directions on the current socket and starts the timer for the remaining time.
-On completion or failure, `advance()` stops the timer and releases the task before a connected slot can run.
+On completion or failure, `advance()` releases the task before a connected slot can run.
 
 In a GUI application, give the request a parent on the event-loop thread. Destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
 

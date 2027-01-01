@@ -41,7 +41,8 @@ void Request::advance()
       return;
    }
 
-   // Polling may close or replace the socket.
+   // Stop all callbacks before a poll can enter a nested event loop or change the socket.
+   timer.stop();
    readNotifier.setEnabled( false );
    writeNotifier.setEnabled( false );
 
@@ -65,7 +66,6 @@ void Request::advance()
    }
 
    // A connected slot can run immediately, so release the task before signaling.
-   timer.stop();
    task.reset();
    if( answer ) {
       emit finished( *answer );

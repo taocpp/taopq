@@ -19,6 +19,43 @@ namespace
 {
    using namespace std::chrono_literals;
 
+   auto nested_loop( tao::pq::connection& c, bool& nested_loop_exited ) -> tao::pq::task< int >
+   {
+      const auto answer = co_await blocked( c );
+      // Simulate a modal dialog that processes events past the request deadline.
+      QEventLoop nested;
+      QTimer::singleShot( 1'100, Qt::PreciseTimer, &nested, &QEventLoop::quit );
+      nested.exec();
+      nested_loop_exited = true;
+      co_return answer;
+   }
+
+   void check_nested_timeout( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c.backend_pid() );
+      bool nested_loop_exited = false;
+      int failures = 0;
+      const auto deadline = clock_type::now() + 1s;
+      Request request( nested_loop( c, nested_loop_exited ), deadline );
+      QObject::connect( &request, &Request::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &Request::failed, &loop, [ & ]( const QString& message ) {
+         TEST_ASSERT( nested_loop_exited );
+         TEST_ASSERT( message == "operation deadline expired" );
+         TEST_ASSERT( clock_type::now() >= deadline );
+         ++failures;
+         loop.quit();
+      } );
+
+      // Arm the socket notifier and deadline timer before releasing the query.
+      QCoreApplication::processEvents();
+      TEST_ASSERT( !c.is_idle() );
+      blocker->rollback();
+      loop.exec();
+      TEST_ASSERT( failures == 1 );
+      TEST_ASSERT( c.is_idle() && ( c.execute( "SELECT 42" ).as< int >() == 42 ) );
+   }
+
    void check_tasks()
    {
       const auto info = tao::pq::internal::test_database();
@@ -45,6 +82,8 @@ namespace
          loop.quit();
       } );
       loop.exec();
+
+      check_nested_timeout( *c, *other, loop );
 
       const auto blocker = other->transaction();
       blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c->backend_pid() );
