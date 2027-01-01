@@ -151,7 +151,8 @@ namespace
    auto start_blocked_reader( connection& c, transaction& blocker )
    {
       blocker.execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
-      // Fill the server's output buffer with several rows. The last row sent can be partial.
+      // Send several rows so at least one arrives in full before the lock wait.
+      // PostgreSQL 15 can buffer the tail of a single large row until we release the lock.
       auto reader = table_reader::start( c.direct(), "COPY (SELECT i, CASE WHEN i = 33 THEN pg_advisory_xact_lock(17424, pg_backend_pid())::text "
                                                      "ELSE repeat('x', 1024) END FROM generate_series(1, 33) i ORDER BY i) TO STDOUT" );
       TEST_ASSERT( complete_attempt( reader ) );

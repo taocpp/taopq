@@ -460,6 +460,8 @@ namespace tao::pq
       }
    };
 
+   // Keep the specialization here until supported MSVC versions accept the qualified
+   // form in tao::pq. MSVC 19.44 and 19.52 reject it with C2888.
    namespace internal
    {
       template< typename T >
