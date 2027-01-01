@@ -200,7 +200,8 @@ If the caller owns the handle, abandoning the task ends the borrow. Resume the p
 Keep any [enclosing transaction](Bulk-Transfer.md#completing-the-transaction) alive and finish it separately. After abort, roll back the transaction or savepoint.
 
 **Fairness.** One `task::poll()` can process the entire transfer while steps keep completing immediately.
-Check deadlines between rows. To limit rows or bytes per turn, use [batch tasks](Event-Loop.md#batch-tasks) or manual [read batches](#reading-in-batches) or [write batches](#writing-in-batches).
+Check deadlines between rows. With `poll_step()` or either Asio adapter, [yield explicitly](Event-Loop.md#yielding-to-the-event-loop) after a chosen number of rows or bytes.
+With an ordinary `poll()` driver, use [batch tasks](Event-Loop.md#batch-tasks) or manual [read batches](#reading-in-batches) or [write batches](#writing-in-batches).
 
 ### Reading COPY in batch tasks
 

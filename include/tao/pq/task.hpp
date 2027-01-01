@@ -47,6 +47,12 @@ namespace tao::pq
       template< typename T, typename Token >
       struct task_initiation;
 
+      struct task_yield
+      {};
+
+      template< typename T >
+      using task_response = std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >;
+
       // clang-format off
       template< typename T >
       concept task_result_ownership = !std::same_as< T, row > && !std::same_as< T, field > &&
@@ -103,6 +109,9 @@ namespace tao::pq
       // operations need to be accessible through the parent promise.
       struct task_pending
       {
+         // Propagate a nested yield without querying the child's socket.
+         bool yielded = false;
+
          task_pending( const task_pending& ) = delete;
          task_pending( task_pending&& ) = delete;
          void operator=( const task_pending& ) = delete;
@@ -128,6 +137,18 @@ namespace tao::pq
          response m_response{};
          std::exception_ptr m_error;
 
+         auto accept_step( auto step ) -> bool
+         {
+            if( !step.completed() ) {
+               yielded = step.yielded();
+               return false;
+            }
+            if constexpr( optional_response ) {
+               m_response.emplace( std::move( step ).value() );
+            }
+            return true;
+         }
+
       public:
          explicit task_awaiter( A&& attempt ) noexcept
             : m_attempt( std::move( attempt ) )
@@ -140,7 +161,11 @@ namespace tao::pq
 
          [[nodiscard]] auto await_ready() -> bool
          {
-            if constexpr( optional_response ) {
+            if constexpr( is_task< A > ) {
+               // Only the outermost driver decides whether to honor yields.
+               return accept_step( m_attempt.poll_step() );
+            }
+            else if constexpr( optional_response ) {
                // Construct the result in place. T need not be assignable.
                if( auto value = m_attempt.poll() ) {
                   m_response.emplace( std::move( *value ) );
@@ -192,6 +217,70 @@ namespace tao::pq
 
    }  // namespace internal
 
+   [[nodiscard]] constexpr auto yield() noexcept -> internal::task_yield
+   {
+      return {};
+   }
+
+   template< internal::task_result T >
+   class task;
+
+   template< internal::task_result T >
+   class [[nodiscard]] task_step final
+   {
+      friend class task< T >;
+
+      internal::task_response< T > m_result;
+      bool m_yielded;
+
+      explicit task_step( internal::task_response< T >&& result )
+         : m_result( std::move( result ) ),
+           m_yielded( false )
+      {}
+
+      explicit task_step( std::nullopt_t, const bool yielded ) noexcept
+         : m_result{},
+           m_yielded( yielded )
+      {}
+
+   public:
+      [[nodiscard]] auto completed() const noexcept -> bool
+      {
+         return static_cast< bool >( m_result );
+      }
+
+      [[nodiscard]] auto yielded() const noexcept -> bool
+      {
+         return m_yielded;
+      }
+
+      [[nodiscard]] auto waiting() const noexcept -> bool
+      {
+         return !completed() && !yielded();
+      }
+
+      // The checked accessor intentionally propagates bad_optional_access.
+      // NOLINTBEGIN(bugprone-unchecked-optional-access)
+      [[nodiscard]] auto value() & -> decltype( auto )
+         requires( !std::same_as< T, void > )
+      {
+         return m_result.value();
+      }
+
+      [[nodiscard]] auto value() const& -> decltype( auto )
+         requires( !std::same_as< T, void > )
+      {
+         return m_result.value();
+      }
+
+      [[nodiscard]] auto value() && -> decltype( auto )
+         requires( !std::same_as< T, void > )
+      {
+         return std::move( m_result ).value();
+      }
+      // NOLINTEND(bugprone-unchecked-optional-access)
+   };
+
    template< internal::task_result T >
    class [[nodiscard]] task final
    {
@@ -222,6 +311,11 @@ namespace tao::pq
          void unhandled_exception() noexcept
          {
             error = std::current_exception();
+         }
+
+         [[nodiscard]] auto await_transform( internal::task_yield ) const noexcept -> std::suspend_always
+         {
+            return {};
          }
 
          template< internal::task_attempt A >
@@ -273,8 +367,11 @@ namespace tao::pq
          }
       }
 
-      [[nodiscard]] auto poll() & -> std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >
+   private:
+      template< bool Step >
+      auto poll_impl()
       {
+         using response = std::conditional_t< Step, task_step< T >, internal::task_response< T > >;
          if( !m_frame ) {
             throw std::logic_error( "inactive task or recursive poll" );
          }
@@ -282,23 +379,47 @@ namespace tao::pq
          // every terminal path, including a throwing move of the result.
          task running( std::move( *this ) );
          auto& promise = running.m_frame.promise();
-         if( !promise.pending || promise.pending->advance() ) {
-            promise.pending = nullptr;
-            running.m_frame.resume();
-            if( running.m_frame.done() ) {
-               if( promise.error ) {
-                  std::rethrow_exception( promise.error );
-               }
-               if constexpr( std::same_as< T, void > ) {
-                  return true;
-               }
-               else {
-                  return std::move( promise.value );
+         for( ;; ) {
+            if( !promise.pending || promise.pending->advance() ) {
+               promise.pending = nullptr;
+               running.m_frame.resume();
+               if( running.m_frame.done() ) {
+                  break;
                }
             }
+            // Only yield() suspends without installing a pending operation.
+            const bool yielded = !promise.pending || promise.pending->yielded;
+            if( !Step && yielded ) {
+               continue;
+            }
+            m_frame = std::exchange( running.m_frame, {} );
+            if constexpr( Step ) {
+               return response( std::nullopt, yielded );
+            }
+            else {
+               return response();
+            }
          }
-         m_frame = std::exchange( running.m_frame, {} );
-         return {};
+         if( promise.error ) {
+            std::rethrow_exception( promise.error );
+         }
+         if constexpr( std::same_as< T, void > ) {
+            return response( true );
+         }
+         else {
+            return response( std::move( promise.value ) );
+         }
+      }
+
+   public:
+      [[nodiscard]] auto poll() & -> std::conditional_t< std::same_as< T, void >, bool, std::optional< T > >
+      {
+         return poll_impl< false >();
+      }
+
+      [[nodiscard]] auto poll_step() & -> task_step< T >
+      {
+         return poll_impl< true >();
       }
 
       [[nodiscard]] auto interest() const -> socket_interest

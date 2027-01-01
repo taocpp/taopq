@@ -90,6 +90,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Run an event loop | [Run one statement](Event-Loop.md#running-one-statement), [stream chunks](Event-Loop.md#streaming-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
 | Stream a query in a coroutine | [Await each result](Event-Loop.md#awaiting-stream-results) through the terminal response. |
 | Use COPY in a coroutine | [Await startup, reads, writer progress and completion](Nonblocking-COPY.md#awaiting-copy-operations). |
+| Give other handlers a turn during a transfer | [Yield from a task](Event-Loop.md#yielding-to-the-event-loop) or [schedule separate batches](Event-Loop.md#batch-tasks). |
 | Use an existing event loop | [Compare Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) and build a standalone example. |
 | Await a task in Boost.Asio or standalone Asio | [Enable experimental direct awaiting](Integrations.md#awaiting-tasks-in-asio). |
 

@@ -101,8 +101,46 @@ namespace
       co_return co_await receive( c.execute_start( "SELECT $1::integer + $2", 19, 23 ) );
    }
 
-   auto check_results( const net::strand< net::io_context::executor_type >& strand ) -> net::awaitable< void >
+   using strand_type = net::strand< net::io_context::executor_type >;
+
+   auto yield_twice( const strand_type& strand, int& turns ) -> task< void >
    {
+      for( int i = 1; i <= 2; ++i ) {
+         net::post( strand, [ &turns ] { ++turns; } );
+         co_await yield();
+         TEST_ASSERT( strand.running_in_this_thread() && ( turns == i ) );
+      }
+   }
+
+   auto after_yields( const strand_type& strand, int& turns ) -> task< int >
+   {
+      co_await yield_twice( strand, turns );
+      co_return turns;
+   }
+
+   auto sum_rows( connection& c ) -> task< int >
+   {
+      auto reader = table_reader::start(
+         c.direct(), "COPY (SELECT generate_series(1, 512)) TO STDOUT" );
+      co_await reader.co_ready();
+
+      int rows = 0;
+      int total = 0;
+      while( co_await reader.co_get_row() ) {
+         total += reader.row().as< int >();
+         if( ++rows == 256 ) {
+            rows = 0;
+            co_await tao::pq::yield();
+         }
+      }
+      co_return total;
+   }
+
+   auto check_results( const strand_type& strand ) -> net::awaitable< void >
+   {
+      int turns = 0;
+      TEST_ASSERT( co_await after_yields( strand, turns ) == 2 );
+
       bool ran = false;
       auto op = mark( ran );
       TEST_ASSERT( !ran );
@@ -142,21 +180,32 @@ namespace
       const auto r = co_await nested( *c );
       static_assert( std::same_as< decltype( r ), const result > );
       TEST_ASSERT( ( r.as< int >() == 42 ) && c->is_idle() );
+      TEST_ASSERT( co_await sum_rows( *c ) == 131328 );
+      TEST_ASSERT( c->is_idle() );
       TEST_ASSERT( strand.running_in_this_thread() );
    }
 
-   auto cancel_before_poll( net::cancellation_signal& signal, bool& ran ) -> net::awaitable< void >
+   auto cancel_at_yield( net::any_io_executor executor, net::cancellation_signal& signal, bool& ran, std::shared_ptr< int > ) -> task< void >
+   {
+      // Queue cancellation ahead of the continuation posted by the driver.
+      net::post( executor, [ &signal ] { signal.emit( net::cancellation_type::terminal ); } );
+      co_await yield();
+      ran = true;
+   }
+
+   auto cancel_before_poll( net::cancellation_signal& signal, bool& ran, const bool after_yield ) -> net::awaitable< void >
    {
       auto owner = std::make_shared< int >( 0 );
       const std::weak_ptr< int > frame = owner;
-      auto op = mark( ran, std::move( owner ) );
-
-      // On the same strand, cancellation runs after initiation but before the posted poll.
       const auto executor = co_await net::this_coro::executor;
-      net::post( executor, [ &signal, &ran, frame ] {
-         TEST_ASSERT( !ran && !frame.expired() );
-         signal.emit( net::cancellation_type::terminal );
-      } );
+      auto op = after_yield ? cancel_at_yield( executor, signal, ran, std::move( owner ) ) : mark( ran, std::move( owner ) );
+      if( !after_yield ) {
+         // On the same strand, cancellation runs after initiation but before the first poll.
+         net::post( executor, [ &signal, &ran, frame ] {
+            TEST_ASSERT( !ran && !frame.expired() );
+            signal.emit( net::cancellation_type::terminal );
+         } );
+      }
       try {
          co_await std::move( op );
          TEST_FAILED;
@@ -167,7 +216,7 @@ namespace
       }
    }
 
-   void check_cancel_before_poll()
+   void check_cancel_before_poll( const bool after_yield )
    {
       net::io_context context;
       net::cancellation_signal signal;
@@ -177,7 +226,7 @@ namespace
          TEST_ASSERT( !error );
          ++completions;
       };
-      net::co_spawn( net::make_strand( context ), cancel_before_poll( signal, ran ), net::bind_cancellation_slot( signal.slot(), done ) );
+      net::co_spawn( net::make_strand( context ), cancel_before_poll( signal, ran, after_yield ), net::bind_cancellation_slot( signal.slot(), done ) );
       context.run();
       TEST_ASSERT( !ran && ( completions == 1 ) );
    }
@@ -378,7 +427,8 @@ namespace
       auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
       context.run();
       done.get();
-      check_cancel_before_poll();
+      check_cancel_before_poll( false );
+      check_cancel_before_poll( true );
       check_either();
       check_batches();
       check_cancel_copy();

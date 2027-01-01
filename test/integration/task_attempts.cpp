@@ -122,6 +122,42 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   auto yielding_query( connection& c ) -> task< result >
+   {
+      co_await yield();
+      auto r = co_await c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      co_await yield();
+      co_return r;
+   }
+
+   void check_yield_and_wait( connection& c, connection& other )
+   {
+      const auto blocker = hold_query( c, other );
+      auto op = nested( yielding_query( c ) );
+      TEST_ASSERT( op.poll_step().yielded() && c.is_idle() );
+      expect( [ & ] { return op.interest(); } );
+      const auto wait = op.poll_step();
+      TEST_ASSERT( wait.waiting() && !wait.yielded() && !wait.completed() );
+      TEST_ASSERT( ( op.interest().socket == c.socket() ) && op.interest().read );
+      blocker->rollback();
+
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      for( ;; ) {
+         internal::wait_for_interest( op.interest(), deadline );
+         const auto step = op.poll_step();
+         if( !step.waiting() ) {
+            TEST_ASSERT( step.yielded() );
+            break;
+         }
+      }
+      // The child's second yield must discard the previous socket interest.
+      expect( [ & ] { return op.interest(); } );
+      TEST_ASSERT( c.is_idle() && ( op.poll_step().value() == 42 ) );
+
+      // An unchanged driver must see only real socket waits.
+      TEST_ASSERT( complete_attempt( nested( yielding_query( c ) ) ) == 42 );
+   }
+
    auto receive( query_stream& stream ) -> task< result >
    {
       co_return co_await stream.co_next();
@@ -307,6 +343,7 @@ namespace
       TEST_ASSERT( complete_attempt( op ) == 42 );
       TEST_ASSERT( pool->statistics().idle == 1 );
       check_pending( *c, *other );
+      check_yield_and_wait( *c, *other );
       check_stream_wait( *c, *other );
       TEST_ASSERT( complete_attempt( stream_failure( *c ) ) );
       check_stream_abandonment( *connection::create( info ), *other );

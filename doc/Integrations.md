@@ -80,18 +80,20 @@ The operation takes ownership of the task. The result is `T`, including `void`. 
 Exceptions from the task or result extraction propagate at the await expression.
 Await individual attempts inside a taoPQ task. Direct awaiting in Asio applies only to tasks. The task's call operator is an implementation detail for Asio. Other completion tokens are unsupported.
 
-Asio posts the first poll to the coroutine's executor, even for an immediately ready task.
-After each pending poll the operation waits for either requested socket event. It releases the borrowed descriptor before polling again.
-Nested taoPQ tasks share this driver. There is no additional `co_spawn()`.
+Both adapters post the first poll to the coroutine's executor, even for an immediately ready task.
+When a task needs I/O, the adapter waits for either requested socket event. It releases the borrowed descriptor before polling again.
+At [`co_await tao::pq::yield()`](Event-Loop.md#yielding-to-the-event-loop) inside a taoPQ task, the adapter posts another poll to the same executor without a socket wait.
+This also works in nested taoPQ tasks. They share the driver and need no additional `co_spawn()`.
 The first socket wait allocates descriptor storage that the operation reuses. A result with a potentially throwing move needs separate storage for delivery. Asio can also allocate memory.
 Keep [borrowed data](Event-Loop.md#task-results-and-lifetime) alive and serialize access, including cancellation, on the event-loop thread or a strand.
 
 ### Cancellation and failure
 
-The application controls deadlines. The driver checks for terminal Asio cancellation before each poll and before starting each socket wait. Cancellation at either check or during a wait abandons the task and reports Asio's `operation_aborted`.
+The application controls deadlines. The driver checks for terminal Asio cancellation before each poll and before posting a continuation or starting a socket wait.
+Cancellation while a poll is queued takes effect before the task resumes. Cancellation at a check or during a wait abandons the task and reports Asio's `operation_aborted`.
 Cancellation and other descriptor errors throw `boost::system::system_error` in Boost.Asio or `std::system_error` in standalone Asio.
 Cancellation cannot interrupt a running poll or [cancel a PostgreSQL command](Cancellation.md#choosing-a-cancellation-strategy). A completed operation can win a race with cancellation.
-Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop. Destroying the context with a wait outstanding abandons the task without resuming the caller.
+Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop. Destroying the context with a poll queued or a wait outstanding abandons the task without resuming the caller.
 
 Abandonment can close the connection and leave the outcome of a write unknown. If you need a [commit outcome](Event-Loop.md#handling-an-in-flight-commit), drive the commit separately.
 For control over every socket wait and deadline, see the [explicit Boost.Asio example](#boostasio).
@@ -148,7 +150,7 @@ auto sum_rows( std::string info, const clock_type::time_point deadline )
 ```
 
 Each direct await gives queued handlers a chance to run, even when the next rows are already buffered.
-Keeping the loop inside a single taoPQ task would lose that [scheduling opportunity](Event-Loop.md#batch-tasks).
+To keep the reader and total inside one taoPQ task, [yield explicitly between batches](Event-Loop.md#yielding-to-the-event-loop).
 The row limit bounds work between batches. A single slow row can still delay a timer.
 
 The example runs a private `io_context` until completion or a ten-second deadline. On timeout, destroying the context abandons pending work.

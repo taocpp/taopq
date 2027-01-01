@@ -61,19 +61,14 @@ namespace tao::pq::internal
 
       std::conditional_t< direct, std::optional< holder >, std::unique_ptr< holder > > storage;
 
-      [[nodiscard]] auto poll( task< T >& op ) -> bool
+      void store( task_step< T >&& step )
       {
-         auto result = op.poll();
-         if( !result ) {
-            return false;
-         }
          if constexpr( direct ) {
-            storage.emplace( std::move( *result ) );
+            storage.emplace( std::move( step ).value() );
          }
          else {
-            storage = std::make_unique< holder >( std::move( *result ) );
+            storage = std::make_unique< holder >( std::move( step ).value() );
          }
-         return true;
       }
 
       [[nodiscard]] auto take() && -> T
@@ -100,10 +95,7 @@ namespace tao::pq::internal
    {
       using signature = void( std::exception_ptr );
 
-      [[nodiscard]] auto poll( task< void >& op ) -> bool
-      {
-         return op.poll();
-      }
+      void store( task_step< void >&& ) noexcept {}
    };
 
    template< typename T >
@@ -172,6 +164,7 @@ namespace tao::pq::internal
             return;
          }
 
+         bool yielded = false;
          socket_interest interest{};
          asio_delivery< T > response;
          std::exception_ptr failure;
@@ -183,15 +176,21 @@ namespace tao::pq::internal
                throw system_error( error );
             }
             check_cancelled( self );
-            if( !response.poll( op ) ) {
-               // User code can emit cancellation inside poll(), before the
-               // next wait has a handler registered to receive the signal.
+            auto step = op.poll_step();
+            if( step.completed() ) {
+               response.store( std::move( step ) );
+            }
+            else {
+               // User code can emit cancellation before the next post or wait.
                check_cancelled( self );
-               interest = op.interest();
-               if( !watch ) {
-                  watch = std::make_unique< asio_borrowed_socket< descriptor > >( self.get_executor() );
+               yielded = step.yielded();
+               if( !yielded ) {
+                  interest = op.interest();
+                  if( !watch ) {
+                     watch = std::make_unique< asio_borrowed_socket< descriptor > >( self.get_executor() );
+                  }
+                  watch->socket.assign( interest.socket );
                }
-               watch->socket.assign( interest.socket );
             }
          }
          catch( ... ) {
@@ -200,6 +199,10 @@ namespace tao::pq::internal
 
          // Initiation can move self before throwing. Never try to complete
          // a second time through a potentially moved-from handler.
+         if( yielded ) {
+            Asio::enqueue( self );
+            return;
+         }
          if( !failure && ( interest.read || interest.write ) ) {
             auto& socket = watch->socket;
             if( interest.read && interest.write ) {

@@ -67,6 +67,12 @@ namespace
    template< typename T >
    concept pollable = requires( T& op ) { op.poll(); };
 
+   template< typename T >
+   concept step_pollable = requires( T&& op ) { std::forward< T >( op ).poll_step(); };
+
+   template< typename T >
+   concept step_value = requires( task_step< T >& step ) { step.value(); };
+
    template< typename Result, typename Handle, typename Op >
    constexpr auto borrowed_step( Op ( Handle::* )() & noexcept ) -> bool
    {
@@ -97,6 +103,14 @@ namespace
 
    static_assert( internal::valid_attempt< task< int > > );
    static_assert( internal::valid_attempt< task< void > > );
+   static_assert( step_pollable< task< int >& > && !step_pollable< const task< int >& > && !step_pollable< task< int > > );
+   static_assert( step_value< int > && !step_value< void > );
+   static_assert( requires( task_step< int >& step ) {
+      { step.value() } -> std::same_as< int& >;
+      { std::as_const( step ).value() } -> std::same_as< const int& >;
+      { std::move( step ).value() } -> std::same_as< int&& >;
+   } );
+   static_assert( accepted< decltype( yield() ) > );
 
    static_assert( !valid_result< incomplete > );
    static_assert( !valid_result< int& > && !valid_result< int&& > );
@@ -166,6 +180,7 @@ namespace
    void inactive( auto& op )
    {
       expect( [ & ] { return op.poll(); } );
+      expect( [ & ] { return op.poll_step(); } );
       expect( [ & ] { return op.interest(); } );
    }
 
@@ -260,6 +275,74 @@ namespace
    struct failure
    {};
 
+   auto pause_twice( int& phase ) -> task< void >
+   {
+      ++phase;
+      co_await yield();
+      ++phase;
+      co_await yield();
+      ++phase;
+   }
+
+   auto after_pauses( task< void > child ) -> task< value >
+   {
+      co_await std::move( child );
+      co_return value( 42 );
+   }
+
+   auto fail_after_yield( std::shared_ptr< int > ) -> task< int >
+   {
+      co_await yield();
+      throw failure();
+   }
+
+   void check_steps()
+   {
+      int phase = 0;
+      auto op = after_pauses( pause_twice( phase ) );
+      const auto first = op.poll_step();
+      static_assert( std::same_as< decltype( first ), const task_step< value > > );
+      TEST_ASSERT( first.yielded() && !first.completed() && !first.waiting() && ( phase == 1 ) );
+      expect< std::bad_optional_access >( [ & ] { return first.value().n; } );
+      expect( [ & ] { return op.interest(); } );
+      auto moved = std::move( op );
+      inactive( op );
+      TEST_ASSERT( moved.poll_step().yielded() && ( phase == 2 ) );
+      auto last = moved.poll_step();
+      TEST_ASSERT( last.completed() && !last.yielded() && !last.waiting() && ( phase == 3 ) );
+      const value result( std::move( last ).value() );
+      TEST_ASSERT( result.n == 42 );
+      inactive( moved );
+
+      // The ordinary driver consumes all yields, including nested ones.
+      phase = 0;
+      auto legacy = after_pauses( pause_twice( phase ) );
+      const auto answer = legacy.poll();
+      TEST_ASSERT( answer && ( answer->n == 42 ) && ( phase == 3 ) );
+      auto mixed = pause_twice( phase );
+      TEST_ASSERT( mixed.poll_step().yielded() && mixed.poll() && ( phase == 6 ) );
+      auto done = increment( phase, std::make_shared< int >( 1 ) );
+      TEST_ASSERT( done.poll_step().completed() && ( phase == 7 ) );
+
+      auto flag = negative();
+      const auto no = flag.poll_step();
+      TEST_ASSERT( no.completed() && !no.value() );
+      auto empty = absent();
+      const auto missing = empty.poll_step();
+      TEST_ASSERT( missing.completed() && !missing.value() );
+      auto throwing = internal::make_value( 0 );
+      expect< internal::move_failure >( [ & ] { return throwing.poll_step(); } );
+      inactive( throwing );
+
+      auto owner = std::make_shared< int >( 0 );
+      const std::weak_ptr< int > weak = owner;
+      auto failed = fail_after_yield( std::move( owner ) );
+      TEST_ASSERT( failed.poll_step().yielded() && !weak.expired() );
+      expect< failure >( [ & ] { return failed.poll_step(); } );
+      TEST_ASSERT( weak.expired() );
+      inactive( failed );
+   }
+
    auto fail( std::shared_ptr< int > ) -> task< int >
    {
       throw failure();
@@ -285,6 +368,7 @@ namespace
    void run()
    {
       check_lifetime();
+      check_steps();
       auto owner = std::make_shared< int >( 0 );
       const std::weak_ptr< int > weak = owner;
       auto op = fail( std::move( owner ) );

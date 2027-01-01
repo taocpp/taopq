@@ -3,7 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
-- [Compose attempts with coroutines](#composing-attempts-with-coroutines) to poll a sequence of operations as one task.
+- [Compose attempts with coroutines](#composing-attempts-with-coroutines) and [yield to the event loop](#yielding-to-the-event-loop) during longer transfers.
 - [Stream a query](#streaming-a-query) with `poll_next()` or [await each result](#awaiting-stream-results) in a task.
 - [Drive a query manually](#driving-a-query) for [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
@@ -121,10 +121,11 @@ Call `auto op = run( info );` and [poll the task](#polling-an-attempt) like any 
 The first `op.poll()` starts the body. Each poll runs on the calling thread through all immediately completed operations, including nested tasks.
 When a child needs I/O, `poll()` returns pending. Read a fresh `op.interest()` for the innermost child each time.
 On success, this example returns an optional containing `42`.
+To give other work a turn while processing buffered data, use [`poll_step()` and `co_await tao::pq::yield()`](#yielding-to-the-event-loop).
 
 ### Awaiting operations
 
-Within a task, `co_await` takes ownership of a temporary or a non-const rvalue.
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue attempt, task or borrowed operation.
 Methods with the `co_` prefix create operations exclusively for `co_await`. They borrow the stream or COPY handle and perform no I/O until awaited.
 
 You can [poll](#polling-an-attempt) a `*_start()` attempt directly.
@@ -142,6 +143,7 @@ Remove any socket registration first. The operation continues from its current s
 | `prepare_start` | `prepared` |
 | `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
 | `task<T>` | `T`, including `void` |
+| [`tao::pq::yield()`](#yielding-to-the-event-loop) | `void` |
 
 Only these operations are supported. Drive concurrent operations separately.
 Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-outcomes). You still need the original query response.
@@ -208,6 +210,7 @@ public:
    [[nodiscard]] auto poll() &
       -> std::conditional_t< std::same_as< T, void >,
                              bool, std::optional< T > >;
+   [[nodiscard]] auto poll_step() & -> task_step< T >;
    [[nodiscard]] auto interest() const -> socket_interest;
 };
 ```
@@ -219,13 +222,14 @@ Even the first use can occur after the coroutine call returns. In the example, `
 Never return a view into storage destroyed with the frame.
 
 Follow the [attempt lifetime rules](#attempt-lifetime). Move a task only between calls.
+The same lifetime and failure rules apply to `poll()` and [`poll_step()`](#yielding-to-the-event-loop).
 Recursive polling throws `std::logic_error` and leaves the outer poll in control.
-Call `interest()` only between a pending poll and the next poll. Otherwise it throws `std::logic_error`.
+Call `interest()` only while waiting for I/O. Otherwise it throws `std::logic_error`, including after a yield.
 An exception from the child's `interest()` leaves the task pending.
 
 Frame allocation and parameter construction can throw at the coroutine call.
 An awaited operation's failure throws at the `co_await` expression, even after suspension.
-An uncaught exception propagates from `poll()`. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
+An uncaught exception propagates from the polling call. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
 
 ### Returning an aggregate
 
@@ -265,6 +269,84 @@ The task makes no cancellation request. Destructors of objects in the frame stil
 > [!WARNING]
 > Abandoning a task during a write does not establish whether the write took effect.
 > If you must [report a commit outcome on expiry](#handling-an-in-flight-commit), keep the transaction and drive `commit_start()` outside the task. Destroying a task cannot report that outcome.
+
+### Yielding to the event loop
+
+Use `co_await tao::pq::yield()` inside a task to give other work a chance to run while keeping local state in the coroutine.
+The [Asio adapters](Integrations.md#results-and-execution) post the next step automatically. For a custom driver, use `poll_step()`.
+**Ordinary `poll()` continues inline through every yield.** Use [batch tasks](#batch-tasks) if the driver only supports `poll()` and you need a scheduling opportunity.
+
+This task sums 512 integers and requests a break every 256 rows. It still reads the final COPY response after the second yield before returning `131328`.
+Include `<tao/pq.hpp>` and `<tao/pq/task.hpp>`. The example uses `using namespace tao::pq;`.
+
+<!-- source: test/framework/asio_task/main.cpp -->
+```c++
+auto sum_rows( connection& c ) -> task< int >
+{
+   auto reader = table_reader::start(
+      c.direct(), "COPY (SELECT generate_series(1, 512)) TO STDOUT" );
+   co_await reader.co_ready();
+
+   int rows = 0;
+   int total = 0;
+   while( co_await reader.co_get_row() ) {
+      total += reader.row().as< int >();
+      if( ++rows == 256 ) {
+         rows = 0;
+         co_await tao::pq::yield();
+      }
+   }
+   co_return total;
+}
+```
+
+Yielding performs no I/O and cannot interrupt work between yield points.
+Never loop on `yield()` waiting for another handler to make progress. There is no guarantee that the handler will run, and an ordinary poll could spin indefinitely.
+
+Call `auto step = op.poll_step();` on a named task. Like `poll()`, it starts or resumes the task on the calling thread and runs through immediately completed operations.
+It also stops at the first explicit yield, even in a nested task. Exactly one of these queries returns `true`.
+
+| Query on `task_step<T>` | Driver action |
+|---|---|
+| `step.completed()` | Consume the result. The task is inactive. |
+| `step.yielded()` | Queue another poll for a later turn. Waiting for socket readiness can stall [buffered work](#buffered-data-and-fairness). |
+| `step.waiting()` | Register a fresh `op.interest()` and follow the [socket wait rules](#polling-an-attempt). |
+
+Keep the task alive and arrange only one continuation. Check the original deadline before resuming.
+After a yield, either polling method continues just after the `co_await`.
+
+For non-void `T`, the step owns the completed value. `step.value()` returns a reference valid for the lifetime of that value.
+Use `std::move( step ).value()` to move it out. Avoid keeping a reference to the value of a temporary step.
+Calling `value()` on an incomplete step throws `std::bad_optional_access`.
+A completed `false` or empty optional is still a value. `task_step<void>` has no `value()` accessor.
+
+<details class="custom-block details">
+<summary>Declarations for yield(), poll_step() and task_step&lt;T&gt;</summary>
+
+```c++
+[[nodiscard]] constexpr auto yield() noexcept -> internal::task_yield;
+
+// Member of task<T>
+[[nodiscard]] auto poll_step() & -> task_step< T >;
+
+template< internal::task_result T >
+class [[nodiscard]] task_step final
+{
+public:
+   [[nodiscard]] auto completed() const noexcept -> bool;
+   [[nodiscard]] auto yielded() const noexcept -> bool;
+   [[nodiscard]] auto waiting() const noexcept -> bool;
+
+   [[nodiscard]] auto value() & -> decltype( auto )  // T&
+      requires( !std::same_as< T, void > );
+   [[nodiscard]] auto value() const& -> decltype( auto )  // const T&
+      requires( !std::same_as< T, void > );
+   [[nodiscard]] auto value() && -> decltype( auto )  // T&&
+      requires( !std::same_as< T, void > );
+};
+```
+
+</details>
 
 ## Streaming a query
 
@@ -374,7 +456,7 @@ If the caller owns the stream, abandoning the task ends the borrow. The caller c
 
 **Fairness.** A single `task::poll()` can process many chunks, even the entire stream, without returning to the event loop.
 `rows_per_chunk` bounds each result. Check application deadlines between chunks.
-For a fixed budget of chunks per turn, [drive one task per batch](#batch-tasks) or use `poll_next()` directly and [post a continuation](#buffered-data-and-fairness) when the budget runs out.
+For a fixed budget of chunks per turn, [yield between chunks](#yielding-to-the-event-loop), [drive one task per batch](#batch-tasks) or use `poll_next()` directly and [post a continuation](#buffered-data-and-fairness) when the budget runs out.
 
 ## Driving a query
 
@@ -504,8 +586,8 @@ One call can process a large amount of data when the socket stays ready or libpq
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
-| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | [Limit chunks per task](#batch-tasks) or use `poll_next()` directly |
-| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Limit rows per task](#batch-tasks) or [poll COPY directly](Nonblocking-COPY.md#work-per-turn) |
+| [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | [Yield with `poll_step()`](#yielding-to-the-event-loop), [limit chunks per task](#batch-tasks) or use `poll_next()` directly |
+| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Yield with `poll_step()`](#yielding-to-the-event-loop), [limit rows per task](#batch-tasks) or [poll COPY directly](Nonblocking-COPY.md#work-per-turn) |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
@@ -528,7 +610,7 @@ To give other work a turn while using coroutines, keep the stream or COPY handle
 Let a task borrow them for a bounded number of chunks, rows or bytes. Drive that task through any socket waits until it finishes.
 If the batch reaches its limit, **post the next batch to the event loop**. Waiting for a new socket event can stall work already buffered in libpq.
 
-Awaiting successive batches inside another `tao::pq::task` can still run them all in one poll.
+Awaiting successive batches inside another `tao::pq::task` can still run them all in one poll unless you [explicitly yield](#yielding-to-the-event-loop) with a driver that supports it.
 The [Boost.Asio example](Integrations.md#copy-batches-in-boostasio) uses an outer Asio coroutine because the adapter posts the first poll of each task.
 With a callback driver, queue the next task yourself. Each batch creates a new coroutine frame, so choose a size that balances scheduling overhead and responsiveness.
 
