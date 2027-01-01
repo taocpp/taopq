@@ -76,6 +76,8 @@ namespace
       };
    }
 
+   struct incomplete;
+
    struct unrelated
    {
       auto poll() -> bool;
@@ -95,6 +97,8 @@ namespace
 
    static_assert( internal::valid_attempt< task< int > > );
    static_assert( internal::valid_attempt< task< void > > );
+
+   static_assert( !valid_result< incomplete > );
    static_assert( !valid_result< int& > && !valid_result< int&& > );
    static_assert( !valid_result< std::nullopt_t > && !valid_result< std::in_place_t > );
    static_assert( !valid_result< int[ 2 ] > && !valid_result< const void > );

@@ -164,7 +164,8 @@ The ownership checks ignore top-level `const` and `volatile` and apply even when
 Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
 These checks cannot detect all borrows, for example in application types without a result conversion.
 
-A non-void `T` must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
+A non-void `T` must be complete before the first use of `task<T>`.
+It must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
 Move-only types are supported. References are excluded.
 A non-void result must satisfy `alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__` because both the task and an awaiting parent can store the result in their coroutine frames.
 

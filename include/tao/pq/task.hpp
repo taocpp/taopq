@@ -56,8 +56,9 @@ namespace tao::pq
 
       template< typename T >
       concept task_result = ( std::same_as< T, void > ||
-                              ( std::is_object_v< T > && std::constructible_from< T, T > &&
-                                ( alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) ) ) &&
+                              ( std::is_object_v< T > &&
+                                ( alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) &&
+                                std::constructible_from< T, T > ) ) &&
                             !std::same_as< std::remove_cv_t< T >, std::nullopt_t > &&
                             !std::same_as< std::remove_cv_t< T >, std::in_place_t > &&
                             task_result_ownership< std::remove_cv_t< T > >;
