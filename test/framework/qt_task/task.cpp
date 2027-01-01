@@ -9,6 +9,7 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <string>
 #include <utility>
 
 #include <QCoreApplication>
@@ -19,13 +20,21 @@ namespace
 {
    using namespace std::chrono_literals;
 
+   auto connect_and_yield( std::string info ) -> tao::pq::task< int >
+   {
+      const auto c = co_await tao::pq::connection::connect_start( info );
+      co_await tao::pq::yield();
+      const auto r = co_await c->execute_start( "SELECT $1::integer + $2", 19, 23 );
+      co_return r.as< int >();
+   }
+
    void check_yields( tao::pq::connection& c, tao::pq::connection& other, QEventLoop& loop )
    {
       int phase = 0;
       int completions = 0;
-      Request request( yielding_query( c, phase ), clock_type::now() + 5s );
-      QObject::connect( &request, &Request::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &Request::finished, &loop, [ & ]( const int answer ) {
+      TaskRunner request( yielding_query( c, phase ), clock_type::now() + 5s );
+      QObject::connect( &request, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++completions;
       } );
@@ -37,9 +46,9 @@ namespace
       phase = 0;
       {
          QObject parent;
-         auto* child = new Request( yielding_query( c, phase ), clock_type::now() + 5s, &parent );
-         QObject::connect( child, &Request::finished, &loop, [] { TEST_FAILED; } );
-         QObject::connect( child, &Request::failed, &loop, [] { TEST_FAILED; } );
+         auto* child = new TaskRunner( yielding_query( c, phase ), clock_type::now() + 5s, &parent );
+         QObject::connect( child, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+         QObject::connect( child, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
          QCoreApplication::processEvents();
          TEST_ASSERT( phase == 1 );
       }
@@ -65,9 +74,9 @@ namespace
       bool nested_loop_exited = false;
       int failures = 0;
       const auto deadline = clock_type::now() + 1s;
-      Request request( nested_loop( c, nested_loop_exited ), deadline );
-      QObject::connect( &request, &Request::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &request, &Request::failed, &loop, [ & ]( const QString& message ) {
+      TaskRunner request( nested_loop( c, nested_loop_exited ), deadline );
+      QObject::connect( &request, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &request, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( nested_loop_exited );
          TEST_ASSERT( message == "operation deadline expired" );
          TEST_ASSERT( clock_type::now() >= deadline );
@@ -93,9 +102,19 @@ namespace
       QTimer::singleShot( 15'000, &loop, [] { TEST_FAILED; } );
       check_yields( *c, *other, loop );
       int completions = 0;
-      Request failure( after_yield( divide( *c, 0 ) ), clock_type::now() + 5s );
-      QObject::connect( &failure, &Request::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &failure, &Request::failed, &loop, [ & ]( const QString& message ) {
+      // Keep the newly connected session alive across a queued continuation.
+      TaskRunner connected( connect_and_yield( info ), clock_type::now() + 5s );
+      QObject::connect( &connected, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &connected, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
+         TEST_ASSERT( answer == 42 );
+         ++completions;
+         loop.quit();
+      } );
+      loop.exec();
+
+      TaskRunner failure( after_yield( divide( *c, 0 ) ), clock_type::now() + 5s );
+      QObject::connect( &failure, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &failure, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
          TEST_ASSERT( c->is_idle() );
          ++completions;
@@ -103,9 +122,9 @@ namespace
       } );
       loop.exec();
 
-      Request success( sum( *c, *other ), clock_type::now() + 5s );
-      QObject::connect( &success, &Request::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &success, &Request::finished, &loop, [ & ]( const int answer ) {
+      TaskRunner success( sum( *c, *other ), clock_type::now() + 5s );
+      QObject::connect( &success, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &success, &TaskRunner::finished, &loop, [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++completions;
          loop.quit();
@@ -119,9 +138,9 @@ namespace
       auto op = blocked( *c );
       TEST_ASSERT( !op.poll() );
       const auto deadline = clock_type::now() + 100ms;
-      Request timeout( after_yield( std::move( op ) ), deadline );
-      QObject::connect( &timeout, &Request::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &timeout, &Request::failed, &loop, [ & ]( const QString& message ) {
+      TaskRunner timeout( after_yield( std::move( op ) ), deadline );
+      QObject::connect( &timeout, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &timeout, &TaskRunner::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message == "operation deadline expired" );
          TEST_ASSERT( clock_type::now() >= deadline );
          TEST_ASSERT( !c->is_open() );
@@ -129,16 +148,16 @@ namespace
          loop.quit();
       } );
       loop.exec();
-      TEST_ASSERT( completions == 3 );
+      TEST_ASSERT( completions == 4 );
 
       // Destroy the parent after Qt has armed the pending task's notifiers.
       const auto pending = tao::pq::connection::create( info );
       blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", pending->backend_pid() );
       {
          QObject parent;
-         auto* child = new Request( blocked( *pending ), clock_type::now() + 5s, &parent );
-         QObject::connect( child, &Request::finished, &loop, [] { TEST_FAILED; } );
-         QObject::connect( child, &Request::failed, &loop, [] { TEST_FAILED; } );
+         auto* child = new TaskRunner( blocked( *pending ), clock_type::now() + 5s, &parent );
+         QObject::connect( child, &TaskRunner::finished, &loop, [] { TEST_FAILED; } );
+         QObject::connect( child, &TaskRunner::failed, &loop, [] { TEST_FAILED; } );
          QCoreApplication::processEvents();
          TEST_ASSERT( pending->is_open() && !pending->is_idle() );
       }

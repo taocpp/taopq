@@ -18,8 +18,7 @@ For a longer transfer, see [COPY batches in Boost.Asio](#copy-batches-in-boostas
 | GLib | [Custom source](#glib) | [Task source](#glib-task-example) | Unix descriptor on a `GSource` | Source ready time |
 | libevent | [One-shot callbacks](#libevent) | [Task callbacks](#libevent-task-example) | `EV_READ` and `EV_WRITE` | Event timeout |
 | libuv | [C callbacks](#libuv) | [Task callbacks](#libuv-task-example) | `uv_poll_t` | `uv_timer_t` |
-| Qt | [Reusable query](#qt) | [One request per task](#qt-task-example) | `QSocketNotifier` | `QTimer` |
-| [Qt (single file)](#single-file-qt-examples) | [`SumQuery`](../integration/qt_clean/main.cpp) | [`TaskRunner`](../integration/qt_task_clean/main.cpp) | `QSocketNotifier` | `QTimer` |
+| Qt | [Reusable query](#qt) | [One runner per task](#qt-task-example) | `QSocketNotifier` | `QTimer` |
 
 Poll each attempt or task immediately and wait on its current socket interest whenever it needs I/O.
 The Boost.Asio task adapter handles polling and socket waits for you.
@@ -30,7 +29,7 @@ The Boost.Asio task adapter handles polling and socket waits for you.
 | GLib main context | [`request::advance()`](../integration/glib/main.cpp) | [`request::advance()`](../integration/glib_task/request.hpp) | Read the answer or rethrow after source removal |
 | libevent `event_base` | [`request::advance()`](../integration/libevent/main.cpp) | [`request::advance()`](../integration/libevent_task/request.hpp) | `run()` returns or rethrows after dispatch |
 | libuv `uv_loop_t` | [`request::advance()`](../integration/libuv/main.cpp) | [`request::advance()`](../integration/libuv_task/request.hpp) | `run()` returns or rethrows after close callbacks |
-| Qt `QCoreApplication` | [`Query::advance()`](../integration/qt/query.cpp) | [`Request::advance()`](../integration/qt_task/request.cpp) | `finished` or `failed` signal |
+| Qt `QCoreApplication` | [`SumQuery::advance()`](../integration/qt/query.cpp) | [`TaskRunner::advance()`](../integration/qt_task/request.cpp) | `finished` or `failed` signal |
 
 ## Build and run
 
@@ -45,8 +44,8 @@ When running an executable directly, set `TAOPQ_CONNECTION_STRING` or use libpq'
 
 ## Driving a task
 
-The `query()` coroutine can usually submit the statement in the same poll that finishes connecting.
-The [single-file Qt task example](#single-file-qt-examples) yields between those steps to demonstrate how to resume without a socket wait.
+The `query()` coroutine can submit the statement in the same poll that finishes connecting.
+It checks the deadline before starting each operation.
 For a longer transfer, you can [yield between batches of COPY rows](Event-Loop.md#yielding-to-the-event-loop) without changing the driver.
 Both Asio adapters and the callback examples queue another turn when the task yields, including inside a nested task.
 
@@ -392,7 +391,7 @@ Releasing the request [abandons any pending task](Event-Loop.md#task-deadlines-a
 ## Qt
 
 The [Qt project](../integration/qt/CMakeLists.txt) requires Qt 6.1 or newer with Qt Core and its meta-object compiler.
-It runs without a display server. The `qt_example` target enables `AUTOMOC` for the [`Query` class](../integration/qt/query.hpp).
+It runs without a display server. The `qt_example` target enables `AUTOMOC` for the [`SumQuery` class](../integration/qt/query.hpp).
 If CMake cannot find Qt, add its installation prefix to the same list, for example `-DCMAKE_PREFIX_PATH="$HOME/.local;/path/to/Qt"`.
 
 ```sh
@@ -401,18 +400,18 @@ cmake --build build/qt
 cmake -DEXAMPLE="$PWD/build/qt/qt_example" -P test/run_example.cmake
 ```
 
-[main.cpp](../integration/qt/main.cpp) connects the completion signals before scheduling `start()` on the event loop.
+[main.cpp](../integration/qt/main.cpp) connects the completion signals before scheduling `query.start(info, 19, 23)` on the event loop.
 Even an immediate connection error can then exit the application.
-In a GUI application, give `Query` a parent on the event-loop thread and connect its signals to your own slots. Use the existing application and event loop.
+In a GUI application, give `SumQuery` a parent on the event-loop thread and connect its signals to your own slots. Use the existing application and event loop.
 
 [query.cpp](../integration/qt/query.cpp) uses separate [socket notifiers](https://doc.qt.io/qt-6/qsocketnotifier.html) for reading and writing.
 Either activation calls `advance()`, which disables both notifiers before polling.
-`connectDatabase()` releases the connection attempt once connected and starts the query.
-`readResult()` polls the query attempt and arms the requested notifiers while the response is pending.
+Once connected, `connectDatabase()` releases the connection attempt and starts the query with the two operands.
+`advance()` polls the query attempt and calls `waitFor()` to arm the requested notifiers while the response is pending.
 `QTimer` wakes the loop on expiry. `QDeadlineTimer` checks the same time budget during local work.
 
-**Reusing a query.** Call `start()` again on the same `Query` object, even directly from a slot connected to `finished(int)` or `failed(const QString&)`.
-`reset()` stops the timer and both notifiers and releases the database resources before either signal is emitted.
+**Reusing a query.** Call `start(info, a, b)` again on the same `SumQuery` object, even directly from a slot connected to `finished(int)` or `failed(const QString&)`.
+The query stops the timer and releases its database resources before emitting either signal.
 Each run opens a new connection and starts a fresh deadline. Calling `start()` while a run is active has no effect.
 An immediate startup error can emit `failed()` before `start()` returns, so avoid unconditional retries in a failure slot.
 
@@ -427,46 +426,24 @@ cmake --build build/qt_task
 cmake -DEXAMPLE="$PWD/build/qt_task/qt_task" -P test/run_example.cmake
 ```
 
-In [main.cpp](../integration/qt_task/main.cpp), create one [`Request`](../integration/qt_task/request.hpp) for each `query()` task.
+In [main.cpp](../integration/qt_task/main.cpp), create one [`TaskRunner`](../integration/qt_task/request.hpp) for each `query()` task.
 The constructor schedules the first poll for the event loop, giving you time to connect `finished(int)` and `failed(const QString&)` even for immediate completion.
 
-[`Request::advance()`](../integration/qt_task/request.cpp) stops the timer and disables both socket notifiers before polling.
+[`TaskRunner::advance()`](../integration/qt_task/request.cpp) stops the timer and disables both socket notifiers before polling.
 This prevents a timeout from reentering `advance()` if the task opens a nested event loop, for example through a modal dialog.
 A poll can also close or replace the socket.
-`pollTask()` checks the same steady-clock deadline as `query()` before and after each poll.
-On a [yield](#driving-a-task), `QTimer::singleShot( 0, this, &Request::advance )` queues another turn. Binding the callback to the request prevents it from running after the request is destroyed.
-If the task needs I/O, `waitForSocket()` enables the requested directions on the current socket and starts the timer for the remaining time.
+The runner checks the same steady-clock deadline as `query()` before and after each poll.
+On a [yield](#driving-a-task), `QTimer::singleShot( 0, this, &TaskRunner::advance )` queues another turn. Binding the callback to the runner prevents it from running after the runner is destroyed.
+If the task needs I/O, `waitFor()` enables the requested directions on the current socket and starts the timer for the remaining time.
 On completion or failure, `advance()` releases the task before a connected slot can run.
 
-In a GUI application, give the request a parent on the event-loop thread.
-Between polls, destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
+In a GUI application, give the runner a parent on the event-loop thread.
+Between polls, destroying the runner stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
 
 > [!WARNING]
-> Keep `Request` or [`TaskRunner`](#single-file-qt-examples) and its parent alive [throughout each poll](Event-Loop.md#attempt-lifetime).
+> Keep `TaskRunner` and its parent alive [throughout each poll](Event-Loop.md#attempt-lifetime).
 > If a task opens a nested event loop, a callback in that loop must defer destruction until `poll()` returns.
 > Stopping the timer and socket notifiers prevents another poll, but the current one still uses the task.
-
-### Single-file Qt examples
-
-Each project puts the driver and its caller in one source file.
-Call [`SumQuery::start(info)`](../integration/qt_clean/main.cpp) to add `19` and `23`, or pass both operands with `start(info, a, b)`.
-It ignores overlapping starts. You can restart from either completion slot.
-An immediate error can emit `failed()` before `start()` returns, so avoid unconditional retries.
-
-In [`TaskRunner`](../integration/qt_task_clean/main.cpp), `query()` explicitly yields after connecting.
-The driver queues the next poll without waiting for socket activity.
-
-With Qt 6.1 or newer, Qt Core and its meta-object compiler, build both projects from the checkout root.
-Each should print `42` and exit successfully.
-
-```sh
-for target in qt_clean qt_task_clean; do
-   cmake -S "integration/$target" -B "build/$target" \
-      -DCMAKE_PREFIX_PATH="$HOME/.local"
-   cmake --build "build/$target"
-   cmake -DEXAMPLE="$PWD/build/$target/$target" -P test/run_example.cmake
-done
-```
 
 ## Handling failures
 

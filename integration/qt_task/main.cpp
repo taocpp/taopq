@@ -36,15 +36,20 @@ auto main( int argc, char* argv[] ) -> int
       const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto deadline = clock_type::now() + 10s;
 
-      // Request owns the task. Keep it alive until a completion signal exits the loop.
-      Request request( query( info ? info : "", deadline ), deadline );
+      // Keep the runner alive until a completion signal exits the loop.
+      TaskRunner op( query( info ? info : "", deadline ), deadline );
 
-      QObject::connect( &request, &Request::finished, &app, []( const int answer ) {
+      QObject::connect( &op, &TaskRunner::finished, &app, []( int answer ) {
+         if( answer != 42 ) {
+            std::cerr << "Expected 42, got " << answer << '\n';
+            QCoreApplication::exit( EXIT_FAILURE );
+            return;
+         }
          std::cout << answer << '\n';
-         QCoreApplication::exit( ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE );
+         QCoreApplication::quit();
       } );
-      QObject::connect( &request, &Request::failed, &app, []( const QString& message ) {
-         std::cerr << message.toStdString() << '\n';
+      QObject::connect( &op, &TaskRunner::failed, &app, []( const QString& e ) {
+         std::cerr << e.toStdString() << '\n';
          QCoreApplication::exit( EXIT_FAILURE );
       } );
       return app.exec();

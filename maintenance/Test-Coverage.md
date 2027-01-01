@@ -124,7 +124,7 @@ must leave the command successful and report the failure through
 |---|---|
 | Coroutine ownership, nested result extraction before and after suspension, exceptions, socket switching and abandonment | [`task`](../test/unit/task.cpp) (unit), [`task_attempts`](../test/integration/task_attempts.cpp) |
 | Consecutive and nested yields, inline polling and transitions between yields and socket waits | [`task`](../test/unit/task.cpp) (unit), [`task_attempts`](../test/integration/task_attempts.cpp) |
-| Qt query reuse, SQLSTATE reporting, deadline expiry and parent destruction during a socket wait | [Reuse from completion slots](../test/framework/qt/reuse.cpp), [single-file query failures](../test/framework/qt_clean/failures.cpp) |
+| Qt query reuse, SQLSTATE reporting, deadline expiry and parent destruction during a socket wait | [Reuse from completion slots](../test/framework/qt/reuse.cpp), [query failures](../test/framework/qt/failures.cpp) |
 | Awaiting stream chunks and terminal results, late SQL errors and abandonment with borrowed or task-owned streams | [`task`](../test/unit/task.cpp) (unit), [`task_attempts`](../test/integration/task_attempts.cpp) |
 | Awaiting COPY startup, typed and raw reads, cleanup, completion and recovery | [`task`](../test/unit/task.cpp) (unit), [`task_copy`](../test/integration/task_copy.cpp), [writer backpressure](../test/integration/copy_stream.cpp) |
 | Coroutine drivers, [yields around a socket wait](../test/framework/task_queries.hpp), SQL errors, connection reuse, socket changes and timeout cleanup | [GLib, libevent and libuv](../test/framework/task_driver.cpp), [Qt signals and parent destruction](../test/framework/qt_task/task.cpp) ([separate builds](Testing.md#examples-and-excerpts)) |

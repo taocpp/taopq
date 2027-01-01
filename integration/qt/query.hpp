@@ -5,7 +5,6 @@
 #ifndef TAOPQ_INTEGRATION_QT_QUERY_HPP
 #define TAOPQ_INTEGRATION_QT_QUERY_HPP
 
-#include <exception>
 #include <optional>
 
 #include <QDeadlineTimer>
@@ -18,37 +17,36 @@
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/socket_interest.hpp>
 
-class Query : public QObject
+class SumQuery final : public QObject
 {
    Q_OBJECT
 
 public:
-   explicit Query( QObject* parent = nullptr );
+   explicit SumQuery( QObject* parent = nullptr );
 
-   void start( const char* info );
+   void start( const char* info, int a, int b );
 
 signals:
    void finished( int answer );
    void failed( const QString& message );
 
 private:
-   bool isRunning() const noexcept;
-   void advance();
-   bool connectDatabase();
-   auto readResult() -> std::optional< int >;
-   void waitForSocket( tao::pq::socket_interest interest );
-   void stopWatching();
-   void fail( const std::exception& e );
-   void reset();
    void checkDeadline() const;
+   bool connectDatabase();
+   void advance();
+   void waitFor( tao::pq::socket_interest interest );
 
-   // Members are destroyed in reverse order. Stop watching before libpq closes the socket.
-   std::optional< tao::pq::connection_attempt > attempt;
-   std::optional< tao::pq::query_attempt > query;
+   int left = 0;
+   int right = 0;
    QDeadlineTimer deadline;
-   QTimer timer{ this };
-   QSocketNotifier readNotifier{ QSocketNotifier::Read, this };
-   QSocketNotifier writeNotifier{ QSocketNotifier::Write, this };
+
+   // Destroy both notifiers before an abandoned attempt closes its socket.
+   std::optional< tao::pq::connection_attempt > connecting;
+   std::optional< tao::pq::query_attempt > running;
+
+   QSocketNotifier reader{ QSocketNotifier::Read, this };
+   QSocketNotifier writer{ QSocketNotifier::Write, this };
+   QTimer timeout{ this };
 };
 
 #endif

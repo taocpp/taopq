@@ -92,7 +92,7 @@ namespace
       } );
 
       QTimer::singleShot( 15s, &loop, [] { TEST_FAILED; } );
-      query->start( info.c_str() );
+      query->start( info.c_str(), 19, 23 );
       loop.exec();
       TEST_ASSERT( waiting );
       const int expected = ( test == scenario::expiry ) ? 1 : 0;

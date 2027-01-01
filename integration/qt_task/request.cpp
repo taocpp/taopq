@@ -20,87 +20,84 @@ void check_deadline( const clock_type::time_point deadline )
    }
 }
 
-Request::Request( tao::pq::task< int > operation, const clock_type::time_point expiry, QObject* parent )
+TaskRunner::TaskRunner( tao::pq::task< int > operation,
+                        const clock_type::time_point end,
+                        QObject* parent )
    : QObject( parent ),
      task( std::move( operation ) ),
-     deadline( expiry )
+     deadline( end )
 {
-   connect( &readNotifier, &QSocketNotifier::activated, this, &Request::advance );
-   connect( &writeNotifier, &QSocketNotifier::activated, this, &Request::advance );
-   timer.setSingleShot( true );
-   timer.setTimerType( Qt::PreciseTimer );
-   connect( &timer, &QTimer::timeout, this, &Request::advance );
+   const auto ready = &QSocketNotifier::activated;
+   connect( &reader, ready, this, &TaskRunner::advance );
+   connect( &writer, ready, this, &TaskRunner::advance );
+   timeout.setSingleShot( true );
+   timeout.setTimerType( Qt::PreciseTimer );
+   connect( &timeout, &QTimer::timeout, this, &TaskRunner::advance );
 
    // Let the caller connect both signals before the first poll.
-   QTimer::singleShot( 0, this, &Request::advance );
+   QTimer::singleShot( 0, this, &TaskRunner::advance );
 }
 
-void Request::advance()
+void TaskRunner::advance()
 {
-   if( !task ) {
-      return;
-   }
-
-   // Stop all callbacks before a poll can enter a nested event loop or change the socket.
-   timer.stop();
-   readNotifier.setEnabled( false );
-   writeNotifier.setEnabled( false );
+   // Stop all callbacks before a poll can enter a nested event loop
+   // or change the socket.
+   reader.setEnabled( false );
+   writer.setEnabled( false );
+   timeout.stop();
 
    std::optional< int > answer;
-   QString message;
+   QString error;
    try {
-      const auto step = pollTask();
-      if( step.yielded() ) {
-         // Queue one more turn only while this request is alive.
-         QTimer::singleShot( 0, this, &Request::advance );
+      // Socket readiness can beat the timer, and a poll can run past
+      // the deadline. Keep the runner alive throughout the poll.
+      check_deadline( deadline );
+      const auto step = task->poll( tao::pq::stop_on_yield );
+      check_deadline( deadline );
+      if( step.waiting() ) {
+         waitFor( task->interest() );
          return;
       }
-      if( step.waiting() ) {
-         waitForSocket();
+      if( step.yielded() ) {
+         // Restarting timeout at 0ms can resume in the same dispatch.
+         QTimer::singleShot( 0, this, &TaskRunner::advance );
          return;
       }
       answer = step.value();
    }
    catch( const tao::pq::sql_error& e ) {
-      message = QStringLiteral( "SQLSTATE %1: " ).arg( QString::fromStdString( e.sqlstate ) ) + QString::fromUtf8( e.what() );
+      error = QStringLiteral( "SQLSTATE %1: %2" )
+                 .arg( QString::fromStdString( e.sqlstate ),
+                       QString::fromUtf8( e.what() ) );
    }
    catch( const std::exception& e ) {
-      message = QString::fromUtf8( e.what() );
+      error = QString::fromUtf8( e.what() );
    }
    catch( ... ) {
-      message = QStringLiteral( "Unknown task failure" );
+      error = QStringLiteral( "Unknown task error" );
    }
 
-   // A connected slot can run immediately, so release the task before signaling.
+   // A connected slot can run immediately, so release the task first.
    task.reset();
    if( answer ) {
       emit finished( *answer );
    }
    else {
-      emit failed( message );
+      emit failed( error );
    }
 }
 
-auto Request::pollTask() -> tao::pq::task_step< int >
+void TaskRunner::waitFor( const tao::pq::socket_interest interest )
 {
-   // Socket readiness can beat the timer, and a poll can run past the deadline.
-   check_deadline( deadline );
-   const auto result = task->poll( tao::pq::stop_on_yield );
-   check_deadline( deadline );
-   return result;
-}
+   // Check the socket and both directions after each pending poll.
+   reader.setSocket( interest.socket );
+   writer.setSocket( interest.socket );
+   reader.setEnabled( interest.read );
+   writer.setEnabled( interest.write );
 
-void Request::waitForSocket()
-{
-   // Each I/O wait can request a different socket or direction.
-   const auto interest = task->interest();
-   readNotifier.setSocket( interest.socket );
-   writeNotifier.setSocket( interest.socket );
-   readNotifier.setEnabled( interest.read );
-   writeNotifier.setEnabled( interest.write );
-
-   // Keep the original deadline across all waits, rounding up to Qt's milliseconds.
-   using namespace std::chrono;
-   const auto remaining = ceil< milliseconds >( deadline - clock_type::now() );
-   timer.start( std::max( remaining, milliseconds::zero() ) );
+   // Keep the original deadline across waits. Round up to milliseconds.
+   using namespace std::chrono_literals;
+   const auto remaining = std::chrono::ceil< std::chrono::milliseconds >(
+      deadline - clock_type::now() );
+   timeout.start( std::max( 0ms, remaining ) );
 }

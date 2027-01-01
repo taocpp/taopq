@@ -183,12 +183,12 @@ call the [framework CI script](../.github/scripts/test-framework.sh) with
 mode under `build/<source-dir>` against the installation in
 `$RUNNER_TEMP/taopq`. Pass the project's executable name explicitly.
 
-- Use `database` for all examples, the task driver tests and the Qt reuse test.
+- Use `database` for all examples, the task driver tests and the Qt query tests.
   This mode runs the executable through the [guarded launcher](../test/run_example.cmake).
 - Use `standalone` only for tests that need no database, such as the
   Boost.Asio, GLib, libevent and libuv socket tests.
 
-The execution timeout defaults to 30 seconds. Allow `45s` for Qt reuse.
+The execution timeout defaults to 30 seconds. Allow `45s` for each Qt query test.
 
 After the guarded run, the script runs each `integration/` executable again
 with `TAOPQ_CONNECTION_STRING=invalid_connection_option=1` for that process
@@ -240,7 +240,8 @@ against each example's `request.hpp`. The shared test passes `time_point::min()`
 to `run()` and checks that expiry prevents the first poll.
 The [Qt test](../test/framework/qt_task/task.cpp)
 uses the same [database operations](../test/framework/task_queries.hpp) and
-checks the completion signals and destruction of a pending request by its parent.
+checks the completion signals and destruction of a pending runner by its parent.
+It also yields between connecting and submitting a query to exercise session ownership across turns.
 Each test [checks progress between dispatches](../test/framework/task_queries.hpp)
 across two consecutive yields, an advisory-lock wait and another yield.
 Checking only the final answer would also pass if the driver consumed yields inline.
@@ -320,32 +321,23 @@ the idle and timer callbacks to check deadlines without sleeping.
   and socket watch alternate. For abandonment, drain close callbacks
   before releasing the request and check the connection afterward.
 
-The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
-directly from both completion slots. Queued delivery would hide a reset
-that happens after signal emission. To run it locally, use the same
-installation prefix and dedicated test database as the
-[Qt example](../doc/Integrations.md#qt).
+The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `SumQuery`
+with different operands directly from both completion slots. Queued delivery
+would hide a reset that happens after signal emission.
+The [failure test](../test/framework/qt/failures.cpp) checks SQLSTATE `22003`
+by overflowing an integer sum on PostgreSQL. A silent loopback server checks
+that destroying the parent closes a pending connection without a signal
+and that the ten-second deadline reports one failure.
+
+Build the query tests with Qt Network in addition to the
+[Qt example prerequisites](../doc/Integrations.md#qt).
+Use the same installation prefix and dedicated test database.
 
 ```sh
-cmake -S test/framework/qt -B build/framework-qt \
-  -DCMAKE_PREFIX_PATH="$HOME/.local"
-cmake --build build/framework-qt
-cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" -P test/run_example.cmake
-```
-
-The [single-file Qt tests](../test/framework/qt_clean/CMakeLists.txt) run
-the same reuse and task checks against `SumQuery` and `TaskRunner`.
-The test headers rename each example's `main()` so the driver can supply its own.
-The [failure test](../test/framework/qt_clean/failures.cpp) also needs Qt Network.
-It checks SQLSTATE `22003` by overflowing an integer sum on PostgreSQL.
-A silent loopback server checks that destroying the parent closes a pending
-connection without a signal and that the ten-second deadline reports one failure.
-
-```sh
-dir=build/framework-qt-clean
-cmake -S test/framework/qt_clean -B "$dir" -DCMAKE_PREFIX_PATH="$HOME/.local"
+dir=build/framework-qt
+cmake -S test/framework/qt -B "$dir" -DCMAKE_PREFIX_PATH="$HOME/.local"
 cmake --build "$dir"
-for target in qt_clean_reuse qt_clean_failures qt_task_clean_test; do
+for target in qt_reuse qt_failures; do
   QT_FATAL_WARNINGS=1 cmake -DEXAMPLE="$PWD/$dir/$target" \
     -P test/run_example.cmake
 done

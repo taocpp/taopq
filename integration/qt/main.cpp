@@ -13,21 +13,26 @@
 auto main( int argc, char* argv[] ) -> int
 {
    QCoreApplication app( argc, argv );
-   Query query;
+   SumQuery query;
 
-   QObject::connect( &query, &Query::finished, &app, []( const int answer ) {
+   QObject::connect( &query, &SumQuery::finished, &app, []( int answer ) {
+      if( answer != 42 ) {
+         std::cerr << "Expected 42, got " << answer << '\n';
+         QCoreApplication::exit( EXIT_FAILURE );
+         return;
+      }
       std::cout << answer << '\n';
-      QCoreApplication::exit( ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE );
+      QCoreApplication::quit();
    } );
-   QObject::connect( &query, &Query::failed, &app, []( const QString& message ) {
-      std::cerr << message.toStdString() << '\n';
+   QObject::connect( &query, &SumQuery::failed, &app, []( const QString& e ) {
+      std::cerr << e.toStdString() << '\n';
       QCoreApplication::exit( EXIT_FAILURE );
    } );
 
-   // Start inside the event loop so even immediate failures can exit it.
+   // Even an immediate connection failure needs a running event loop.
    QTimer::singleShot( 0, &query, [ &query ] {
       const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
-      query.start( info ? info : "" );
+      query.start( info ? info : "", 19, 23 );
    } );
    return app.exec();
 }

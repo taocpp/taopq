@@ -177,6 +177,8 @@ jobs:
 
     - name: Build and run the standalone Qt example
       if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/qt qt_example database
 
@@ -186,20 +188,6 @@ jobs:
         QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/qt_task qt_task database
-
-    - name: Build and run the alternative Qt example
-      if: matrix.integrations
-      env:
-        QT_FATAL_WARNINGS: 1
-      timeout-minutes: 5
-      run: .github/scripts/test-framework.sh integration/qt_clean qt_clean database
-
-    - name: Build and run the alternative Qt task example
-      if: matrix.integrations
-      env:
-        QT_FATAL_WARNINGS: 1
-      timeout-minutes: 5
-      run: .github/scripts/test-framework.sh integration/qt_task_clean qt_task_clean database
 
     - name: Test Boost.Asio socket waits
       if: matrix.integrations
@@ -264,8 +252,17 @@ jobs:
 
     - name: Test Qt query reuse from completion slots
       if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/qt qt_reuse database 45s
+
+    - name: Test Qt query errors, deadlines and parent destruction
+      if: matrix.integrations
+      env:
+        QT_FATAL_WARNINGS: 1
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/qt qt_failures database 45s
 
     - name: Test Qt task errors and deadline cleanup
       if: matrix.integrations
@@ -273,16 +270,6 @@ jobs:
         QT_FATAL_WARNINGS: 1
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/qt_task qt_task_test database
-
-    - name: Test the single-file Qt examples for reuse, yields and cleanup
-      if: matrix.integrations
-      env:
-        QT_FATAL_WARNINGS: 1
-      timeout-minutes: 5
-      run: |
-        .github/scripts/test-framework.sh test/framework/qt_clean qt_clean_reuse database 45s
-        .github/scripts/test-framework.sh test/framework/qt_clean qt_clean_failures database 45s
-        .github/scripts/test-framework.sh test/framework/qt_clean qt_task_clean_test database
 
   minimum-cmake:
     runs-on: ubuntu-24.04

@@ -12,28 +12,30 @@
 
 namespace
 {
-   // The example quits after one query. Reuse the same Query from both
+   // The example quits after one query. Reuse the same SumQuery from both
    // completion slots to check that it resets before emitting either signal.
    void run()
    {
       const auto info = tao::pq::internal::test_database();
-      Query query;
+      SumQuery query;
       int successes = 0;
       bool saw_failure = false;
 
       // Complete twice, fail with invalid settings, then recover with a final success.
       const auto finished = [ & ]( const int answer ) {
-         TEST_ASSERT( answer == 42 );
          ++successes;
          switch( successes ) {
             case 1:
-               query.start( info.c_str() );
+               TEST_ASSERT( answer == 42 );
+               query.start( info.c_str(), 17, -17 );
                break;
             case 2:
-               query.start( "invalid_reuse_option=1" );
+               TEST_ASSERT( answer == 0 );
+               query.start( "invalid_reuse_option=1", 1, 2 );
                break;
             case 3:
                TEST_ASSERT( saw_failure );
+               TEST_ASSERT( answer == -1 );
                QCoreApplication::quit();
                break;
             default:
@@ -45,20 +47,20 @@ namespace
          TEST_ASSERT( ( successes == 2 ) && !saw_failure );
          TEST_ASSERT( message.contains( "invalid_reuse_option" ) );
          saw_failure = true;
-         query.start( info.c_str() );
+         query.start( info.c_str(), 5, -6 );
       };
 
       // Restart before the signal returns. A queued connection would hide
       // cleanup that incorrectly runs after the signal.
-      QObject::connect( &query, &Query::finished, &query, finished, Qt::DirectConnection );
-      QObject::connect( &query, &Query::failed, &query, failed, Qt::DirectConnection );
+      QObject::connect( &query, &SumQuery::finished, &query, finished, Qt::DirectConnection );
+      QObject::connect( &query, &SumQuery::failed, &query, failed, Qt::DirectConnection );
 
       // A missed restart leaves no live query timer to wake the loop.
       QTimer::singleShot( 35'000, &query, [] { TEST_FAILED; } );
       QTimer::singleShot( 0, &query, [ & ] {
-         query.start( info.c_str() );
+         query.start( info.c_str(), 19, 23 );
          // An active query must ignore another start, even with invalid settings.
-         query.start( "unexpected_second_start=1" );
+         query.start( "unexpected_second_start=1", 0, 0 );
       } );
 
       TEST_ASSERT( QCoreApplication::exec() == 0 );
