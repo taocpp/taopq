@@ -589,6 +589,8 @@ namespace
 
       source = retained;
       TEST_ASSERT( source.as< int >() == 42 );
+      TEST_ASSERT( it == copy.begin() );
+      TEST_ASSERT( ( copy.end() - it ) == 2 );
       check_views();
    }
 

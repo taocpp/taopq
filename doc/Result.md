@@ -285,7 +285,7 @@ current = connection->execute( "SELECT $1", "Grace" );
 const auto name = field.view();  // "Ada", kept alive by previous.
 ```
 
-When reading or converting a result, keep the object you call the method on alive and unchanged throughout the call, including during callbacks and custom conversions.
+When calling a read or conversion method on a `result`, keep that `result` object alive and unchanged throughout the call, including during callbacks and custom conversions.
 
 ### Copying rows and fields
 

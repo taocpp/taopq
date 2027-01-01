@@ -801,8 +801,12 @@ If a PostgreSQL type uses one of these delimiters, use a custom conversion for t
 
 The concrete result iterator types and the return type of `rows.iter<T>()` for lvalue results have changed.
 Use `result::const_iterator`, `result::const_reverse_iterator` or `auto` for result iterators.
-If you used `view.base().base()` to recover the original `result`, retain a copy of `rows` instead.
 The [typed view](Result.md#typed-iteration) now borrows the shared data. Keep the view itself alive and unchanged for its iterators.
+
+> [!WARNING]
+> `const auto& base = rows.iter< int >().base().base();` still compiles, but `base` now refers to the shared data. Previously it referred to `rows` itself.
+> Reassigning `rows` leaves `base` dangling if it releases the last owner of the old data.
+> Use `const auto saved = rows;` to [retain the original data](Result.md#copies-moves-and-assignment), or use `rows` directly to access the replacement.
 
 For query results and blocking COPY readers, replace `iter<T, U, ...>()` with [`iter<std::tuple<T, U, ...>>()`](Result.md#typed-iteration).
 If you forward a parameter pack, preserve the single-type case. `iter<T>()` yields `T` and `iter<std::tuple<T>>()` yields a one-element tuple.
