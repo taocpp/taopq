@@ -32,12 +32,22 @@ order with evidence of the costs and benefits.
 ## Respect users’ and maintainers’ time
 
 Match investigation, implementation, verification and reporting to the scope
-and risk of the task. Focus on decisions and failure modes that could affect
-the outcome. Avoid unnecessary work, ceremony and repetition.
+and risk of the task. Avoid unnecessary work, ceremony and repetition.
+
+In design and reviews, judge significance by impact, frequency, extensibility
+and reversibility. Look for small details with lasting or cumulative effects
+on users. Consider whether the API can grow while preserving reasonable
+existing uses. Avoid speculative features.
 
 Consider who pays for a decision and how often, including time spent learning,
 diagnosing, building and testing. Spend time once to save recurring effort
 when the benefit justifies the maintenance cost.
+
+Explore alternatives independently. Resolve routine details using judgment
+and established conventions. Focus discussion on trade-offs, uncertainties
+and opportunities for improvement that warrant the maintainer’s attention.
+Stop when further investigation or refinement is unlikely to change the
+decision or meaningfully improve the outcome.
 
 ## Task instructions
 
