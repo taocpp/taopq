@@ -26,6 +26,18 @@ namespace
       *static_cast< short* >( data ) = events;
    }
 
+   void check_expired_entry( event_base* base )
+   {
+      socket_wait wait{ base, clock_type::time_point::min() };
+      try {
+         (void)wait.resume( 0 );
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
+      }
+   }
+
    void check_readiness( event_base* base, const int socket, const int peer )
    {
       socket_wait wait{ base, clock_type::now() + 5s };
@@ -34,7 +46,7 @@ namespace
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
       TEST_ASSERT( events == EV_WRITE );
       TEST_ASSERT( event_base_loop( base, EVLOOP_NONBLOCK ) == 1 );
-      wait.resume();
+      TEST_ASSERT( wait.resume( events ) );
 
       // Only writing is possible, but both directions must be registered.
       events = 0;
@@ -42,7 +54,7 @@ namespace
       TEST_ASSERT( event_get_events( wait.handle.get() ) == ( EV_READ | EV_WRITE ) );
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
       TEST_ASSERT( events == EV_WRITE );
-      wait.resume();
+      TEST_ASSERT( wait.resume( events ) );
 
       TEST_ASSERT( write( peer, "x", 1 ) == 1 );
       for( int i = 0; i < 2; ++i ) {
@@ -50,17 +62,25 @@ namespace
          wait.watch( { socket, true, false }, record, &events );
          TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
          TEST_ASSERT( events == EV_READ );
-         wait.resume();
+         TEST_ASSERT( wait.resume( events ) );
       }
 
       events = 0;
       wait.watch( { peer, true, false }, record, &events );
       TEST_ASSERT( event_base_loop( base, EVLOOP_NONBLOCK ) == 0 );
       TEST_ASSERT( events == 0 );
+
+      // Force a timeout while the peer is still silent and the deadline is in the future.
+      event_active( wait.handle.get(), EV_TIMEOUT, 0 );
+      TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
+      TEST_ASSERT( events == EV_TIMEOUT );
+      TEST_ASSERT( !wait.resume( events ) );
+      TEST_ASSERT( event_pending( wait.handle.get(), EV_READ, nullptr ) );
+
       TEST_ASSERT( write( socket, "y", 1 ) == 1 );
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
       TEST_ASSERT( events == EV_READ );
-      wait.resume();
+      TEST_ASSERT( wait.resume( events ) );
 
       char byte;
       TEST_ASSERT( ( read( socket, &byte, 1 ) == 1 ) && ( byte == 'x' ) );
@@ -75,15 +95,16 @@ namespace
       wait.watch( { socket, false, true }, record, &events );
       TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
       TEST_ASSERT( events == EV_WRITE );
-      wait.resume();
+      TEST_ASSERT( wait.resume( events ) );
 
       // Rearm on the silent socket without starting a fresh timeout.
       wait.watch( { socket, true, false }, record, &events );
       TEST_ASSERT( wait.deadline == deadline );
-      TEST_ASSERT( event_base_dispatch( base ) >= 0 );
-      TEST_ASSERT( events == EV_TIMEOUT );
       try {
-         wait.resume();
+         do {
+            TEST_ASSERT( event_base_loop( base, EVLOOP_ONCE ) == 0 );
+            TEST_ASSERT( events == EV_TIMEOUT );
+         } while( !wait.resume( events ) );
          TEST_FAILED;
       }
       catch( const std::runtime_error& e ) {
@@ -110,6 +131,7 @@ namespace
    {
       const std::unique_ptr< event_base, decltype( &event_base_free ) > base( event_base_new(), event_base_free );
       TEST_ASSERT( base );
+      check_expired_entry( base.get() );
       int sockets[ 2 ];
       TEST_ASSERT( socketpair( AF_UNIX, SOCK_STREAM, 0, sockets ) == 0 );
       const auto [ socket, peer ] = sockets;

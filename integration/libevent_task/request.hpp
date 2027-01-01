@@ -9,6 +9,7 @@
 #include <exception>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include <event2/event.h>
 
@@ -20,65 +21,71 @@ namespace
 
    auto check_deadline( const clock_type::time_point deadline ) -> clock_type::duration
    {
-      const auto remaining = deadline - clock_type::now();
-      if( remaining <= clock_type::duration::zero() ) {
+      const auto now = clock_type::now();
+      if( now >= deadline ) {
          throw std::runtime_error( "operation deadline expired" );
       }
-      return remaining;
+      return deadline - now;
    }
 
    struct request
    {
-      tao::pq::task< int >& op;
+      tao::pq::task< int > op;
       clock_type::time_point deadline;
       event_base* base;
       std::unique_ptr< event, decltype( &event_free ) > handle{ nullptr, event_free };
       std::exception_ptr error{};
       int answer = 0;
 
-      static void on_ready( evutil_socket_t, short, void* data ) noexcept
+      static void on_ready( const evutil_socket_t fd, const short events, void* data ) noexcept
       {
-         static_cast< request* >( data )->advance();
+         // A yield timer also reports EV_TIMEOUT, with no socket.
+         const bool socket_timeout = ( fd != -1 ) && ( events == EV_TIMEOUT );
+         static_cast< request* >( data )->advance( socket_timeout );
       }
 
-      void schedule( event* next, const timeval& timeout )
+      void schedule( const clock_type::duration delay ) const
       {
-         handle.reset( next );
          if( !handle ) {
             throw std::runtime_error( "event_new() failed" );
          }
+         using namespace std::chrono;
+         const auto remaining = ceil< microseconds >( delay );
+         const auto whole = duration_cast< seconds >( remaining );
+         const timeval timeout{ whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
          if( event_add( handle.get(), &timeout ) != 0 ) {
             throw std::runtime_error( "event_add() failed" );
          }
       }
 
-      void advance() noexcept
+      void advance( const bool socket_timeout = false ) noexcept
       {
-         // Release the one-shot event before polling can change the socket.
-         handle.reset();
          try {
+            if( socket_timeout ) {
+               // Libevent's cached time can expire the wait before our deadline.
+               schedule( check_deadline( deadline ) );
+               return;
+            }
+
+            // Release the one-shot event before polling can change the socket.
+            handle.reset();
             check_deadline( deadline );
             const auto step = op.poll( tao::pq::stop_on_yield );
-            check_deadline( deadline );
+            const auto remaining = check_deadline( deadline );
             if( step.completed() ) {
                answer = step.value();
                return;
             }
             if( step.yielded() ) {
-               // A zero timeout schedules another turn without a socket.
-               schedule( evtimer_new( base, on_ready, this ), timeval{} );
+               handle.reset( evtimer_new( base, on_ready, this ) );
+               schedule( clock_type::duration::zero() );
                return;
             }
 
             const auto interest = op.interest();
             const short events = ( interest.read ? EV_READ : 0 ) | ( interest.write ? EV_WRITE : 0 );
-
-            // event_add() takes a relative timeout. Keep the original deadline.
-            using namespace std::chrono;
-            const auto remaining = ceil< microseconds >( check_deadline( deadline ) );
-            const auto whole = duration_cast< seconds >( remaining );
-            const timeval timeout{ whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
-            schedule( event_new( base, interest.socket, events, on_ready, this ), timeout );
+            handle.reset( event_new( base, interest.socket, events, on_ready, this ) );
+            schedule( remaining );
          }
          catch( ... ) {
             error = std::current_exception();
@@ -93,7 +100,7 @@ namespace
          throw std::runtime_error( "event_base_new() failed" );
       }
 
-      request state{ op, deadline, base.get() };
+      request state{ std::move( op ), deadline, base.get() };
       state.advance();
       // The private loop returns when no callback schedules another event.
       if( event_base_dispatch( base.get() ) < 0 ) {

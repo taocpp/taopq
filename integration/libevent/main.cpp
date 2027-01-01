@@ -33,14 +33,16 @@ namespace
       {
          wait.watch(
             interest,
-            []( evutil_socket_t, short, void* data ) noexcept { static_cast< request* >( data )->advance(); },
+            []( evutil_socket_t, const short events, void* data ) noexcept { static_cast< request* >( data )->advance( events ); },
             this );
       }
 
-      void advance() noexcept
+      void advance( const short events = 0 ) noexcept
       {
          try {
-            wait.resume();
+            if( !wait.resume( events ) ) {
+               return;
+            }
 
             // Finish connecting and submit the statement once.
             if( !query ) {

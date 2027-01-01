@@ -282,11 +282,20 @@ For GLib, run both tests with `G_DEBUG=fatal-warnings` on a private
   the request closes the connection only when it owns a pending query.
 
 For libevent, install `libevent-dev` on the marked Linux runner and use
-`libevent_core` through pkg-config. Check that a one-shot wait leaves the
-private event base empty before rearming. Switch descriptors with unread
-data on the old socket and preserve the original deadline across waits.
-Destroy a pending wait, then make its socket readable and verify that no
-callback runs.
+`libevent_core` through pkg-config. In both tests, check expiry at
+`time_point::min()` and use `event_active()` to deliver an early
+`EV_TIMEOUT` without waiting for the clock.
+
+- In the [socket test](../test/framework/libevent/wait.cpp), check that a
+  one-shot wait leaves the private event base empty before rearming.
+  Switch descriptors with unread data on the old socket. After an early
+  timeout, verify that the same wait still reports a read. Destroy a
+  pending wait, then make its socket readable and verify that no callback runs.
+- In the [task test](../test/framework/libevent_task/turns.hpp), hold back
+  the query result with an advisory lock. Remove the event before activating
+  it so server messages cannot add read readiness. Verify that the timeout
+  causes no input read and that the rearmed socket and directions match the
+  task's interest. Release the lock and let the query finish.
 
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset

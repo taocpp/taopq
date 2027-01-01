@@ -25,28 +25,37 @@ namespace
 
       auto check_deadline() const -> clock_type::duration
       {
-         const auto remaining = deadline - clock_type::now();
-         if( remaining <= clock_type::duration::zero() ) {
+         const auto now = clock_type::now();
+         if( now >= deadline ) {
             throw std::runtime_error( "operation deadline expired" );
          }
-         return remaining;
+         return deadline - now;
       }
 
-      auto timeout() const -> timeval
+      void arm() const
       {
          using namespace std::chrono;
 
          // event_add() takes a relative timeout. Keep the original deadline.
          const auto remaining = ceil< microseconds >( check_deadline() );
          const auto whole = duration_cast< seconds >( remaining );
-         return { whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
+         const timeval timeout{ whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
+         if( event_add( handle.get(), &timeout ) != 0 ) {
+            throw std::runtime_error( "event_add() failed" );
+         }
       }
 
-      void resume()
+      [[nodiscard]] auto resume( const short events ) -> bool
       {
+         if( events == EV_TIMEOUT ) {
+            // An early timeout gives us no socket readiness. Repeat the same wait.
+            arm();
+            return false;
+         }
          handle.reset();
          // Readiness and timeout can coincide. Check the clock on every wakeup.
          check_deadline();
+         return true;
       }
 
       void watch( const tao::pq::socket_interest interest, const event_callback_fn callback, void* data )
@@ -58,10 +67,7 @@ namespace
             throw std::runtime_error( "event_new() failed" );
          }
 
-         const auto tv = timeout();
-         if( event_add( handle.get(), &tv ) != 0 ) {
-            throw std::runtime_error( "event_add() failed" );
-         }
+         arm();
       }
    };
 }  // namespace

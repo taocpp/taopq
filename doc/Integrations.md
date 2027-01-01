@@ -300,12 +300,14 @@ cmake -DEXAMPLE="$PWD/build/libevent/libevent_example" -P test/run_example.cmake
 
 [Each wait](../integration/libevent/wait.hpp) registers a [one-shot event](https://libevent.org/libevent-book/Ref4_event.html) for the current socket and directions.
 Without `EV_PERSIST`, libevent stops watching before the callback runs.
-[`request::advance()`](../integration/libevent/main.cpp) frees the event, checks the deadline and polls again.
+On socket readiness, [`request::advance()`](../integration/libevent/main.cpp) frees the event, checks the deadline and polls again.
 If either attempt needs I/O, `request::watch()` registers a fresh event with the same callback, even if the socket and flags are unchanged.
 
 `run()` sets one absolute deadline on the steady clock before starting the connection.
-For each wait, `socket_wait::timeout()` rounds the remaining time up to microseconds and converts it to the relative `timeval` that `event_add()` expects.
+For each wait, `socket_wait::arm()` rounds the remaining time up to microseconds and converts it to the relative `timeval` that `event_add()` expects.
 The callback checks that deadline even on socket readiness because readiness and expiry can coincide.
+Libevent [caches the time](https://libevent.org/libevent-book/Ref3_eventloop.html) while running callbacks, so a socket timeout can arrive before the steady-clock deadline.
+If the callback receives only `EV_TIMEOUT` and time remains, it rearms the same event without polling.
 
 The example uses a private `event_base`. Once the request stops scheduling waits, `event_base_dispatch()` returns and `run()` can read the answer or rethrow the saved exception.
 In a shared loop, deliver completion from the callback and keep the request at a stable address until completion or abandonment.
@@ -324,12 +326,15 @@ cmake -DEXAMPLE="$PWD/build/libevent_task/libevent_task" \
 ```
 
 In [main.cpp](../integration/libevent_task/main.cpp), `query()` awaits both database operations.
-[`run()`](../integration/libevent_task/request.hpp) polls the task before entering the private event loop.
-On a [yield](#driving-a-task), `advance()` schedules a one-shot timer with a zero timeout.
+The [request](../integration/libevent_task/request.hpp) owns the task. `run()` polls it before entering the private event loop.
+If the task already requested I/O, [wait for readiness](Event-Loop.md#attempt-lifetime) and remove its watch before calling `run()`.
+On a [yield](#driving-a-task), `advance()` schedules a one-shot timer with a zero timeout and no socket to resume the task.
 For I/O it arms a one-shot event for the current socket with the time left until the original deadline.
+As in the [attempt example](#libevent), an early socket timeout rearms the event without polling.
 
 The callback frees the old event before polling again. On completion or failure it schedules no further event, so dispatch returns and `run()` returns the answer or rethrows.
-In a shared loop, keep the request at a stable address and remove its event before destroying a pending task.
+In a shared loop, keep the request at a stable address while its event is pending or its callback is running.
+Destroying the request frees its event before abandoning the task.
 
 ## libuv
 
