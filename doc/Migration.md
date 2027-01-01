@@ -612,6 +612,9 @@ Skip this section if you are upgrading directly from beta.3. These changes affec
 
 Call [`poll()`](Event-Loop.md#polling-an-attempt) on a non-const lvalue when polling an attempt, COPY handle or task.
 The same rule applies to [`query_stream::poll_next()`](Event-Loop.md#streaming-a-query).
+For [nonblocking COPY](Nonblocking-COPY.md#operations), `try_get_row()`, `try_drain()`, `try_commit()` and `try_abort()` now require a non-const lvalue just like `try_get_raw_data()`.
+For example, replace `std::move( writer ).try_commit()` with `writer.try_commit()`.
+
 Replace `c.execute_start( sql ).poll()` with `auto op = c.execute_start( sql );` followed by `auto value = op.poll();`.
 Keep the handle for the next poll if the operation is pending.
 

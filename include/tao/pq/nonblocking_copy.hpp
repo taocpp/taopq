@@ -65,14 +65,14 @@ namespace tao::pq
       [[nodiscard]] auto poll() & -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
-      [[nodiscard]] auto try_get_row() -> copy_read_status;
+      [[nodiscard]] auto try_get_row() & -> copy_read_status;
       [[nodiscard]] auto try_get_raw_data() & -> std::optional< std::string_view >;
       [[nodiscard]] auto parse_row() -> bool;
       [[nodiscard]] auto has_row() const noexcept -> bool;
       [[nodiscard]] auto row() const& -> table_row;
       auto row() const&& -> table_row = delete;
 
-      [[nodiscard]] auto try_drain() -> bool;
+      [[nodiscard]] auto try_drain() & -> bool;
 
       [[nodiscard]] auto co_ready() & noexcept
       {
@@ -135,8 +135,8 @@ namespace tao::pq
       }
 
       void insert_raw( binary_view data );
-      [[nodiscard]] auto try_commit() -> std::optional< std::size_t >;
-      [[nodiscard]] auto try_abort() -> bool;
+      [[nodiscard]] auto try_commit() & -> std::optional< std::size_t >;
+      [[nodiscard]] auto try_abort() & -> bool;
 
       [[nodiscard]] auto co_ready() & noexcept
       {

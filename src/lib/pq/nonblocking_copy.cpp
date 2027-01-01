@@ -481,7 +481,7 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).poll();
    }
 
-   auto nonblocking_table_reader::try_get_row() -> copy_read_status
+   auto nonblocking_table_reader::try_get_row() & -> copy_read_status
    {
       auto& op = internal::copy_operation::get( m_operation );
       const auto data = op.read( internal::copy_read_mode::typed );
@@ -500,7 +500,7 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).read( internal::copy_read_mode::raw );
    }
 
-   auto nonblocking_table_reader::try_drain() -> bool
+   auto nonblocking_table_reader::try_drain() & -> bool
    {
       return internal::copy_operation::get( m_operation ).read( internal::copy_read_mode::drain ).has_value();
    }
@@ -537,12 +537,12 @@ namespace tao::pq
       insert_raw( internal::copy_input_view( data ) );
    }
 
-   auto nonblocking_table_writer::try_commit() -> std::optional< std::size_t >
+   auto nonblocking_table_writer::try_commit() & -> std::optional< std::size_t >
    {
       return internal::copy_operation::get( m_operation ).end_write( false );
    }
 
-   auto nonblocking_table_writer::try_abort() -> bool
+   auto nonblocking_table_writer::try_abort() & -> bool
    {
       return internal::copy_operation::get( m_operation ).end_write( true ).has_value();
    }

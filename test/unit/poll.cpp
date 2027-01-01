@@ -52,6 +52,17 @@ namespace
 
    static_assert( can_poll_next< tao::pq::query_stream& > && !can_poll_next< tao::pq::query_stream > );
 
+   template< typename Handle, auto Step >
+   concept lvalue_step = std::is_invocable_v< decltype( Step ), Handle& > && !std::is_invocable_v< decltype( Step ), Handle&& >;
+
+   using reader = tao::pq::nonblocking_table_reader;
+   using writer = tao::pq::nonblocking_table_writer;
+   static_assert( lvalue_step< reader, &reader::try_get_row > );
+   static_assert( lvalue_step< reader, &reader::try_get_raw_data > );
+   static_assert( lvalue_step< reader, &reader::try_drain > );
+   static_assert( lvalue_step< writer, &writer::try_commit > );
+   static_assert( lvalue_step< writer, &writer::try_abort > );
+
    static_assert( std::is_same_v< tao::pq::poll::callback, tao::pq::poll::status( tao::pq::socket_interest, std::optional< milliseconds > ) > );
 
    constexpr steady_clock::time_point epoch{};

@@ -13,6 +13,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_star
 
 See the [transfer lifecycle](Bulk-Transfer.md#transfer-lifecycle) for completion and transaction boundaries. Check the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 For a current transaction `tr`, `table_reader::start(tr, statement)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
+Keep the reader or writer in a named variable. Both `poll()` and the COPY `try_*()` methods require a non-const lvalue.
 For manual polling, call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
 After progress, try the next step before waiting again. After startup, `columns() const` returns `std::size_t`.
 
@@ -33,7 +34,7 @@ Use `poll()` only for startup and writer progress. Once draining, committing or 
 | Reader method | Pending | Progress or completion |
 |---|---|---|
 | [`try_get_row()`](#reading-without-waiting) | `copy_read_status::pending` | `row` delivers a row. `done` confirms completion. |
-| [`try_get_raw_data() &`](#reading-without-waiting) | `std::nullopt` | A nonempty view borrows a chunk. An engaged optional with an empty view confirms completion. |
+| [`try_get_raw_data()`](#reading-without-waiting) | `std::nullopt` | A nonempty view borrows a chunk. An engaged optional with an empty view confirms completion. |
 | [`try_drain()`](#reading-without-waiting) | `false` | `true` after discarding all remaining data and checking the response |
 
 For local reader access use `parse_row() → bool`, `has_row() const noexcept → bool` and `row() const& → table_row`.
@@ -204,8 +205,8 @@ Check deadlines between rows. To limit rows or bytes per turn, use manual [read 
 ## Reading without waiting
 
 ```c++
-[[nodiscard]] auto try_get_row() -> copy_read_status;
-[[nodiscard]] auto try_drain() -> bool;
+[[nodiscard]] auto try_get_row() & -> copy_read_status;
+[[nodiscard]] auto try_drain() & -> bool;
 ```
 
 <details class="custom-block details">
@@ -331,8 +332,8 @@ void insert_raw( binary_view data );
 </details>
 
 ```c++
-[[nodiscard]] auto try_commit() -> std::optional< std::size_t >;
-[[nodiscard]] auto try_abort() -> bool;
+[[nodiscard]] auto try_commit() & -> std::optional< std::size_t >;
+[[nodiscard]] auto try_abort() & -> bool;
 ```
 
 Use the [temporary `users` table](Bulk-Transfer.md#writing-rows) and a current transaction `tr` on the same connection.
