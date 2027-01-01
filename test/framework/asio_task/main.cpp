@@ -34,6 +34,7 @@ using driver = tao::pq::internal::asio_driver;
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <future>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -106,6 +107,13 @@ namespace
 
    using strand_type = net::strand< net::io_context::executor_type >;
 
+   void run_on_two_threads( net::io_context& context )
+   {
+      auto worker = std::async( std::launch::async, [ & ] { context.run(); } );
+      context.run();
+      worker.get();
+   }
+
    void check_associations()
    {
       net::io_context context;
@@ -141,6 +149,22 @@ namespace
       co_return turns;
    }
 
+   auto switch_sockets( const strand_type& strand ) -> task< void >
+   {
+      // Each connection needs a write wait. Keep both open so the sockets differ.
+      TEST_ASSERT( strand.running_in_this_thread() );
+      const auto a = co_await connect( internal::test_database() );
+      TEST_ASSERT( strand.running_in_this_thread() );
+
+      co_await yield();
+      TEST_ASSERT( strand.running_in_this_thread() );
+
+      const auto b = co_await connect( internal::test_database() );
+      TEST_ASSERT( strand.running_in_this_thread() );
+      TEST_ASSERT( a->socket() != b->socket() );
+      TEST_ASSERT( a->is_idle() && b->is_idle() );
+   }
+
    auto sum_rows( connection& c ) -> task< int >
    {
       auto reader = table_reader::start(
@@ -163,6 +187,8 @@ namespace
    {
       int turns = 0;
       TEST_ASSERT( co_await after_yields( strand, turns ) == 2 );
+      co_await switch_sockets( strand );
+      TEST_ASSERT( strand.running_in_this_thread() );
 
       bool ran = false;
       auto op = mark( ran );
@@ -487,26 +513,37 @@ namespace
       TEST_ASSERT( ( partial == 1 ) && c->is_idle() );
    }
 
-   auto finish_copy( nonblocking_table_writer& writer, bool& started ) -> task< std::size_t >
+   auto finish_copy( nonblocking_table_writer& writer ) -> task< std::size_t >
    {
-      started = true;
       co_return co_await writer.co_commit();
    }
 
-   auto wait_for_copy( nonblocking_table_writer& writer, bool& started ) -> net::awaitable< void >
+   auto cancel_copy( nonblocking_table_writer& writer, const strand_type& strand, net::cancellation_signal& signal ) -> task< void >
+   {
+      TEST_ASSERT( strand.running_in_this_thread() );
+      // The strand runs this callback only after the current poll has installed both waits.
+      net::post( strand, [ &writer, &signal ] {
+         const auto interest = writer.interest();
+         TEST_ASSERT( interest.read && interest.write );
+         signal.emit( net::cancellation_type::terminal );
+      } );
+      (void)co_await finish_copy( writer );
+   }
+
+   auto wait_for_copy( nonblocking_table_writer& writer, const strand_type& strand, net::cancellation_signal& signal ) -> net::awaitable< void >
    {
       try {
-         (void)co_await finish_copy( writer, started );
+         co_await cancel_copy( writer, strand, signal );
          TEST_FAILED;
       }
       catch( const wait_error& e ) {
+         TEST_ASSERT( strand.running_in_this_thread() );
          TEST_ASSERT( e.code() == net::error::operation_aborted );
       }
    }
 
    void check_cancel_copy()
    {
-      using namespace std::chrono_literals;
       const auto info = internal::test_database();
       const auto c = connection::create( info );
       const auto other = connection::create( info );
@@ -525,28 +562,21 @@ namespace
       writer.insert( std::string( bytes, 'x' ) );
 
       net::io_context context;
+      const auto strand = net::make_strand( context );
       net::cancellation_signal signal;
-      bool started = false;
       int completions = 0;
       auto done = [ & ]( const std::exception_ptr& error ) {
          TEST_ASSERT( !error );
          ++completions;
       };
-      net::co_spawn( context, wait_for_copy( writer, started ), net::bind_cancellation_slot( signal.slot(), done ) );
-      // The posted poll installs both waits before returning to this thread.
-      while( !started ) {
-         TEST_ASSERT( context.run_one_for( 5s ) == 1 );
-      }
-      const auto interest = writer.interest();
-      TEST_ASSERT( interest.read && interest.write && ( completions == 0 ) );
-      signal.emit( net::cancellation_type::terminal );
-      context.run();
+      net::co_spawn( strand, wait_for_copy( writer, strand, signal ), net::bind_cancellation_slot( signal.slot(), done ) );
+      run_on_two_threads( context );
       TEST_ASSERT( ( completions == 1 ) && c->is_open() );
 
       // Cancellation ends the borrow. Wait for readiness before resuming the commit.
       blocker->rollback();
       internal::wait_for_interest( writer.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
-      TEST_ASSERT( internal::complete_attempt( finish_copy( writer, started ) ) == 2 );
+      TEST_ASSERT( internal::complete_attempt( finish_copy( writer ) ) == 2 );
       TEST_ASSERT( c->is_idle() );
       TEST_ASSERT( c->execute( "SELECT max(length(value)) FROM slow_copy" ).as< std::size_t >() == bytes );
    }
@@ -651,7 +681,7 @@ namespace
       net::io_context context;
       const auto strand = net::make_strand( context );
       auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
-      context.run();
+      run_on_two_threads( context );
       done.get();
       check_already_cancelled();
       check_cancel_before_poll( false );
