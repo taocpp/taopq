@@ -30,7 +30,10 @@ assumptions we can now drop and requirements a simpler design must meet.
 
 ## What to report
 
-- Lead with material findings. Distinguish confirmed defects from
+- Report material findings in order of importance. Group related findings
+  by underlying cause. Omit minor preferences unless their cumulative
+  effect matters.
+- Distinguish confirmed defects from
   ambiguities, documented limitations, optional improvements and unverified
   concerns. Give the location, evidence, impact on callers or maintainers
   and recommended remedy, including uncertainty and trade-offs.
