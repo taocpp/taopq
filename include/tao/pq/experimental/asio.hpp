@@ -41,8 +41,7 @@ namespace tao::pq::internal
 
       static void enqueue( auto& self )
       {
-         const auto executor = asio::get_associated_executor( self );
-         asio::post( executor, std::move( self ) );
+         asio::post( std::move( self ) );
       }
 
       static void wait_either( descriptor& socket, auto& self )
