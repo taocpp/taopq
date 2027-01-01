@@ -438,12 +438,18 @@ On a [yield](#driving-a-task), `QTimer::singleShot( 0, this, &Request::advance )
 If the task needs I/O, `waitForSocket()` enables the requested directions on the current socket and starts the timer for the remaining time.
 On completion or failure, `advance()` releases the task before a connected slot can run.
 
-In a GUI application, give the request a parent on the event-loop thread. Destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
+In a GUI application, give the request a parent on the event-loop thread.
+Between polls, destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
+
+> [!WARNING]
+> Keep `Request` or [`TaskRunner`](#single-file-qt-examples) and its parent alive [throughout each poll](Event-Loop.md#attempt-lifetime).
+> If a task opens a nested event loop, a callback in that loop must defer destruction until `poll()` returns.
+> Stopping the timer and socket notifiers prevents another poll, but the current one still uses the task.
 
 ### Single-file Qt examples
 
 Each project puts the driver and its caller in one source file.
-Call [`SumQuery::start(info)`](../integration/qt_clean/main.cpp) with the connection settings for each run.
+Call [`SumQuery::start(info)`](../integration/qt_clean/main.cpp) to add `19` and `23`, or pass both operands with `start(info, a, b)`.
 It ignores overlapping starts. You can restart from either completion slot.
 An immediate error can emit `failed()` before `start()` returns, so avoid unconditional retries.
 

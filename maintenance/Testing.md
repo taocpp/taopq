@@ -336,12 +336,16 @@ cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" -P test/run_example.cmake
 The [single-file Qt tests](../test/framework/qt_clean/CMakeLists.txt) run
 the same reuse and task checks against `SumQuery` and `TaskRunner`.
 The test headers rename each example's `main()` so the driver can supply its own.
+The [failure test](../test/framework/qt_clean/failures.cpp) also needs Qt Network.
+It checks SQLSTATE `22003` by overflowing an integer sum on PostgreSQL.
+A silent loopback server checks that destroying the parent closes a pending
+connection without a signal and that the ten-second deadline reports one failure.
 
 ```sh
 dir=build/framework-qt-clean
 cmake -S test/framework/qt_clean -B "$dir" -DCMAKE_PREFIX_PATH="$HOME/.local"
 cmake --build "$dir"
-for target in qt_clean_reuse qt_task_clean_test; do
+for target in qt_clean_reuse qt_clean_failures qt_task_clean_test; do
   QT_FATAL_WARNINGS=1 cmake -DEXAMPLE="$PWD/$dir/$target" \
     -P test/run_example.cmake
 done

@@ -281,6 +281,7 @@ jobs:
       timeout-minutes: 5
       run: |
         .github/scripts/test-framework.sh test/framework/qt_clean qt_clean_reuse database 45s
+        .github/scripts/test-framework.sh test/framework/qt_clean qt_clean_failures database 45s
         .github/scripts/test-framework.sh test/framework/qt_clean qt_task_clean_test database
 
   minimum-cmake:

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 project(taopq_qt_clean_tests LANGUAGES CXX)
 
 find_package(taopq CONFIG REQUIRED)
-find_package(Qt6 6.1 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.1 REQUIRED COMPONENTS Core Network)
 
 function(add_qt_test target driver example)
   # Let AUTOMOC scan the example. The test includes it through its driver
@@ -16,4 +16,6 @@ function(add_qt_test target driver example)
 endfunction()
 
 add_qt_test(qt_clean_reuse ../qt/reuse.cpp qt_clean)
+add_qt_test(qt_clean_failures failures.cpp qt_clean)
+target_link_libraries(qt_clean_failures PRIVATE Qt6::Network)
 add_qt_test(qt_task_clean_test ../qt_task/task.cpp qt_task_clean)

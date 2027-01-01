@@ -106,6 +106,7 @@ private:
       QString error;
       try {
          check_deadline( deadline );
+         // Even a nested event loop must keep this runner alive during poll().
          const auto step = task->poll( pq::stop_on_yield );
          check_deadline( deadline );
          if( step.waiting() ) {

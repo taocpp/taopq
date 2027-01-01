@@ -38,12 +38,14 @@ public:
       connect( &timeout, &QTimer::timeout, this, &SumQuery::advance );
    }
 
-   void start( const char* info )
+   void start( const char* info, int a = 19, int b = 23 )
    {
       if( connecting || running ) {
          return;
       }
 
+      left = a;
+      right = b;
       constexpr auto limit = 10s;
       deadline = QDeadlineTimer( limit, Qt::PreciseTimer );
       timeout.start( limit );
@@ -64,6 +66,8 @@ signals:
    void failed( const QString& message );
 
 private:
+   int left = 0;
+   int right = 0;
    QDeadlineTimer deadline;
 
    // Destroy both notifiers before an abandoned attempt closes its socket.
@@ -102,7 +106,7 @@ private:
       checkDeadline();
       // The query attempt keeps the connection alive.
       running.emplace( connection->execute_start(
-         "SELECT $1::integer + $2", 19, 23 ) );
+         "SELECT $1::integer + $2", left, right ) );
       checkDeadline();
       return true;
    }
