@@ -370,6 +370,11 @@ namespace
       TEST_ASSERT( !ran && ( completions == 1 ) );
    }
 
+   auto finish_copy( nonblocking_table_writer& writer ) -> task< std::size_t >
+   {
+      co_return co_await writer.co_commit();
+   }
+
    enum class suspension : unsigned char
    {
       initial,
@@ -378,17 +383,22 @@ namespace
       waiting
    };
 
-   auto suspend( suspension& stage, std::shared_ptr< int > ) -> task< void >
+   auto suspend( suspension& stage, std::shared_ptr< int >, nonblocking_table_writer* writer ) -> task< void >
    {
       stage = suspension::yielded;
       co_await yield();
       stage = suspension::waiting;
-      // The first connection poll always requests a writable socket.
-      (void)co_await connect( internal::test_database() );
+      if( writer ) {
+         (void)co_await finish_copy( *writer );
+      }
+      else {
+         // The first connection poll always requests a writable socket.
+         (void)co_await connect( internal::test_database() );
+      }
       TEST_FAILED;
    }
 
-   auto await_shutdown( suspension& stage, bool& ordered ) -> net::awaitable< void >
+   auto await_shutdown( suspension& stage, bool& ordered, nonblocking_table_writer* writer ) -> net::awaitable< void >
    {
       struct caller_guard
       {
@@ -405,11 +415,11 @@ namespace
       auto owner = std::make_shared< int >( 0 );
       const caller_guard guard{ owner, ordered };
       stage = suspension::queued;
-      co_await suspend( stage, std::move( owner ) );
+      co_await suspend( stage, std::move( owner ), writer );
       TEST_FAILED;
    }
 
-   void check_shutdown( const suspension stop )
+   void check_shutdown( const suspension stop, nonblocking_table_writer* writer = nullptr )
    {
       using namespace std::chrono_literals;
       bool ordered = false;
@@ -418,9 +428,15 @@ namespace
          net::io_context context;
          // Create the reactor first so the strand shuts down before the socket wait.
          net::steady_timer timer( context );
-         net::co_spawn( net::make_strand( context ), await_shutdown( stage, ordered ), []( std::exception_ptr ) { TEST_FAILED; } );
+         net::co_spawn( net::make_strand( context ), await_shutdown( stage, ordered, writer ), []( std::exception_ptr ) { TEST_FAILED; } );
          while( stage != stop ) {
             TEST_ASSERT( context.run_one_for( 5s ) == 1 );
+         }
+         TEST_ASSERT( !ordered );
+         if( writer ) {
+            // The poll that started the commit has returned without dispatching another handler.
+            const auto interest = writer->interest();
+            TEST_ASSERT( interest.read && interest.write );
          }
       }
       TEST_ASSERT( ordered );
@@ -527,11 +543,6 @@ namespace
       TEST_ASSERT( ( partial == 1 ) && c->is_idle() );
    }
 
-   auto finish_copy( nonblocking_table_writer& writer ) -> task< std::size_t >
-   {
-      co_return co_await writer.co_commit();
-   }
-
    auto cancel_copy( nonblocking_table_writer& writer, const strand_type& strand, net::cancellation_signal& signal ) -> task< void >
    {
       TEST_ASSERT( strand.running_in_this_thread() );
@@ -556,7 +567,7 @@ namespace
       }
    }
 
-   void check_cancel_copy()
+   void check_copy( const action finish )
    {
       const auto info = internal::test_database();
       const auto c = connection::create( info );
@@ -575,19 +586,26 @@ namespace
       constexpr std::size_t bytes = 8 * 1024 * 1024;
       writer.insert( std::string( bytes, 'x' ) );
 
-      net::io_context context;
-      const auto strand = net::make_strand( context );
-      net::cancellation_signal signal;
-      int completions = 0;
-      auto done = [ & ]( const std::exception_ptr& error ) {
-         TEST_ASSERT( !error );
-         ++completions;
-      };
-      net::co_spawn( strand, wait_for_copy( writer, strand, signal ), net::bind_cancellation_slot( signal.slot(), done ) );
-      run_on_two_threads( context );
-      TEST_ASSERT( ( completions == 1 ) && c->is_open() );
+      if( finish == action::shutdown ) {
+         check_shutdown( suspension::waiting, &writer );
+      }
+      else {
+         TEST_ASSERT( finish == action::cancel_during_wait );
+         net::io_context context;
+         const auto strand = net::make_strand( context );
+         net::cancellation_signal signal;
+         int completions = 0;
+         auto done = [ & ]( const std::exception_ptr& error ) {
+            TEST_ASSERT( !error );
+            ++completions;
+         };
+         net::co_spawn( strand, wait_for_copy( writer, strand, signal ), net::bind_cancellation_slot( signal.slot(), done ) );
+         run_on_two_threads( context );
+         TEST_ASSERT( completions == 1 );
+      }
+      TEST_ASSERT( c->is_open() );
 
-      // Cancellation ends the borrow. Wait for readiness before resuming the commit.
+      // The borrow has ended. Wait for readiness before resuming the commit.
       blocker->rollback();
       internal::wait_for_interest( writer.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
       TEST_ASSERT( internal::complete_attempt( finish_copy( writer ) ) == 2 );
@@ -702,7 +720,8 @@ namespace
       check_cancel_before_poll( true );
       check_either();
       check_batches();
-      check_cancel_copy();
+      check_copy( action::cancel_during_wait );
+      check_copy( action::shutdown );
       check_wait( action::release );
       check_wait( action::cancel_during_poll );
       check_wait( action::cancel_during_wait );

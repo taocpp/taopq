@@ -134,7 +134,7 @@ must leave the command successful and report the failure through
 | Pre-existing cancellation with named and temporary tasks owning pending queries, reuse with `throw_if_cancelled(false)` and a subsequent terminal cancellation | [Asio task tests](../test/framework/asio_task/main.cpp) |
 | Destroying the task before its caller on strand shutdown with a poll queued or a socket wait outstanding | [Asio task tests](../test/framework/asio_task/main.cpp) |
 | Failure after starting zero, one or both socket waits, immediate release of the registration and suppression of late completions | [Asio task tests](../test/framework/asio_task/main.cpp) |
-| Cancelling simultaneous read and write waits under COPY backpressure, then resuming the caller-owned writer | [Boost.Asio and standalone Asio](../test/framework/asio_task/main.cpp) |
+| Cancellation and context shutdown during simultaneous read and write waits under COPY backpressure, then resuming the caller-owned writer | [Boost.Asio and standalone Asio](../test/framework/asio_task/main.cpp) |
 | Queued work between COPY batches, exact batch boundaries and late errors | [Asio task tests](../test/framework/asio_task/main.cpp) using the [example batch task](../integration/boost_asio_batch/batch.hpp) |
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
