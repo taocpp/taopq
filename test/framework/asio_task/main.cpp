@@ -44,6 +44,8 @@ using driver = tao::pq::internal::asio_driver;
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <libpq-fe.h>
+
 #include <tao/pq.hpp>
 
 namespace
@@ -479,7 +481,6 @@ namespace
    auto finish_copy( nonblocking_table_writer& writer, bool& started ) -> task< std::size_t >
    {
       started = true;
-      co_await writer.co_ready();
       co_return co_await writer.co_commit();
    }
 
@@ -513,7 +514,6 @@ namespace
       TEST_ASSERT( internal::complete_attempt( writer ) );
       constexpr std::size_t bytes = 8 * 1024 * 1024;
       writer.insert( std::string( bytes, 'x' ) );
-      TEST_ASSERT( !writer.poll() );
 
       net::io_context context;
       net::cancellation_signal signal;
@@ -534,8 +534,9 @@ namespace
       context.run();
       TEST_ASSERT( ( completions == 1 ) && c->is_open() );
 
-      // Cancelling the task ends its borrow. Resume without resubmitting the row.
+      // Cancellation ends the borrow. Wait for readiness before resuming the commit.
       blocker->rollback();
+      internal::wait_for_interest( writer.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
       TEST_ASSERT( internal::complete_attempt( finish_copy( writer, started ) ) == 2 );
       TEST_ASSERT( c->is_idle() );
       TEST_ASSERT( c->execute( "SELECT max(length(value)) FROM slow_copy" ).as< std::size_t >() == bytes );

@@ -114,7 +114,11 @@ For example, with Boost 1.92 and standalone Asio 1.38.2, define `BOOST_ASIO_ENAB
 
 ### Results and execution
 
-Await a temporary with `co_await make_task()`. For a named task, use `co_await std::move( op )`. Remove any existing socket registration before transferring a pending task.
+Await a temporary with `co_await make_task()`. For a named task, use `co_await std::move( op )`.
+If the task's last poll requested I/O, [wait for a requested socket event](Event-Loop.md#polling-an-attempt) and remove any existing registration before awaiting the task.
+A fresh task or one suspended at [`yield()`](Event-Loop.md#yielding-to-the-event-loop) needs no socket wait of its own.
+The same [readiness rule](Event-Loop.md#awaiting-operations) still applies to any pending operation the task resumes, such as a borrowed COPY write.
+
 The adapter takes ownership of the task when Asio initiates the operation. [Pre-existing cancellation](#cancellation-and-failure) can prevent that transfer.
 The result is `T`, including `void`. Both move-only types and non-default-constructible types such as [`result`](Result.md) work.
 Exceptions from the task or result extraction propagate at the await expression.
