@@ -130,7 +130,7 @@ Remove any socket registration first. The operation continues from its current s
 | `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
 | `execute_start`, `describe_start` | `result` |
 | `prepare_start` | `prepared` |
-| `commit_start`, `rollback_start`, `cancel_start` | `void` |
+| `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
 | `task<T>` | `T`, including `void` |
 
 Only these operations are supported. Drive streams, COPY and concurrent operations separately.
