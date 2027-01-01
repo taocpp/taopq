@@ -176,7 +176,7 @@ namespace tao::pq::internal
                throw system_error( error );
             }
             check_cancelled( self );
-            auto step = op.poll_step();
+            auto step = op.poll( stop_on_yield );
             if( step.completed() ) {
                response.store( std::move( step ) );
             }

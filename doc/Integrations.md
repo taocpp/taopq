@@ -62,11 +62,11 @@ else {
 }
 ```
 
-With `poll_step()`, the driver can distinguish a yield from a socket wait.
+Pass `tao::pq::stop_on_yield` to `poll()` to distinguish a yield from a socket wait.
 Have `schedule()` queue one more call to the driver and return to the event loop. Waiting for socket readiness here could stall work already buffered in libpq.
 
 ```c++
-const auto step = op.poll_step();
+const auto step = op.poll( tao::pq::stop_on_yield );
 if( step.completed() ) {
    finish( step.value() );
 }

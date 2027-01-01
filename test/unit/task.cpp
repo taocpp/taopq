@@ -64,11 +64,10 @@ namespace
       promise.await_transform( std::forward< A >( op ) );
    };
 
-   template< typename T >
-   concept pollable = requires( T& op ) { op.poll(); };
-
-   template< typename T >
-   concept step_pollable = requires( T&& op ) { std::forward< T >( op ).poll_step(); };
+   template< typename T, typename... Args >
+   concept pollable = requires( T&& op, Args&&... args ) {
+      std::forward< T >( op ).poll( std::forward< Args >( args )... );
+   };
 
    template< typename T >
    concept step_value = requires( task_step< T >& step ) { step.value(); };
@@ -76,7 +75,7 @@ namespace
    template< typename Result, typename Handle, typename Op >
    constexpr auto borrowed_step( Op ( Handle::* )() & noexcept ) -> bool
    {
-      static_assert( !pollable< Op > && !valid_result< Op > && !accepted< Op& > );
+      static_assert( !pollable< Op& > && !valid_result< Op > && !accepted< Op& > );
       return requires( task< void >::promise_type& promise, Op&& op ) {
          { promise.await_transform( std::move( op ) ).await_resume() } -> std::same_as< Result >;
       };
@@ -103,7 +102,15 @@ namespace
 
    static_assert( internal::valid_attempt< task< int > > );
    static_assert( internal::valid_attempt< task< void > > );
-   static_assert( step_pollable< task< int >& > && !step_pollable< const task< int >& > && !step_pollable< task< int > > );
+   static_assert( requires( task< int >& op, task< void >& done ) {
+      { op.poll() } -> std::same_as< std::optional< int > >;
+      { op.poll( stop_on_yield ) } -> std::same_as< task_step< int > >;
+      { done.poll() } -> std::same_as< bool >;
+      { done.poll( stop_on_yield ) } -> std::same_as< task_step< void > >;
+   } );
+   static_assert( !pollable< const task< int >&, stop_on_yield_t > && !pollable< task< int >, stop_on_yield_t > );
+   static_assert( !pollable< task< int >&, bool > && !pollable< task< int >&, decltype( yield() ) > );
+   static_assert( !pollable< query_attempt&, stop_on_yield_t > );
    static_assert( step_value< int > && !step_value< void > );
    static_assert( requires( task_step< int >& step ) {
       { step.value() } -> std::same_as< int& >;
@@ -180,7 +187,7 @@ namespace
    void inactive( auto& op )
    {
       expect( [ & ] { return op.poll(); } );
-      expect( [ & ] { return op.poll_step(); } );
+      expect( [ & ] { return op.poll( stop_on_yield ); } );
       expect( [ & ] { return op.interest(); } );
    }
 
@@ -300,15 +307,15 @@ namespace
    {
       int phase = 0;
       auto op = after_pauses( pause_twice( phase ) );
-      const auto first = op.poll_step();
+      const auto first = op.poll( stop_on_yield );
       static_assert( std::same_as< decltype( first ), const task_step< value > > );
       TEST_ASSERT( first.yielded() && !first.completed() && !first.waiting() && ( phase == 1 ) );
       expect< std::bad_optional_access >( [ & ] { return first.value().n; } );
       expect( [ & ] { return op.interest(); } );
       auto moved = std::move( op );
       inactive( op );
-      TEST_ASSERT( moved.poll_step().yielded() && ( phase == 2 ) );
-      auto last = moved.poll_step();
+      TEST_ASSERT( moved.poll( stop_on_yield ).yielded() && ( phase == 2 ) );
+      auto last = moved.poll( stop_on_yield );
       TEST_ASSERT( last.completed() && !last.yielded() && !last.waiting() && ( phase == 3 ) );
       const value result( std::move( last ).value() );
       TEST_ASSERT( result.n == 42 );
@@ -320,25 +327,25 @@ namespace
       const auto answer = legacy.poll();
       TEST_ASSERT( answer && ( answer->n == 42 ) && ( phase == 3 ) );
       auto mixed = pause_twice( phase );
-      TEST_ASSERT( mixed.poll_step().yielded() && mixed.poll() && ( phase == 6 ) );
+      TEST_ASSERT( mixed.poll( stop_on_yield ).yielded() && mixed.poll() && ( phase == 6 ) );
       auto done = increment( phase, std::make_shared< int >( 1 ) );
-      TEST_ASSERT( done.poll_step().completed() && ( phase == 7 ) );
+      TEST_ASSERT( done.poll( stop_on_yield ).completed() && ( phase == 7 ) );
 
       auto flag = negative();
-      const auto no = flag.poll_step();
+      const auto no = flag.poll( stop_on_yield );
       TEST_ASSERT( no.completed() && !no.value() );
       auto empty = absent();
-      const auto missing = empty.poll_step();
+      const auto missing = empty.poll( stop_on_yield );
       TEST_ASSERT( missing.completed() && !missing.value() );
       auto throwing = internal::make_value( 0 );
-      expect< internal::move_failure >( [ & ] { return throwing.poll_step(); } );
+      expect< internal::move_failure >( [ & ] { return throwing.poll( stop_on_yield ); } );
       inactive( throwing );
 
       auto owner = std::make_shared< int >( 0 );
       const std::weak_ptr< int > weak = owner;
       auto failed = fail_after_yield( std::move( owner ) );
-      TEST_ASSERT( failed.poll_step().yielded() && !weak.expired() );
-      expect< failure >( [ & ] { return failed.poll_step(); } );
+      TEST_ASSERT( failed.poll( stop_on_yield ).yielded() && !weak.expired() );
+      expect< failure >( [ & ] { return failed.poll( stop_on_yield ); } );
       TEST_ASSERT( weak.expired() );
       inactive( failed );
    }

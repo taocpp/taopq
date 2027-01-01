@@ -41,6 +41,13 @@ namespace tao::pq
    class transaction_attempt;
    class transaction_finish_attempt;
 
+   struct stop_on_yield_t final
+   {
+      explicit constexpr stop_on_yield_t() = default;
+   };
+
+   inline constexpr stop_on_yield_t stop_on_yield{};
+
    namespace internal
    {
       // Only optional integration headers define matching specializations.
@@ -163,7 +170,7 @@ namespace tao::pq
          {
             if constexpr( is_task< A > ) {
                // Only the outermost driver decides whether to honor yields.
-               return accept_step( m_attempt.poll_step() );
+               return accept_step( m_attempt.poll( stop_on_yield ) );
             }
             else if constexpr( optional_response ) {
                // Construct the result in place. T need not be assignable.
@@ -417,7 +424,7 @@ namespace tao::pq
          return poll_impl< false >();
       }
 
-      [[nodiscard]] auto poll_step() & -> task_step< T >
+      [[nodiscard]] auto poll( stop_on_yield_t ) & -> task_step< T >
       {
          return poll_impl< true >();
       }

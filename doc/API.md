@@ -298,7 +298,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Drive query I/O manually | [`socket`, `try_flush`, `consume_input`](Event-Loop.md#manual-socket-operations) · [`try_get_result`](Transaction.md#nonblocking-result-retrieval) |
 | Poll an attempt | [`socket_interest`, `interest`](Event-Loop.md#socket-interest) · [`poll`](Event-Loop.md#polling-an-attempt) |
 | Compose attempts with coroutines | [`task<T>`, `task<void>`](Event-Loop.md#composing-attempts-with-coroutines) |
-| Yield to the event loop | [`yield`, `task::poll_step`, `task_step<T>`](Event-Loop.md#yielding-to-the-event-loop) |
+| Yield to the event loop | [`yield`, `task::poll( stop_on_yield )`, `stop_on_yield_t`, `task_step<T>`](Event-Loop.md#yielding-to-the-event-loop) |
 | Await a task in Asio (experimental) | [`co_await` in Boost.Asio or standalone Asio](Integrations.md#awaiting-tasks-in-asio) |
 | Choose a poller | [`poll::callback`, `poll::status`](Callbacks.md#customizable-poll-callback) |
 | Configure polling | [`poll_callback`, `set_poll_callback`, `reset_poll_callback`](Callbacks.md#customizable-poll-callback) |

@@ -134,9 +134,9 @@ namespace
    {
       const auto blocker = hold_query( c, other );
       auto op = nested( yielding_query( c ) );
-      TEST_ASSERT( op.poll_step().yielded() && c.is_idle() );
+      TEST_ASSERT( op.poll( stop_on_yield ).yielded() && c.is_idle() );
       expect( [ & ] { return op.interest(); } );
-      const auto wait = op.poll_step();
+      const auto wait = op.poll( stop_on_yield );
       TEST_ASSERT( wait.waiting() && !wait.yielded() && !wait.completed() );
       TEST_ASSERT( ( op.interest().socket == c.socket() ) && op.interest().read );
       blocker->rollback();
@@ -144,7 +144,7 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       for( ;; ) {
          internal::wait_for_interest( op.interest(), deadline );
-         const auto step = op.poll_step();
+         const auto step = op.poll( stop_on_yield );
          if( !step.waiting() ) {
             TEST_ASSERT( step.yielded() );
             break;
@@ -152,7 +152,7 @@ namespace
       }
       // The child's second yield must discard the previous socket interest.
       expect( [ & ] { return op.interest(); } );
-      TEST_ASSERT( c.is_idle() && ( op.poll_step().value() == 42 ) );
+      TEST_ASSERT( c.is_idle() && ( op.poll( stop_on_yield ).value() == 42 ) );
 
       // An unchanged driver must see only real socket waits.
       TEST_ASSERT( complete_attempt( nested( yielding_query( c ) ) ) == 42 );

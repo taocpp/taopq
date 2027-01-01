@@ -649,6 +649,20 @@ In a helper taking `T&& op`, call `op.poll()` directly. Both `std::move( op ).po
 You can still pass a temporary to a helper that drives it to completion. Inside a task, you can still [await a temporary attempt or child task](Event-Loop.md#awaiting-operations).
 Add the `&` qualifier to explicitly declared pointer-to-member function types for these methods.
 
+### Polling a task with explicit yields
+
+Replace `op.poll_step()` with [`op.poll( tao::pq::stop_on_yield )`](Event-Loop.md#yielding-to-the-event-loop).
+The result is still `task_step<T>`. Calls to `op.poll()` continue through yields inline.
+
+Since `poll` is overloaded, `auto fn = &tao::pq::task<int>::poll;` is ambiguous.
+To select the original overload, give the pointer an explicit type.
+
+```c++
+using operation = tao::pq::task< int >;
+using poll_function = std::optional< int > ( operation::* )() &;
+poll_function fn = &operation::poll;
+```
+
 ### Tasks and transaction retries
 
 If a [`retry_transaction()` work callable](Transaction.md#callable-and-result-lifetime) returns `tao::pq::task<T>`, the call now fails to compile on both connections and pools.

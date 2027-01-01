@@ -85,7 +85,7 @@ auto Request::pollTask() -> tao::pq::task_step< int >
 {
    // Socket readiness can beat the timer, and a poll can run past the deadline.
    check_deadline( deadline );
-   const auto result = task->poll_step();
+   const auto result = task->poll( tao::pq::stop_on_yield );
    check_deadline( deadline );
    return result;
 }

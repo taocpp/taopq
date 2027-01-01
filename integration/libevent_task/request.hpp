@@ -58,7 +58,7 @@ namespace
          handle.reset();
          try {
             check_deadline( deadline );
-            const auto step = op.poll_step();
+            const auto step = op.poll( tao::pq::stop_on_yield );
             check_deadline( deadline );
             if( step.completed() ) {
                answer = step.value();
