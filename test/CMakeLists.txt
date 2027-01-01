@@ -147,6 +147,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     table_reader
     table_writer
     task_attempts
+    task_copy
     text_input
     traits
     transaction

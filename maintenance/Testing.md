@@ -488,11 +488,11 @@ For tests that need a specific delivery path, use `wait_for_input()` with the sa
 
 ## Testing COPY transfers
 
-Run the [reader](../test/integration/table_reader.cpp), [writer](../test/integration/table_writer.cpp), [nonblocking COPY](../test/integration/copy_stream.cpp) and [transport](../test/integration/transport_failure.cpp) tests together.
+Run the [reader](../test/integration/table_reader.cpp), [writer](../test/integration/table_writer.cpp), [nonblocking COPY](../test/integration/copy_stream.cpp), [COPY coroutine](../test/integration/task_copy.cpp) and [transport](../test/integration/transport_failure.cpp) tests together.
 
 ```sh
 ctest --preset dev -R \
-   '^(table_reader|table_writer|copy_stream|transport_failure)$'
+   '^(table_reader|table_writer|copy_stream|task_copy|transport_failure)$'
 ```
 
 - **Recovery.** Insert a sentinel before the savepoint. After a server error, check the failed transaction state, roll back the savepoint and use the parent for another COPY. Verify the persisted rows.

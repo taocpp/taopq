@@ -13,6 +13,7 @@
 #include <array>
 #include <concepts>
 #include <coroutine>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/row.hpp>
+#include <tao/pq/table_row.hpp>
 
 namespace
 {
@@ -41,11 +43,17 @@ namespace
       promise.await_transform( std::forward< A >( op ) );
    };
 
-   template< typename S >
-   concept has_next = requires( S&& stream ) { std::forward< S >( stream ).next(); };
-
    template< typename T >
    concept pollable = requires( T& op ) { op.poll(); };
+
+   template< typename Result, typename Handle, typename Op >
+   constexpr auto borrowed_step( Op ( Handle::* )() & noexcept ) -> bool
+   {
+      static_assert( !pollable< Op > && !valid_result< Op > && !accepted< Op& > );
+      return requires( task< void >::promise_type& promise, Op&& op ) {
+         { promise.await_transform( std::move( op ) ).await_resume() } -> std::same_as< Result >;
+      };
+   }
 
    struct unrelated
    {
@@ -73,6 +81,8 @@ namespace
    static_assert( valid_result< result > );
    static_assert( !valid_result< row > && !valid_result< field > );
    static_assert( !valid_result< const row > && !valid_result< const field > );
+   static_assert( !valid_result< table_row > && !valid_result< table_field > );
+   static_assert( !valid_result< const table_row > && !valid_result< const table_field > );
    static_assert( valid_result< std::string > && !valid_result< std::string_view > );
    static_assert( !valid_result< const std::string_view > && !valid_result< const char* > );
    static_assert( valid_result< std::tuple< int, std::string > > );
@@ -96,11 +106,14 @@ namespace
    static_assert( !accepted< unrelated > && !accepted< std::suspend_always > );
 
    static_assert( !accepted< query_stream > && !accepted< query_stream& > );
-   static_assert( has_next< query_stream& > && !has_next< const query_stream& > && !has_next< query_stream > );
-   using next_operation = decltype( std::declval< query_stream& >().next() );
-   static_assert( accepted< next_operation > && !accepted< next_operation& > );
-   static_assert( !pollable< next_operation > );
-   static_assert( !valid_result< next_operation > );
+   static_assert( borrowed_step< result >( &query_stream::next ) );
+   static_assert( borrowed_step< void >( &nonblocking_table_reader::ready ) );
+   static_assert( borrowed_step< bool >( &nonblocking_table_reader::get_row ) );
+   static_assert( borrowed_step< std::string_view >( &nonblocking_table_reader::get_raw_data ) );
+   static_assert( borrowed_step< void >( &nonblocking_table_reader::drain ) );
+   static_assert( borrowed_step< void >( &nonblocking_table_writer::ready ) );
+   static_assert( borrowed_step< std::size_t >( &nonblocking_table_writer::commit ) );
+   static_assert( borrowed_step< void >( &nonblocking_table_writer::abort ) );
 
    void inactive( auto& op )
    {

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <tao/pq/cancel_handle.hpp>
+#include <tao/pq/internal/borrowed_operation.hpp>
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/socket_interest.hpp>
@@ -46,50 +47,11 @@ namespace tao::pq
          return m_query.poll();
       }
 
-      [[nodiscard]] auto next() & noexcept;
-   };
-
-   namespace internal
-   {
-      // Keep poll() private so single-result helpers cannot consume a chunk.
-      class stream_next final
+      [[nodiscard]] auto next() & noexcept
       {
-         friend class pq::query_stream;
-         template< typename >
-         friend class task_awaiter;
-
-         query_stream& m_stream;
-
-         explicit stream_next( query_stream& stream ) noexcept
-            : m_stream( stream )
-         {}
-
-         // The awaiter can move the operation, but a task cannot return it.
-         stream_next( stream_next&& ) noexcept = default;
-
-         [[nodiscard]] auto poll() -> std::optional< result >
-         {
-            return m_stream.poll_next();
-         }
-
-         [[nodiscard]] auto interest() const -> socket_interest
-         {
-            return m_stream.interest();
-         }
-
-      public:
-         stream_next( const stream_next& ) = delete;
-         void operator=( const stream_next& ) = delete;
-         void operator=( stream_next&& ) = delete;
-         ~stream_next() = default;
-      };
-
-   }  // namespace internal
-
-   inline auto query_stream::next() & noexcept
-   {
-      return internal::stream_next( *this );
-   }
+         return internal::borrowed_operation< query_stream, &query_stream::poll_next >( *this );
+      }
+   };
 
 }  // namespace tao::pq
 

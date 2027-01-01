@@ -74,6 +74,7 @@ Both APIs transfer data incrementally. Choose who handles socket waits.
 |---|---|
 | Command-line tool or dedicated database worker | [Synchronous reader and writer](../example/bulk_transfer/main.cpp) |
 | Event loop, producer or consumer that must yield during socket waits | [Nonblocking COPY](Nonblocking-COPY.md) and its [runnable example](../example/nonblocking_copy/main.cpp) |
+| Coroutine in a taoPQ task | [Await nonblocking COPY operations](Nonblocking-COPY.md#awaiting-copy-operations) |
 | Several transfers on one thread | Separate connections with [multiplexed polling](../example/multiplexed/main.cpp) |
 
 Nonblocking COPY still converts data on the calling thread. It does not guarantee lower memory use or higher throughput. [Compare strategies with your workload](Performance.md#bulk-transfer).
@@ -88,7 +89,7 @@ COPY reserves the connection until the transfer finishes. [Keep your own handle]
 | COPY completed successfully | taoPQ consumed and validated the [final response](#checking-the-final-response). |
 | The database transaction committed | You can no longer roll back the changes. In autocommit mode successful COPY completion includes this step. |
 
-The synchronous constructors wait for the startup response. Nonblocking `start()` submits the command. Call `poll()` until it returns `true` before transferring data.
+The synchronous constructors wait for the startup response. Nonblocking `start()` submits the command. Before transferring data, call `poll()` until it returns `true` or [await `ready()` in a task](Nonblocking-COPY.md#copy-await-expressions).
 
 | Operation | Synchronous | [Nonblocking](Nonblocking-COPY.md#operations) |
 |---|---|---|

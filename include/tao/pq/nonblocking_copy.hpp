@@ -14,6 +14,7 @@
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/copy_read_status.hpp>
+#include <tao/pq/internal/borrowed_operation.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/socket_interest.hpp>
 #include <tao/pq/table_row.hpp>
@@ -44,6 +45,15 @@ namespace tao::pq
 
       nonblocking_table_reader( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
+      [[nodiscard]] auto poll_row() -> std::optional< bool >
+      {
+         const auto status = try_get_row();
+         if( status == copy_read_status::pending ) {
+            return std::nullopt;
+         }
+         return status == copy_read_status::row;
+      }
+
    public:
       nonblocking_table_reader( const nonblocking_table_reader& ) = delete;
       nonblocking_table_reader( nonblocking_table_reader&& ) noexcept;
@@ -63,6 +73,26 @@ namespace tao::pq
       auto row() const&& -> table_row = delete;
 
       [[nodiscard]] auto try_drain() -> bool;
+
+      [[nodiscard]] auto ready() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::poll >( *this );
+      }
+
+      [[nodiscard]] auto get_row() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::poll_row >( *this );
+      }
+
+      [[nodiscard]] auto get_raw_data() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::try_get_raw_data >( *this );
+      }
+
+      [[nodiscard]] auto drain() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_reader, &nonblocking_table_reader::try_drain >( *this );
+      }
    };
 
    class nonblocking_table_writer final
@@ -107,6 +137,21 @@ namespace tao::pq
       void insert_raw( binary_view data );
       [[nodiscard]] auto try_commit() -> std::optional< std::size_t >;
       [[nodiscard]] auto try_abort() -> bool;
+
+      [[nodiscard]] auto ready() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::poll >( *this );
+      }
+
+      [[nodiscard]] auto commit() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_commit >( *this );
+      }
+
+      [[nodiscard]] auto abort() & noexcept
+      {
+         return internal::borrowed_operation< nonblocking_table_writer, &nonblocking_table_writer::try_abort >( *this );
+      }
    };
 
 }  // namespace tao::pq

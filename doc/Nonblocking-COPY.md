@@ -4,6 +4,7 @@
 
 Use `table_reader::start()` and `table_writer::start()` for an [event loop](Event-Loop.md#event-loop).
 They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
+You can [await each step in a coroutine](#awaiting-copy-operations) or [poll the handle directly](#operations).
 The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_start()`](Event-Loop.md#running-one-statement) to create a temporary table, then writes and reads 100,000 rows with COPY under the same deadline.
 
 [Choose a transfer strategy](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) · [Compare execution models](Bulk-Transfer.md#choosing-blocking-or-nonblocking-copy) · [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Batch writes](#writing-in-batches) · [Stop early](#stopping-a-transfer) · [Recovery](#copy-ownership-and-recovery)
@@ -12,7 +13,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_star
 
 See the [transfer lifecycle](Bulk-Transfer.md#transfer-lifecycle) for completion and transaction boundaries. Check the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 For a current transaction `tr`, `table_reader::start(tr, statement)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
-Call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
+For manual polling, call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
 After progress, try the next step before waiting again. After startup, `columns() const` returns `std::size_t`.
 
 | Step | Resume with |
@@ -89,7 +90,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolut
 Pass the current transaction and [SQL text or a prepared identifier](Statement.md#statement-types). The same [COPY parameter restrictions](Bulk-Transfer.md#copy-and-query-parameters) apply as for the blocking constructors.
 `start()` retains the transaction and submits the command immediately. You can release [borrowed statement inputs](Bulk-Transfer.md#transfer-handles-and-input-buffers) as soon as `start()` returns, before the first `poll()`.
 
-Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
+Call `poll()` immediately or [await `ready()`](#awaiting-copy-operations) to read the initial server response. Once startup succeeds, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
 Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
 Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
 If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
@@ -111,6 +112,94 @@ Nonblocking COPY avoids waiting for socket readiness. Copying, parsing, conversi
 
 Combine row, byte and elapsed-time budgets as needed. A row limit alone cannot bound the duration of a callback.
 Checking a budget or deadline between calls cannot interrupt a call already in progress. [Bound individual inputs](Bulk-Transfer.md#bounding-application-memory) where practical.
+
+## Awaiting COPY operations
+
+Include `<tao/pq.hpp>` and `<tao/pq/task.hpp>`. Inside a [taoPQ task](Event-Loop.md#composing-attempts-with-coroutines), keep the handle returned by `start()` and await `ready()` before transferring data.
+The [examples below](../test/integration/task_copy.cpp) use names from `tao::pq` and an empty table created with `CREATE TEMP TABLE samples (id integer)`.
+Run both tasks on the same connection, writing first.
+
+### Writing in a task
+
+Submit each row once. Await `ready()` before the next insertion, including after `insert_raw()`.
+The writer owns the submitted data while the task is suspended. The server confirms the row count at `co_await writer.commit()`, which returns `3` here.
+
+<!-- source: test/integration/task_copy.cpp -->
+```c++
+auto write_ids( connection& c ) -> task< std::size_t >
+{
+   auto writer = table_writer::start(
+      c.direct(), "COPY samples (id) FROM STDIN" );
+   co_await writer.ready();
+
+   for( int id = 1; id <= 3; ++id ) {
+      writer.insert( id );
+      // Resume the insertion without submitting the row again.
+      co_await writer.ready();
+   }
+   co_return co_await writer.commit();
+}
+```
+
+### Reading in a task
+
+`sum_ids()` returns `6` after the server confirms completion. A late server error throws at the read that receives it.
+
+<!-- source: test/integration/task_copy.cpp -->
+```c++
+auto sum_ids( connection& c ) -> task< int >
+{
+   auto reader = table_reader::start(
+      c.direct(), "COPY samples (id) TO STDOUT" );
+   co_await reader.ready();
+
+   int total = 0;
+   // The final read checks the server response.
+   while( co_await reader.get_row() ) {
+      total += reader.row().as< int >();
+   }
+   co_return total;
+}
+```
+
+The next read or drain invalidates [borrowed data](Bulk-Transfer.md#what-invalidates-borrowed-data) as soon as the step starts, even if it suspends.
+Copy any text or raw bytes that you need later. To stop early, use `co_await reader.drain()` to discard the remaining data and check the response.
+
+### COPY await expressions
+
+Each method below creates an operation that borrows a non-const lvalue handle. Creating the operation performs no I/O.
+Awaiting it tries the step immediately and suspends only when the step needs socket readiness. The task resumes the same step and propagates errors at the await expression.
+
+| Expression | Awaited value | Operation |
+|---|---|---|
+| `co_await reader.ready()` | `void` | Finish [startup](#starting-a-transfer). |
+| `co_await reader.get_row()` | `bool` | `true` makes `reader.row()` available. `false` confirms completion. |
+| `co_await reader.get_raw_data()` | `std::string_view` | Borrow a [raw chunk](#reading-without-waiting). An empty view confirms completion. |
+| `co_await reader.drain()` | `void` | [Discard](#stopping-a-transfer) the remaining data and check completion. |
+| `co_await writer.ready()` | `void` | Finish startup or resume the previous [insertion](#writing-without-waiting) until the writer can accept another. |
+| `co_await writer.commit()` | `std::size_t` | Finish any pending insertion and COPY. Return the server's row count, including zero. |
+| `co_await writer.abort()` | `void` | [Abort](#stopping-a-transfer) before commit begins and check the response. |
+
+```c++
+// nonblocking_table_reader
+[[nodiscard]] auto ready() & noexcept;
+[[nodiscard]] auto get_row() & noexcept;
+[[nodiscard]] auto get_raw_data() & noexcept;
+[[nodiscard]] auto drain() & noexcept;
+
+// nonblocking_table_writer
+[[nodiscard]] auto ready() & noexcept;
+[[nodiscard]] auto commit() & noexcept;
+[[nodiscard]] auto abort() & noexcept;
+```
+
+**Ownership and recovery.** Keep the handle alive and in place until the await finishes. Only one operation may advance the transfer at a time.
+If the task owns an unfinished handle, returning early, abandoning the task or letting an exception escape [closes the connection](#copy-ownership-and-recovery).
+If the caller owns the handle, abandoning the task ends the borrow. Resume the pending step or follow the [cleanup rules](#stopping-a-transfer).
+Keep any [enclosing transaction](Bulk-Transfer.md#completing-the-transaction) alive and finish it separately. After abort, roll back the transaction or savepoint.
+
+**Fairness.** One `task::poll()` can process the entire transfer while steps keep completing immediately.
+Check deadlines between rows. To limit rows or bytes per turn, use manual [read batches](#reading-in-batches) or [write batches](#writing-in-batches).
 
 ## Reading without waiting
 

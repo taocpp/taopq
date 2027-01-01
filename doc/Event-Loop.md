@@ -120,7 +120,7 @@ On success, this example returns an optional containing `42`.
 
 ### Awaiting operations
 
-Within a task, `co_await` takes ownership of a temporary or a non-const rvalue. The operation returned by `stream.next()` borrows the stream.
+Within a task, `co_await` takes ownership of a temporary or a non-const rvalue. Individual stream and COPY operations borrow their handles.
 Use `co_await std::move( op )` for a named attempt or task, including one you have already polled.
 Remove any socket registration first. The operation continues from its current state.
 
@@ -130,11 +130,13 @@ Remove any socket registration first. The operation continues from its current s
 | `transaction_start`, `subtransaction_start` | `std::shared_ptr<transaction>` |
 | `execute_start`, `describe_start` | `result` |
 | [`stream.next()`](#awaiting-stream-results) | One `result`, either a chunk or the terminal response |
+| [COPY reader](Nonblocking-COPY.md#copy-await-expressions) | `void` for `ready()` and `drain()`, `bool` for `get_row()`, `std::string_view` for `get_raw_data()` |
+| [COPY writer](Nonblocking-COPY.md#copy-await-expressions) | `void` for `ready()` and `abort()`, `std::size_t` for `commit()` |
 | `prepare_start` | `prepared` |
 | `commit_start`, `rollback_start`, `deallocate_start`, `cancel_start` | `void` |
 | `task<T>` | `T`, including `void` |
 
-Only these operations are supported. Drive COPY and concurrent operations separately.
+Only these operations are supported. Drive concurrent operations separately.
 Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-outcomes). You still need the original query response.
 
 ### Task results and lifetime
@@ -146,7 +148,7 @@ The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vecto
 
 The ownership checks ignore top-level `const` and `volatile` and apply even when the caller owns the storage.
 
-- `T` cannot be `row` or `field`.
+- `T` cannot be `row`, `field`, `table_row` or `table_field`. Copy [borrowed COPY data](Bulk-Transfer.md#keeping-data-across-reads) before returning it.
 - If `T` is a query result conversion type, it must satisfy [`self_contained_result_type<T>`](Result-Type-Conversion.md#self-contained-and-borrowed-results). This excludes `std::string_view` and `std::tuple<int, std::string_view>`.
 - If [`as_container<T>()`](Result.md#as_container) supports `T`, its entire `value_type` must be self-contained, including both keys and mapped values for maps. Use `task<std::vector<std::string>>` to return multiple names. `task<std::vector<std::string_view>>` is rejected.
 
@@ -457,6 +459,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
 | [`task::poll()` while streaming](#awaiting-stream-results) | Process all immediately available chunks | Use `poll_next()` directly for a per-turn budget |
+| [`task::poll()` during COPY](Nonblocking-COPY.md#copy-await-expressions) | Read or write many rows before suspending | [Poll COPY directly](Nonblocking-COPY.md#work-per-turn) to limit rows or bytes per turn |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows in chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
 | COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |

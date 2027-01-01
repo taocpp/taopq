@@ -257,7 +257,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Nonblocking COPY
 
-`nonblocking_copy.hpp` · `copy_read_status.hpp`
+`nonblocking_copy.hpp` · `copy_read_status.hpp` · `task.hpp`
 
 | Purpose | Public names |
 |---|---|
@@ -266,6 +266,8 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Write rows | [`insert`, `insert_raw`](Nonblocking-COPY.md#writing-without-waiting) |
 | Read and drain | [`copy_read_status`, `try_get_row`, `try_get_raw_data`, `try_drain`](Nonblocking-COPY.md#reading-without-waiting) |
 | Finish writing | [`try_commit`, `try_abort`](Nonblocking-COPY.md#writing-without-waiting) |
+| Await reader operations | [`ready`, `get_row`, `get_raw_data`, `drain`](Nonblocking-COPY.md#copy-await-expressions) |
+| Await writer operations | [`ready`, `commit`, `abort`](Nonblocking-COPY.md#copy-await-expressions) |
 
 ### Large objects
 

@@ -1,0 +1,169 @@
+// Copyright (c) 2027 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/attempt.hpp"
+#include "utils/expect.hpp"
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <cstddef>
+#include <string>
+#include <utility>
+
+#include <tao/pq.hpp>
+#include <tao/pq/task.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+   using internal::complete_attempt;
+   using internal::expect;
+
+   auto write_ids( connection& c ) -> task< std::size_t >
+   {
+      auto writer = table_writer::start(
+         c.direct(), "COPY samples (id) FROM STDIN" );
+      co_await writer.ready();
+
+      for( int id = 1; id <= 3; ++id ) {
+         writer.insert( id );
+         // Resume the insertion without submitting the row again.
+         co_await writer.ready();
+      }
+      co_return co_await writer.commit();
+   }
+
+   auto sum_ids( connection& c ) -> task< int >
+   {
+      auto reader = table_reader::start(
+         c.direct(), "COPY samples (id) TO STDOUT" );
+      co_await reader.ready();
+
+      int total = 0;
+      // The final read checks the server response.
+      while( co_await reader.get_row() ) {
+         total += reader.row().as< int >();
+      }
+      co_return total;
+   }
+
+   auto check_raw( connection& c ) -> task< void >
+   {
+      auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN WHERE id > 0" );
+      co_await writer.ready();
+      writer.insert_raw( "0\n-1\n" );
+      const auto count = co_await writer.commit();
+      TEST_ASSERT( count == 0 );
+
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT id FROM samples ORDER BY id) TO STDOUT" );
+      co_await reader.ready();
+      std::string bytes;
+      while( true ) {
+         const auto data = co_await reader.get_raw_data();
+         if( data.empty() ) {
+            break;
+         }
+         bytes += data;
+      }
+      TEST_ASSERT( bytes == "1\n2\n3\n" );
+   }
+
+   auto check_cleanup( connection& c ) -> task< void >
+   {
+      auto reader = table_reader::start( c.direct(), "COPY samples TO STDOUT" );
+      co_await reader.ready();
+      const auto first = co_await reader.get_row();
+      TEST_ASSERT( first && reader.has_row() );
+      co_await reader.drain();
+      TEST_ASSERT( !reader.has_row() && c.is_idle() );
+
+      const auto tr = co_await c.transaction_start();
+      auto writer = table_writer::start( tr, "COPY samples FROM STDIN" );
+      co_await writer.ready();
+      writer.insert( 42 );
+      co_await writer.abort();
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      co_await tr->rollback_start();
+      const auto total = co_await sum_ids( c );
+      TEST_ASSERT( total == 6 );
+   }
+
+   auto check_errors( connection& c ) -> task< void >
+   {
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
+      co_await reader.ready();
+      const auto first = co_await reader.get_row();
+      TEST_ASSERT( first && ( reader.row().as< int >() == 5 ) );
+      try {
+         co_await reader.drain();
+         TEST_FAILED;
+      }
+      catch( const division_by_zero& ) {
+         TEST_ASSERT( c.is_idle() );
+      }
+
+      auto writer = table_writer::start( c.direct(), "COPY samples FROM STDIN" );
+      co_await writer.ready();
+      writer.insert_raw( "invalid\n" );
+      try {
+         (void)co_await writer.commit();
+         TEST_FAILED;
+      }
+      catch( const invalid_text_representation& ) {
+         TEST_ASSERT( c.is_idle() );
+      }
+   }
+
+   auto read_one( nonblocking_table_reader& reader ) -> task< bool >
+   {
+      co_return co_await reader.get_row();
+   }
+
+   void check_pending_read( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
+      // Force the server to send the first row before it waits on the second.
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT repeat('x', 65536) UNION ALL "
+                                                     "SELECT 'last' FROM pg_advisory_xact_lock(17424, pg_backend_pid())) TO STDOUT" );
+      TEST_ASSERT( complete_attempt( reader ) );
+      TEST_ASSERT( complete_attempt( read_one( reader ) ) && reader.has_row() );
+      {
+         auto op = read_one( reader );
+         TEST_ASSERT( !op.poll() && !reader.has_row() );
+         const auto interest = op.interest();
+         TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read );
+      }
+      // Abandoning a borrowed read leaves the handle with the caller.
+      auto op = read_one( reader );
+      TEST_ASSERT( !op.poll() );
+      auto moved = std::move( op );
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( moved ) && ( reader.row().as< std::string >() == "last" ) );
+      TEST_ASSERT( !complete_attempt( read_one( reader ) ) && c.is_idle() );
+      expect( [ & ] { return complete_attempt( read_one( reader ) ); } );
+   }
+
+   void run()
+   {
+      const auto info = internal::test_database();
+      const auto c = connection::create( info );
+      c->execute( "CREATE TEMP TABLE samples (id integer)" );
+      c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
+      TEST_ASSERT( complete_attempt( sum_ids( *c ) ) == 0 );
+      TEST_ASSERT( complete_attempt( write_ids( *c ) ) == 3 );
+      TEST_ASSERT( complete_attempt( sum_ids( *c ) ) == 6 );
+      TEST_ASSERT( complete_attempt( check_raw( *c ) ) );
+      TEST_ASSERT( complete_attempt( check_cleanup( *c ) ) );
+      TEST_ASSERT( complete_attempt( check_errors( *c ) ) );
+      check_pending_read( *c, *connection::create( info ) );
+   }
+
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

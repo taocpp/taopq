@@ -612,6 +612,7 @@ Skip this section if you are upgrading directly from beta.3. These changes affec
 
 Replace `task<row>`, `task<field>` and tasks returning borrowed conversions such as `task<std::string_view>` with an [owning task result](Event-Loop.md#task-results-and-lifetime).
 Use `task<std::string>` to copy text or `task<result>` to let the caller borrow from the result.
+Replace `task<table_row>` and `task<table_field>` with tasks returning [self-contained values from the COPY reader](Bulk-Transfer.md#keeping-data-across-reads).
 For containers supported by [`as_container<T>()`](Result.md#as_container), use self-contained elements. For example, replace `task<std::vector<std::string_view>>` with `task<std::vector<std::string>>` and update the `as_container` call to match.
 If a custom conversion returns independent values, check its [ownership declaration](Result-Type-Conversion.md#ownership-of-custom-conversions).
 

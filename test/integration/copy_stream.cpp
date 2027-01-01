@@ -27,6 +27,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq.hpp>
+#include <tao/pq/task.hpp>
 
 namespace
 {
@@ -754,9 +755,15 @@ namespace
    enum class pending_write
    {
       typed_commit,
+      await_ready,
       raw_commit,
       raw_abort
    };
+
+   auto finish_insert( nonblocking_table_writer& writer ) -> task< void >
+   {
+      co_await writer.ready();
+   }
 
    void check_backpressure( connection& c, connection& other, const pending_write action )
    {
@@ -791,7 +798,16 @@ namespace
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
       inactive( writer );
-      if( abort ) {
+      if( action == pending_write::await_ready ) {
+         auto op = finish_insert( moved );
+         TEST_ASSERT( !op.poll() );
+         const auto interest = op.interest();
+         TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read && interest.write );
+         blocker->rollback();
+         TEST_ASSERT( complete_attempt( op ) );
+         TEST_ASSERT( ( commit( moved ) == 2 ) && ( calls == 1 ) );
+      }
+      else if( abort ) {
          TEST_ASSERT( !moved.try_abort() );
          expect_copy_error( "continue with try_abort()", [ & ] { return moved.poll(); } );
          expect_copy_error( "COPY abort in progress, continue with try_abort()", [ & ] { return moved.try_commit(); } );
@@ -1170,7 +1186,7 @@ namespace
       check_conversion_callbacks( *connection::create( info ) );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
-      for( const auto action : { pending_write::typed_commit, pending_write::raw_commit, pending_write::raw_abort } ) {
+      for( const auto action : { pending_write::typed_commit, pending_write::await_ready, pending_write::raw_commit, pending_write::raw_abort } ) {
          check_backpressure( *connection::create( info ), *other, action );
       }
       for( const auto action : { pending_read::typed, pending_read::raw, pending_read::drain, pending_read::cancel } ) {

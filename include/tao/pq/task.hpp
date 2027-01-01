@@ -16,6 +16,7 @@
 
 // Keep the ownership check independent of which built-in conversions the caller includes.
 #include <tao/pq/chrono.hpp>
+#include <tao/pq/internal/borrowed_operation.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_aggregate.hpp>
 #include <tao/pq/result_traits_array.hpp>
@@ -24,6 +25,7 @@
 #include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/socket_interest.hpp>
+#include <tao/pq/table_row.hpp>
 
 namespace tao::pq
 {
@@ -39,8 +41,6 @@ namespace tao::pq
 
    namespace internal
    {
-      class stream_next;
-
       // Only optional integration headers define matching specializations.
       template< typename T, typename Token >
       struct task_initiation;
@@ -48,6 +48,7 @@ namespace tao::pq
       // clang-format off
       template< typename T >
       concept task_result_ownership = !std::same_as< T, row > && !std::same_as< T, field > &&
+                                      !std::same_as< T, table_row > && !std::same_as< T, table_field > &&
                                       ( !result_type< T > || self_contained_result_type< T > ) &&
                                       ( !result_container< T, row > || self_contained_result_type< typename T::value_type > );
 
@@ -67,7 +68,6 @@ namespace tao::pq
                              std::same_as< A, describe_attempt > ||
                              std::same_as< A, prepare_attempt > ||
                              std::same_as< A, query_attempt > ||
-                             std::same_as< A, stream_next > ||
                              std::same_as< A, transaction_attempt > ||
                              std::same_as< A, transaction_finish_attempt >;
       // clang-format on
@@ -219,6 +219,12 @@ namespace tao::pq
          auto await_transform( A&& attempt ) const noexcept
          {
             return internal::task_awaiter< A >( std::forward< A >( attempt ) );
+         }
+
+         template< typename Handle, auto Step >
+         auto await_transform( internal::borrowed_operation< Handle, Step >&& op ) const noexcept
+         {
+            return internal::task_awaiter( std::move( op ) );
          }
 
          template< typename U >
