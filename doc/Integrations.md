@@ -28,7 +28,7 @@ The Boost.Asio task adapter handles polling and socket waits for you.
 | GLib main context | [`request::advance()`](../integration/glib/main.cpp) | [`request::advance()`](../integration/glib_task/request.hpp) | Read the answer or rethrow after source removal |
 | libevent `event_base` | [`request::advance()`](../integration/libevent/main.cpp) | [`request::advance()`](../integration/libevent_task/request.hpp) | `run()` returns or rethrows after dispatch |
 | libuv `uv_loop_t` | [`request::advance()`](../integration/libuv/main.cpp) | [`request::advance()`](../integration/libuv_task/request.hpp) | `run()` returns or rethrows after close callbacks |
-| Qt `QCoreApplication` | [`Query::advance()`](../integration/qt/query.cpp) | [`request::advance()`](../integration/qt_task/request.cpp) | `finished` or `failed` signal |
+| Qt `QCoreApplication` | [`Query::advance()`](../integration/qt/query.cpp) | [`Request::advance()`](../integration/qt_task/request.cpp) | `finished` or `failed` signal |
 
 ## Build and run
 
@@ -298,11 +298,13 @@ cmake --build build/qt_task
 cmake -DEXAMPLE="$PWD/build/qt_task/qt_task" -P test/run_example.cmake
 ```
 
-In [main.cpp](../integration/qt_task/main.cpp), create one [`request`](../integration/qt_task/request.hpp) for each `query()` task.
+In [main.cpp](../integration/qt_task/main.cpp), create one [`Request`](../integration/qt_task/request.hpp) for each `query()` task.
 The constructor schedules the first poll for the event loop, giving you time to connect `finished(int)` and `failed(const QString&)` even for immediate completion.
 
-[`advance()`](../integration/qt_task/request.cpp) disables both socket notifiers before polling. When the task needs I/O, it enables the requested directions and sets a timer for the remaining time.
-The task and the driver check the same steady-clock deadline. The request stops the timer and releases the task before emitting either signal.
+[`Request::advance()`](../integration/qt_task/request.cpp) disables both socket notifiers before polling because a poll can close or replace the socket.
+`pollTask()` checks the same steady-clock deadline as `query()` before and after each poll.
+If the task needs I/O, `waitForSocket()` enables the requested directions on the current socket and starts the timer for the remaining time.
+On completion or failure, `advance()` stops the timer and releases the task before a connected slot can run.
 
 In a GUI application, give the request a parent on the event-loop thread. Destroying the request stops its notifiers and [abandons the task](Event-Loop.md#task-deadlines-and-abandonment) without emitting a completion signal.
 

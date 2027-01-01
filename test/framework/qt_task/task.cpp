@@ -27,9 +27,9 @@ namespace
       QEventLoop loop;
       QTimer::singleShot( 15'000, &loop, [] { TEST_FAILED; } );
       int completions = 0;
-      request failure( divide( *c, 0 ), clock_type::now() + 5s );
-      QObject::connect( &failure, &request::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &failure, &request::failed, &loop, [ & ]( const QString& message ) {
+      Request failure( divide( *c, 0 ), clock_type::now() + 5s );
+      QObject::connect( &failure, &Request::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &failure, &Request::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message.startsWith( "SQLSTATE 22012:" ) );
          TEST_ASSERT( c->is_idle() );
          ++completions;
@@ -37,9 +37,9 @@ namespace
       } );
       loop.exec();
 
-      request success( sum( *c, *other ), clock_type::now() + 5s );
-      QObject::connect( &success, &request::failed, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &success, &request::finished, &loop, [ & ]( const int answer ) {
+      Request success( sum( *c, *other ), clock_type::now() + 5s );
+      QObject::connect( &success, &Request::failed, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &success, &Request::finished, &loop, [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++completions;
          loop.quit();
@@ -51,9 +51,9 @@ namespace
       auto op = blocked( *c );
       TEST_ASSERT( !op.poll() );
       const auto deadline = clock_type::now() + 100ms;
-      request timeout( std::move( op ), deadline );
-      QObject::connect( &timeout, &request::finished, &loop, [] { TEST_FAILED; } );
-      QObject::connect( &timeout, &request::failed, &loop, [ & ]( const QString& message ) {
+      Request timeout( std::move( op ), deadline );
+      QObject::connect( &timeout, &Request::finished, &loop, [] { TEST_FAILED; } );
+      QObject::connect( &timeout, &Request::failed, &loop, [ & ]( const QString& message ) {
          TEST_ASSERT( message == "operation deadline expired" );
          TEST_ASSERT( clock_type::now() >= deadline );
          TEST_ASSERT( !c->is_open() );
@@ -68,9 +68,9 @@ namespace
       blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", pending->backend_pid() );
       {
          QObject parent;
-         auto* child = new request( blocked( *pending ), clock_type::now() + 5s, &parent );
-         QObject::connect( child, &request::finished, &loop, [] { TEST_FAILED; } );
-         QObject::connect( child, &request::failed, &loop, [] { TEST_FAILED; } );
+         auto* child = new Request( blocked( *pending ), clock_type::now() + 5s, &parent );
+         QObject::connect( child, &Request::finished, &loop, [] { TEST_FAILED; } );
+         QObject::connect( child, &Request::failed, &loop, [] { TEST_FAILED; } );
          QCoreApplication::processEvents();
          TEST_ASSERT( pending->is_open() && !pending->is_idle() );
       }

@@ -19,12 +19,12 @@ using clock_type = std::chrono::steady_clock;
 
 void check_deadline( clock_type::time_point deadline );
 
-class request final : public QObject
+class Request final : public QObject
 {
    Q_OBJECT
 
 public:
-   request( tao::pq::task< int > task, clock_type::time_point deadline, QObject* parent = nullptr );
+   Request( tao::pq::task< int > operation, clock_type::time_point expiry, QObject* parent = nullptr );
 
 signals:
    void finished( int answer );
@@ -32,13 +32,15 @@ signals:
 
 private:
    void advance();
+   auto pollTask() -> std::optional< int >;
+   void waitForSocket();
 
    // Destroy the notifiers before abandoning a pending task can close its socket.
-   std::optional< tao::pq::task< int > > op;
+   std::optional< tao::pq::task< int > > task;
    clock_type::time_point deadline;
    QTimer timer{ this };
-   QSocketNotifier reader{ QSocketNotifier::Read, this };
-   QSocketNotifier writer{ QSocketNotifier::Write, this };
+   QSocketNotifier readNotifier{ QSocketNotifier::Read, this };
+   QSocketNotifier writeNotifier{ QSocketNotifier::Write, this };
 };
 
 #endif

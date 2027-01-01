@@ -20,47 +20,39 @@ void check_deadline( const clock_type::time_point deadline )
    }
 }
 
-request::request( tao::pq::task< int > task, const clock_type::time_point expiry, QObject* parent )
+Request::Request( tao::pq::task< int > operation, const clock_type::time_point expiry, QObject* parent )
    : QObject( parent ),
-     op( std::move( task ) ),
+     task( std::move( operation ) ),
      deadline( expiry )
 {
-   connect( &reader, &QSocketNotifier::activated, this, &request::advance );
-   connect( &writer, &QSocketNotifier::activated, this, &request::advance );
+   connect( &readNotifier, &QSocketNotifier::activated, this, &Request::advance );
+   connect( &writeNotifier, &QSocketNotifier::activated, this, &Request::advance );
    timer.setSingleShot( true );
    timer.setTimerType( Qt::PreciseTimer );
-   connect( &timer, &QTimer::timeout, this, &request::advance );
+   connect( &timer, &QTimer::timeout, this, &Request::advance );
 
    // Let the caller connect both signals before the first poll.
-   QTimer::singleShot( 0, this, &request::advance );
+   QTimer::singleShot( 0, this, &Request::advance );
 }
 
-void request::advance()
+void Request::advance()
 {
-   if( !op ) {
+   if( !task ) {
       return;
    }
 
    // Polling may close or replace the socket.
-   reader.setEnabled( false );
-   writer.setEnabled( false );
+   readNotifier.setEnabled( false );
+   writeNotifier.setEnabled( false );
+
    std::optional< int > answer;
    QString message;
    try {
-      check_deadline( deadline );
-      const auto result = op->poll();
-      check_deadline( deadline );
-      if( !result ) {
-         const auto interest = op->interest();
-         reader.setSocket( interest.socket );
-         writer.setSocket( interest.socket );
-         reader.setEnabled( interest.read );
-         writer.setEnabled( interest.write );
-         const auto remaining = std::chrono::ceil< std::chrono::milliseconds >( deadline - clock_type::now() );
-         timer.start( std::max( remaining, std::chrono::milliseconds::zero() ) );
+      answer = pollTask();
+      if( !answer ) {
+         waitForSocket();
          return;
       }
-      answer = result;
    }
    catch( const tao::pq::sql_error& e ) {
       message = QStringLiteral( "SQLSTATE %1: " ).arg( QString::fromStdString( e.sqlstate ) ) + QString::fromUtf8( e.what() );
@@ -72,12 +64,37 @@ void request::advance()
       message = QStringLiteral( "Unknown task failure" );
    }
 
+   // A connected slot can run immediately, so release the task before signaling.
    timer.stop();
-   op.reset();
+   task.reset();
    if( answer ) {
       emit finished( *answer );
    }
    else {
       emit failed( message );
    }
+}
+
+auto Request::pollTask() -> std::optional< int >
+{
+   // Socket readiness can beat the timer, and a poll can run past the deadline.
+   check_deadline( deadline );
+   const auto result = task->poll();
+   check_deadline( deadline );
+   return result;
+}
+
+void Request::waitForSocket()
+{
+   // Each suspension can request a different socket or direction.
+   const auto interest = task->interest();
+   readNotifier.setSocket( interest.socket );
+   writeNotifier.setSocket( interest.socket );
+   readNotifier.setEnabled( interest.read );
+   writeNotifier.setEnabled( interest.write );
+
+   // Keep the original deadline across all waits, rounding up to Qt's milliseconds.
+   using namespace std::chrono;
+   const auto remaining = ceil< milliseconds >( deadline - clock_type::now() );
+   timer.start( std::max( remaining, milliseconds::zero() ) );
 }
