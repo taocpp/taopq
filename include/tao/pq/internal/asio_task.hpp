@@ -128,6 +128,50 @@ namespace tao::pq::internal
       }
    };
 
+   template< typename T, typename Asio, typename Self >
+   struct asio_task_pending
+   {
+      using descriptor = typename Asio::descriptor;
+      using error_code = typename Asio::error_code;
+
+      // During strand shutdown, destroying self can unwind the caller immediately.
+      // Release the borrowed descriptor first, then destroy the task while
+      // the caller's locals are still alive.
+      Self self;
+      task< T > op;
+      // Asio moves this handler when initiating a wait. Keep the socket in place.
+      std::unique_ptr< asio_borrowed_socket< descriptor > > watch;
+
+      // Asio queries this scheduling hint separately from its associators.
+      friend auto asio_handler_is_continuation( asio_task_pending* handler ) -> bool
+      {
+         return asio_handler_is_continuation( std::addressof( handler->self ) );
+      }
+
+      void operator()( const error_code& error = {} )
+      {
+         // Re-enter async_compose so it clears the previous wait's cancellation slot.
+         self( *this, error );
+      }
+
+      template< typename Order >
+      void operator()( const Order& order, const error_code& read, const error_code& write )
+      {
+         // The first event cancelled the other wait.
+         ( *this )( ( order.front() == 0 ) ? read : write );
+      }
+   };
+
+   template< template< typename, typename > class Associator, typename Self, typename Default >
+   struct asio_task_associator
+      : Associator< Self, Default >
+   {
+      static auto get( const auto& pending, const auto&... args ) noexcept -> decltype( auto )
+      {
+         return Associator< Self, Default >::get( pending.self, args... );
+      }
+   };
+
    template< typename T, typename Asio >
    struct asio_task_operation
    {
@@ -135,11 +179,16 @@ namespace tao::pq::internal
       using error_code = typename Asio::error_code;
       using system_error = typename Asio::system_error;
 
-      task< T > op;
-      // The descriptor must stay put as Asio moves self into the wait.
-      // Release it before abandoning the task, even on context shutdown.
-      std::unique_ptr< asio_borrowed_socket< descriptor > > watch;
-      bool starting = true;
+      task< T > initial;
+
+      template< typename Self >
+      void operator()( Self& self )
+      {
+         // Extract the task first. Moving self also moves this implementation.
+         auto op = std::move( initial );
+         asio_task_pending< T, Asio, Self > next{ std::move( self ), std::move( op ), {} };
+         Asio::enqueue( next );
+      }
 
       static void check_cancelled( const auto& self )
       {
@@ -148,22 +197,11 @@ namespace tao::pq::internal
          }
       }
 
-      template< typename Self, typename Order >
-      void operator()( Self& self, const Order& order, const error_code& read, const error_code& write )
-      {
-         // The first event cancelled the other wait.
-         ( *this )( self, ( order.front() == 0 ) ? read : write );
-      }
-
       template< typename Self >
-      void operator()( Self& self, const error_code& error = {} )
+      void operator()( Self& self, asio_task_pending< T, Asio, Self >& next, const error_code& error )
       {
-         if( std::exchange( starting, false ) ) {
-            // Complete asynchronously even if the first poll succeeds.
-            Asio::enqueue( self );
-            return;
-         }
-
+         auto& op = next.op;
+         auto& watch = next.watch;
          bool yielded = false;
          socket_interest interest{};
          asio_delivery< T > response;
@@ -197,19 +235,19 @@ namespace tao::pq::internal
             failure = std::current_exception();
          }
 
-         // Initiation can move self before throwing. Never try to complete
+         // Initiation can move next (including self) before throwing. Never complete
          // a second time through a potentially moved-from handler.
          if( yielded ) {
-            Asio::enqueue( self );
+            Asio::enqueue( next );
             return;
          }
          if( !failure && ( interest.read || interest.write ) ) {
             auto& socket = watch->socket;
             if( interest.read && interest.write ) {
-               Asio::wait_either( socket, self );
+               Asio::wait_either( socket, next );
             }
             else {
-               socket.async_wait( interest.read ? descriptor::wait_read : descriptor::wait_write, std::move( self ) );
+               socket.async_wait( interest.read ? descriptor::wait_read : descriptor::wait_write, std::move( next ) );
             }
             return;
          }

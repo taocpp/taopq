@@ -13,6 +13,7 @@
 
 #include <asio/any_io_executor.hpp>
 #include <asio/associated_executor.hpp>
+#include <asio/associator.hpp>
 #include <asio/async_result.hpp>
 #include <asio/awaitable.hpp>
 #include <asio/compose.hpp>
@@ -40,7 +41,7 @@ namespace tao::pq::internal
 
       static void enqueue( auto& self )
       {
-         const auto executor = self.get_executor();
+         const auto executor = asio::get_associated_executor( self );
          asio::post( executor, std::move( self ) );
       }
 
@@ -67,10 +68,15 @@ namespace tao::pq::internal
       {
          const auto executor = asio::get_associated_executor( token );
          return asio::async_compose< Token, asio_signature< T > >(
-            asio_task_operation< T, asio_driver >{ std::move( op ), {} }, token, executor );
+            asio_task_operation< T, asio_driver >{ std::move( op ) }, token, executor );
       }
    };
 
 }  // namespace tao::pq::internal
+
+template< template< typename, typename > class Associator, typename T, typename Self, typename Default >
+struct asio::associator< Associator, tao::pq::internal::asio_task_pending< T, tao::pq::internal::asio_driver, Self >, Default >
+   : tao::pq::internal::asio_task_associator< Associator, Self, Default >
+{};
 
 #endif

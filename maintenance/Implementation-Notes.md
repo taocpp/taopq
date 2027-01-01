@@ -194,6 +194,11 @@ Both libraries can accept the actual handler. Its associated executor selects th
 The [shared operation](../include/tao/pq/internal/asio_task.hpp) uses `async_compose` to drive the whole task tree.
 Keep the descriptor at a stable address when moving the handler into a wait. Release the registration before polling, since libpq can change the socket. Destroy a pending task before resuming the caller on cancellation.
 
+During strand shutdown, destroying the completion handler can immediately destroy the awaiting coroutine and its locals.
+`async_compose` can destroy that handler before its implementation object. A task stored there could outlive data it borrows from the caller.
+Each post and wait holds an `asio_task_pending`. Its member order ensures that destruction releases the socket registration first, then destroys the task and finally the composed handler.
+The wrapper forwards Asio associations and the separate continuation hint to the composed handler. It calls that handler on each completion so Asio clears the previous cancellation slot.
+
 The non-void completion signature carries an exception pointer and a private `asio_delivery<T>`. An error needs no default-constructed `T`.
 Asio rethrows the exception on resume. On success, the awaiter extracts the value where a throwing move can propagate into the coroutine.
 This relies on the transformed awaiter having the completion signature among its template arguments. Argument-dependent lookup then finds the hidden `operator co_await` in `asio_delivery<T>`.

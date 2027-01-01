@@ -132,7 +132,10 @@ The application controls deadlines. The driver checks for terminal Asio cancella
 Cancellation while a poll is queued takes effect before the task resumes. Cancellation at a check or during a wait abandons the task and reports Asio's `operation_aborted`.
 Cancellation and other descriptor errors throw `boost::system::system_error` in Boost.Asio or `std::system_error` in standalone Asio.
 Cancellation cannot interrupt a running poll or [cancel a PostgreSQL command](Cancellation.md#choosing-a-cancellation-strategy). A completed operation can win a race with cancellation.
-Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop. Destroying the context with a poll queued or a wait outstanding abandons the task without resuming the caller.
+Exceptions from initiating Asio operations, such as allocation failure, can escape the event loop.
+
+Destroying the context with a poll queued or a wait outstanding abandons the task without resuming the caller.
+The adapter releases any socket registration and destroys the task before the awaiting coroutine's locals are destroyed.
 
 Abandonment can close the connection and leave the outcome of a write unknown. If you need a [commit outcome](Event-Loop.md#handling-an-in-flight-commit), drive the commit separately.
 For control over every socket wait and deadline, see the [explicit Boost.Asio example](#boostasio).

@@ -35,6 +35,7 @@ using driver = tao::pq::internal::asio_driver;
 #include <cstddef>
 #include <exception>
 #include <memory>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -102,6 +103,26 @@ namespace
    }
 
    using strand_type = net::strand< net::io_context::executor_type >;
+
+   void check_associations()
+   {
+      net::io_context context;
+      const auto strand = net::make_strand( context );
+      const auto immediate = net::make_strand( context );
+      net::cancellation_signal signal;
+      std::pmr::monotonic_buffer_resource resource;
+      const std::pmr::polymorphic_allocator< int > allocator( &resource );
+      auto allocated = net::bind_allocator( allocator, [] {} );
+      auto ready = net::bind_immediate_executor( immediate, std::move( allocated ) );
+      auto handler = net::bind_executor( strand, net::bind_cancellation_slot( signal.slot(), std::move( ready ) ) );
+
+      bool ran = false;
+      internal::asio_task_pending< void, driver, decltype( handler ) > pending{ std::move( handler ), mark( ran ), {} };
+      TEST_ASSERT( net::get_associated_executor( pending ) == strand );
+      TEST_ASSERT( net::get_associated_immediate_executor( pending, strand ) == immediate );
+      TEST_ASSERT( net::get_associated_cancellation_slot( pending ) == signal.slot() );
+      TEST_ASSERT( net::get_associated_allocator( pending ) == allocator );
+   }
 
    auto yield_twice( const strand_type& strand, int& turns ) -> task< void >
    {
@@ -229,6 +250,62 @@ namespace
       net::co_spawn( net::make_strand( context ), cancel_before_poll( signal, ran, after_yield ), net::bind_cancellation_slot( signal.slot(), done ) );
       context.run();
       TEST_ASSERT( !ran && ( completions == 1 ) );
+   }
+
+   enum class suspension : unsigned char
+   {
+      initial,
+      queued,
+      yielded,
+      waiting
+   };
+
+   auto suspend( suspension& stage, std::shared_ptr< int > ) -> task< void >
+   {
+      stage = suspension::yielded;
+      co_await yield();
+      stage = suspension::waiting;
+      // The first connection poll always requests a writable socket.
+      (void)co_await connect( internal::test_database() );
+      TEST_FAILED;
+   }
+
+   auto await_shutdown( suspension& stage, bool& ordered ) -> net::awaitable< void >
+   {
+      struct caller_guard
+      {
+         std::weak_ptr< int > task_frame;
+         bool& ordered;
+
+         ~caller_guard()
+         {
+            ordered = task_frame.expired();
+         }
+      };
+
+      // The task parameter exists even if the first posted poll never runs.
+      auto owner = std::make_shared< int >( 0 );
+      const caller_guard guard{ owner, ordered };
+      stage = suspension::queued;
+      co_await suspend( stage, std::move( owner ) );
+      TEST_FAILED;
+   }
+
+   void check_shutdown( const suspension stop )
+   {
+      using namespace std::chrono_literals;
+      bool ordered = false;
+      auto stage = suspension::initial;
+      {
+         net::io_context context;
+         // Create the reactor first so the strand shuts down before the socket wait.
+         net::steady_timer timer( context );
+         net::co_spawn( net::make_strand( context ), await_shutdown( stage, ordered ), []( std::exception_ptr ) { TEST_FAILED; } );
+         while( stage != stop ) {
+            TEST_ASSERT( context.run_one_for( 5s ) == 1 );
+         }
+      }
+      TEST_ASSERT( ordered );
    }
 
    enum class action : unsigned char
@@ -422,6 +499,10 @@ namespace
 
    void run()
    {
+      check_associations();
+      check_shutdown( suspension::queued );
+      check_shutdown( suspension::yielded );
+      check_shutdown( suspension::waiting );
       net::io_context context;
       const auto strand = net::make_strand( context );
       auto done = net::co_spawn( strand, check_results( strand ), net::use_future );
