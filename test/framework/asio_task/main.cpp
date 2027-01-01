@@ -22,6 +22,7 @@ using wait_error = std::system_error;
 using driver = tao::pq::internal::asio_driver;
 #endif
 
+#include "utils/attempt.hpp"
 #include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -30,6 +31,7 @@ using driver = tao::pq::internal::asio_driver;
 
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -242,6 +244,71 @@ namespace
       TEST_ASSERT( c->is_open() == ( finish == action::release ) );
    }
 
+   auto finish_copy( nonblocking_table_writer& writer, bool& started ) -> task< std::size_t >
+   {
+      started = true;
+      co_await writer.co_ready();
+      co_return co_await writer.co_commit();
+   }
+
+   auto wait_for_copy( nonblocking_table_writer& writer, bool& started ) -> net::awaitable< void >
+   {
+      try {
+         (void)co_await finish_copy( writer, started );
+         TEST_FAILED;
+      }
+      catch( const wait_error& e ) {
+         TEST_ASSERT( e.code() == net::error::operation_aborted );
+      }
+   }
+
+   void check_cancel_copy()
+   {
+      using namespace std::chrono_literals;
+      const auto info = internal::test_database();
+      const auto c = connection::create( info );
+      const auto other = connection::create( info );
+      // Block the first row so the second fills the socket's send buffer.
+      c->execute( "CREATE TEMP TABLE slow_copy (value text)" );
+      c->execute( "CREATE FUNCTION pg_temp.slow_write() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                  "BEGIN PERFORM pg_advisory_xact_lock(17425,pg_backend_pid()); RETURN NEW; END $$" );
+      c->execute( "CREATE TRIGGER slow_write BEFORE INSERT ON slow_copy FOR EACH ROW EXECUTE FUNCTION pg_temp.slow_write()" );
+      const auto blocker = other->transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17425, $1::integer)", c->backend_pid() );
+      auto writer = table_writer::start( c->direct(), "COPY slow_copy FROM STDIN" );
+      TEST_ASSERT( internal::complete_attempt( writer ) );
+      writer.insert( "first" );
+      TEST_ASSERT( internal::complete_attempt( writer ) );
+      constexpr std::size_t bytes = 8 * 1024 * 1024;
+      writer.insert( std::string( bytes, 'x' ) );
+      TEST_ASSERT( !writer.poll() );
+
+      net::io_context context;
+      net::cancellation_signal signal;
+      bool started = false;
+      int completions = 0;
+      auto done = [ & ]( const std::exception_ptr& error ) {
+         TEST_ASSERT( !error );
+         ++completions;
+      };
+      net::co_spawn( context, wait_for_copy( writer, started ), net::bind_cancellation_slot( signal.slot(), done ) );
+      // The posted poll installs both waits before returning to this thread.
+      while( !started ) {
+         TEST_ASSERT( context.run_one_for( 5s ) == 1 );
+      }
+      const auto interest = writer.interest();
+      TEST_ASSERT( interest.read && interest.write && ( completions == 0 ) );
+      signal.emit( net::cancellation_type::terminal );
+      context.run();
+      TEST_ASSERT( ( completions == 1 ) && c->is_open() );
+
+      // Cancelling the task ends its borrow. Resume without resubmitting the row.
+      blocker->rollback();
+      TEST_ASSERT( internal::complete_attempt( finish_copy( writer, started ) ) == 2 );
+      TEST_ASSERT( c->is_idle() );
+      TEST_ASSERT( c->execute( "SELECT max(length(value)) FROM slow_copy" ).as< std::size_t >() == bytes );
+   }
+
    void check_either()
    {
       // Reproduce a write-ready socket with no readable input independently
@@ -274,6 +341,7 @@ namespace
       done.get();
       check_cancel_before_poll();
       check_either();
+      check_cancel_copy();
       check_wait( action::release );
       check_wait( action::cancel_during_poll );
       check_wait( action::cancel_during_wait );

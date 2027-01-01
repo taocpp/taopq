@@ -126,6 +126,7 @@ must leave the command successful and report the failure through
 | Awaiting COPY startup, typed and raw reads, cleanup, completion and recovery | [`task`](../test/unit/task.cpp) (unit), [`task_copy`](../test/integration/task_copy.cpp), [writer backpressure](../test/integration/copy_stream.cpp) |
 | Coroutine drivers, SQL errors, connection reuse, socket changes and timeout cleanup | [GLib, libevent and libuv](../test/framework/task_driver.cpp), [Qt signals and parent destruction](../test/framework/qt_task/task.cpp) ([separate builds](Testing.md#examples-and-excerpts)) |
 | Experimental direct task awaits, result delivery, executor, cancellation before the first poll, during polling or during a wait, and shutdown | [Asio task tests](../test/framework/asio_task/main.cpp) ([separate build](Testing.md#direct-task-awaits-in-asio)) |
+| Cancelling simultaneous read and write waits under COPY backpressure, then resuming the caller-owned writer | [Boost.Asio and standalone Asio](../test/framework/asio_task/main.cpp) |
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
 | A drained pipeline still blocks competing commands and prepared statement management until `finish()` | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
