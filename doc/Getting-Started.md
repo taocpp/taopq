@@ -151,7 +151,7 @@ for( const auto row : rows ) {
 }
 ```
 
-`name` is a `std::string_view` borrowing from `rows`. Keep the result alive and unchanged while using it.
+`name` is a `std::string_view` borrowing from `rows`. Keep `rows` or a [copy of the result](Result.md#copies-moves-and-assignment) alive while using it.
 `city` owns a string when the column has a value. An empty optional means SQL NULL.
 Rolling back the savepoint preserved Ada’s original city, `London`.
 Grace’s city is SQL NULL, so `value_or("unknown")` supplies the displayed value.

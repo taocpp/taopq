@@ -103,6 +103,11 @@ namespace
       co_return co_await std::move( op );
    }
 
+   auto first_field( result rows ) -> task< field >
+   {
+      co_return rows.at( 0 ).at( 0 );
+   }
+
    auto names( connection& c ) -> task< std::vector< std::string > >
    {
       const auto r = co_await c.execute_start( "VALUES ('Ada'), ('Grace') ORDER BY 1" );
@@ -367,6 +372,9 @@ namespace
       {
          const auto r = complete_attempt( receive( c->execute_start( "SELECT 'hello'::text" ) ) );
          TEST_ASSERT( r.as< std::string_view >() == "hello" );
+         // The frame and its copy of r are gone when the caller uses the field.
+         const auto f = complete_attempt( first_field( r ) );
+         TEST_ASSERT( ( f.view() == "hello" ) && ( f.get() == r.get( 0, 0 ) ) );
       }
       const auto pool = connection_pool::create( info );
       auto op = checkout( *pool );

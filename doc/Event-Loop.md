@@ -213,16 +213,17 @@ The task destroys its frame before the caller receives the value, even with an i
 The usual [restrictions on conversions from temporary results](Result.md#borrowing-and-temporaries) still apply inside a task.
 
 > [!WARNING]
-> Never return a view into a temporary, local variable or by-value parameter that the task destroys.
-> For a local query result `r`, both `co_return r[ 0 ];` in a `task<row>` and `co_return r.as< std::string_view >();` in a `task<std::string_view>` compile but leave dangling views.
+> Never return a view into storage that expires with the task or a temporary.
+> If a local query result `r` is the last owner of its data, both `co_return r[ 0 ];` in a `task<row>` and `co_return r.as< std::string_view >();` in a `task<std::string_view>` compile but leave dangling views.
 > In a `task<std::string_view>`, even `co_return r.as< std::string >();` borrows from a temporary string.
 
 For a local query result, return a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results) such as `std::string`, `std::vector<std::string>` or an [aggregate with owning members](#returning-an-aggregate).
 To let the caller borrow, return the whole result with `task<result>` and `co_return r;`.
-The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
+The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping [an owner of the data](Result.md#copying-moving-and-assigning-results) alive.
 
-A `row` or `field` needs the specific result object it came from. Keeping another copy of the result alive is insufficient.
-Iterators from `r.begin()` and [typed views](Result.md#typed-iteration) from `r.iter< int >()` also borrow from `r`.
+A task taking `result r` by value can return `r.at( 0 )` or a field from it if the caller retains a copy of `r` through the last use.
+The same rule applies to `r.begin()` and the [borrowing typed view](Result.md#typed-iteration) from `r.iter< int >()`.
+An iterator into a typed view also needs that particular view, so never return an iterator into a local typed view.
 For lazy conversion, use `co_return std::move( r ).iter< int >();` with a non-const `r` and the owning view type as the task result.
 
 For COPY, a task can return a `table_row`, `table_field` or raw chunk from a caller-owned reader.

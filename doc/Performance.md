@@ -52,7 +52,7 @@ The [streaming example](../example/streaming/main.cpp) uses `iter<int>()` to sum
 
 Reading the same row again through `iter<T>()` repeats the conversion.
 If you need every value several times, `as_container<C>()` lets you convert each row once and reuse the values.
-Keep the result alive and unchanged while using [values that borrow its storage](Result.md#borrowing-and-temporaries).
+Keep the result or a copy alive while using [values that borrow its storage](Result.md#copies-moves-and-assignment).
 
 ### Scheduling
 
@@ -109,7 +109,7 @@ For a single non-null text column, compare these [conversion choices](#conversio
 | `chunk.as_container<std::vector<std::string_view>>()` | The vector stores views. The text still belongs to the chunk. |
 | `chunk.as_container<std::vector<std::string>>()` | The vector stores independent copies of all the strings. |
 
-Keep the original result alive and unchanged while using [borrowed values](Concepts.md#what-must-stay-alive), including views nested in containers or structs.
+Keep an owner of the chunk alive while using [borrowed values](Concepts.md#what-must-stay-alive), including views nested in containers or structs.
 
 ### Choosing a chunk size
 

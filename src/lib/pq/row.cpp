@@ -15,8 +15,8 @@
 
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/conversion.hpp>
+#include <tao/pq/internal/result_data.hpp>
 #include <tao/pq/oid.hpp>
-#include <tao/pq/result.hpp>
 #include <tao/pq/result_traits.hpp>
 
 namespace tao::pq

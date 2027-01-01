@@ -1149,7 +1149,7 @@ while( !response ) {
 const auto answer = response->as< int >();
 ```
 
-Assigning `std::nullopt` clears an engaged optional. Both clearing it and [replacing its result](Result.md#copying-moving-and-assigning-results) invalidate views borrowed from the previous result. Finish using those views before the next assignment.
+Assigning `std::nullopt` clears an engaged optional. Before clearing or replacing the result, finish using its views or [keep a copy of the result](Result.md#copying-moving-and-assigning-results).
 
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Session.md#checking-status) returned false.

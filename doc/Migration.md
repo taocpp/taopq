@@ -8,7 +8,7 @@ This guide covers upgrading from **`v1.0.0-beta.3`** (reported as `0.9.0` in the
 If you followed development between releases, also check [intermediate revisions](#intermediate-development-revisions).
 
 > [!WARNING]
-> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter` and `table_writer`.
+> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter`, `result` and `table_writer`.
 
 1. [Check build requirements](#build-changes) and relink your application.
 2. [Review code that still compiles](#changes-to-check-even-if-your-code-compiles). Test these paths before deploying.
@@ -417,6 +417,8 @@ Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing 
 For example, replace `connection->execute( sql ).get( 0, 0 )` with `const auto rows = connection->execute( sql );` followed by `rows.get( 0, 0 )`.
 For a single owned value, use `connection->execute( sql ).as< std::string >()`.
 
+Rows, fields and result iterators now [borrow the shared result data](Result.md#copies-moves-and-assignment). Keep a copy of the result to use them after the original is destroyed or reassigned. Swapping two results preserves views into both.
+
 ### Reading pairs and tuples
 
 Pass the complete [pair or tuple type](Result.md#pairs-and-tuples) to `as<T>()` on a result, query row or COPY row.
@@ -689,7 +691,7 @@ If you returned an optional from a `task<bool>`, use `co_return value.has_value(
 ### Coroutine result ownership
 
 Tasks now accept [borrowed values](Event-Loop.md#returning-borrowed-values), including rows, fields and containers of views.
-Check that the storage outlives every use by the caller. For a local query result, return an owning value such as `std::string` or return the whole result with `task<result>`.
+Check that the storage outlives every use by the caller. If the task holds the last copy of a query result, return an owning value such as `std::string` or return the whole result with `task<result>`.
 If the task owns the COPY reader, [copy the data you need](Bulk-Transfer.md#keeping-data-across-reads) before returning.
 
 ### Coroutine alignment
@@ -796,6 +798,11 @@ Copying a list or calling `reset(other)` copies the parameter arrays and can all
 If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
 
 ### Typed iteration and result traits
+
+The concrete result iterator types and the return type of `rows.iter<T>()` for lvalue results have changed.
+Use `result::const_iterator`, `result::const_reverse_iterator` or `auto` for result iterators.
+If you used `view.base().base()` to recover the original `result`, retain a copy of `rows` instead.
+The [typed view](Result.md#typed-iteration) now borrows the shared data. Keep the view itself alive and unchanged for its iterators.
 
 For query results and blocking COPY readers, replace `iter<T, U, ...>()` with [`iter<std::tuple<T, U, ...>>()`](Result.md#typed-iteration).
 If you forward a parameter pack, preserve the single-type case. `iter<T>()` yields `T` and `iter<std::tuple<T>>()` yields a one-element tuple.

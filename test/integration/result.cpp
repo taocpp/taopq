@@ -504,7 +504,14 @@ namespace
       }
       TEST_ASSERT( ( observed.destroyed == 1 ) && ( retained->underlying_raw_ptr() == observed.current ) );
       TEST_ASSERT( retained->as< int >() == 42 );
+      const auto row = retained->at( 0 );
+      const auto it = retained->begin();
+      const auto typed = retained->iter< int >();
+      auto owner = retained;
       retained.reset();
+      TEST_ASSERT( ( row.as< int >() == 42 ) && ( it->as< int >() == 42 ) && ( typed.front() == 42 ) );
+      // None of the views keeps the native result alive.
+      owner.reset();
       TEST_ASSERT( !observed.current && ( observed.destroyed == 2 ) );
    }
 
@@ -518,12 +525,19 @@ namespace
       const auto text = field.view();
       const auto it = source.begin();
       const auto typed = source.iter< std::tuple< std::string_view, int > >();
+      const auto slice = row.slice( 0, 1 );
+      const auto column = slice.begin();
+      const auto first = typed.begin();
+      const auto check_views = [ & ] {
+         TEST_ASSERT( ( row.get< int >( 1 ) == 2 ) && ( field.view() == "Grace" ) && ( text == "Grace" ) );
+         TEST_ASSERT( ( slice.as< std::string_view >() == "Grace" ) && ( column->view() == "Grace" ) );
+         TEST_ASSERT( ( it->columns() == 2 ) && ( it->get< int >( 1 ) == 1 ) );
+         TEST_ASSERT( ( typed.size() == 2 ) && ( std::get< 0 >( *first ) == "Ada" ) && ( std::get< 0 >( typed.back() ) == "Grace" ) );
+      };
       const auto check_source = [ & ] {
          TEST_ASSERT( source.underlying_raw_ptr() == native );
          TEST_ASSERT( ( source.size() == 2 ) && ( source.columns() == 2 ) );
-         TEST_ASSERT( ( row.get< int >( 1 ) == 2 ) && ( field.view() == "Grace" ) && ( text == "Grace" ) );
-         TEST_ASSERT( it->get< int >( 1 ) == 1 );
-         TEST_ASSERT( std::get< 0 >( *typed.begin() ) == "Ada" );
+         check_views();
       };
 
       const auto copy = source;
@@ -532,11 +546,11 @@ namespace
       check_source();
 
       auto target = connection.execute( "SELECT 42 AS answer" );
+      const auto previous = target.at( 0 );
       const auto retained = target;
-      const auto previous = retained.at( 0 );
       target = source;
       TEST_ASSERT( ( target.underlying_raw_ptr() == native ) && ( target.size() == 2 ) && ( target.columns() == 2 ) );
-      TEST_ASSERT( ( previous.as< int >() == 42 ) && ( retained.name( 0 ) == "answer" ) );
+      TEST_ASSERT( ( previous.name( 0 ) == "answer" ) && ( previous.as< int >() == 42 ) );
       check_source();
 
       target = connection.execute( "CREATE TEMP TABLE assignment_test (id integer)" );
@@ -555,11 +569,13 @@ namespace
 
       const auto id = connection.prepare( "assignment_query", "SELECT $1::integer AS number" );
       auto description = connection.describe( id );
+      const auto reverse = target.rbegin();
       std::swap( description, target );
       TEST_ASSERT( target.empty() && ( target.columns() == 1 ) && ( target.name( 0 ) == "number" ) );
       TEST_ASSERT( ( target.parameters() == 1 ) && ( target.parameter_type( 0 ) == tao::pq::oid::int4 ) );
       TEST_ASSERT( ( description.underlying_raw_ptr() == native ) && ( description.size() == 2 ) && ( description.columns() == 2 ) );
       TEST_ASSERT( description.parameters() == 0 );
+      TEST_ASSERT( reverse->get< int >( 1 ) == 2 );
 
       std::optional< result > slot;
       const std::optional< result > saved = retained;
@@ -570,6 +586,10 @@ namespace
       slot = saved;
       TEST_ASSERT( slot->as< int >() == 42 );
       check_source();
+
+      source = retained;
+      TEST_ASSERT( source.as< int >() == 42 );
+      check_views();
    }
 
    void run()

@@ -24,24 +24,29 @@ namespace tao::pq
    class result;
    class field;
 
+   namespace internal
+   {
+      class result_data;
+   }  // namespace internal
+
    class row final
    {
    private:
       friend class field;
       friend struct internal::result_input;
-      friend class result;
+      friend class internal::result_data;
 
       template< result_type_direct T, internal::result_row Row >
       friend auto internal::convert_field( Row, std::size_t ) -> T;
 
-      const result* m_result = nullptr;
+      const internal::result_data* m_result = nullptr;
       std::size_t m_row = 0;
       std::size_t m_offset = 0;
       std::size_t m_columns = 0;
 
       row() = default;
 
-      row( const result& in_result, const std::size_t in_row, const std::size_t in_offset, const std::size_t in_columns ) noexcept
+      row( const internal::result_data& in_result, const std::size_t in_row, const std::size_t in_offset, const std::size_t in_columns ) noexcept
          : m_result( &in_result ),
            m_row( in_row ),
            m_offset( in_offset ),

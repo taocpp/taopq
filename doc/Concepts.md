@@ -33,14 +33,14 @@ When combining operations, ask what keeps each object alive, what invalidates it
 | [Transaction](Transaction.md#transaction-ordering) or [pipeline](Pipeline.md#pipeline-ownership) | Its connection and any parent until it finishes | A finished handle cannot issue commands or retain a checkout. A [saved connection pointer](Connection-Pool.md#ownership-and-return) still retains it. |
 | [Prepared identifier](Statement.md#prepared-statements) | A statement name | Execution needs a matching statement on the selected session. Reset or deallocation can remove it. |
 | [Dynamic parameter list](Statement.md#copying-and-combining-lists) | A snapshot of encoded arguments | Rebinding changes that list. Copies keep the old bindings. Follow the [custom trait rules](Parameter-Type-Conversion.md#return-values-and-lifetimes) for retained references. |
-| [Query result](Result.md#copying-moving-and-assigning-results) | Shared result data independent of the connection | A row, field, slice or iterator still refers to the particular C++ result that produced it. Keep that object unchanged. |
-| [Typed query view](Result.md#typed-iteration) | Owns a result from an rvalue or borrows an lvalue | Keep the view alive for iterators and any borrowed result alive and unchanged. |
+| [Query result](Result.md#copying-moving-and-assigning-results) | Shared result data independent of the connection | For rows, fields, slices and iterators, keep at least one owner of the same data alive. |
+| [Typed query view](Result.md#typed-iteration) | Owns a result from an rvalue or borrows shared data from an lvalue | Keep the view alive for its iterators. A borrowing view also needs an owner of the data. |
 | [COPY row, field or buffer](Bulk-Transfer.md#accessing-copy-fields-directly) | No independent owner | Finish reading before the reader advances, replaces the buffer, finishes or dies. |
 | [Callback snapshot](Callbacks.md#callback-getter-ownership) | The registered callable when the getter returns a shared pointer | Referenced captures need their own lifetime through the last invocation. A polling function reference borrows the registration. |
 
 An owning container stores its converted elements. Those elements can themselves borrow storage.
 For example, the views in `rows.as_container<std::vector<std::string_view>>()` borrow text from `rows`.
-Collect `std::string` values to keep the text after `rows` is destroyed. Check the same distinction for [aggregates and user conversions](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+Collect `std::string` values to keep the text after the last result owner is gone. Check the same distinction for [aggregates and user conversions](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 ## What a return value establishes
 

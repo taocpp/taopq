@@ -266,12 +266,12 @@ Creating the view takes constant time. Copying the string takes time proportiona
 For [COPY fields](Bulk-Transfer.md#sql-null-and-field-text), both conversions scan for the terminating NUL.
 
 > [!WARNING]
-> Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
+> Keep the [query result or a copy](Result.md#copying-moving-and-assigning-results) alive and its data unchanged for as long as you use borrowed values, including those inside a container.
 > Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
 
 Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For `as_container<C>()`, this applies to the container's `value_type`.
-You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data, so use any borrowed value before the full expression ends.
-[Typed iteration](Result.md#typed-iteration) on a non-const temporary returns a view that owns the result. Keep that view alive while using values that borrow from it.
+You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data. If the temporary is the last owner, finish using borrowed values before the full expression ends.
+[Typed iteration](Result.md#typed-iteration) on a non-const temporary returns a view that owns the result. Keep that view alive for its iterators and retain an owner of the data for borrowed values.
 
 ```c++
 const auto rows = connection->execute(
@@ -332,7 +332,7 @@ const auto borrowed =
 ```
 
 The `const int` key is stored by value, as it is in a `std::map`.
-The string in `owned` survives replacement or destruction of `rows`. Either operation invalidates the view in `borrowed`.
+The string in `owned` survives replacement or destruction of `rows`. The view in `borrowed` survives only if another owner retains the same data.
 The same restriction applies to a `const char*` result. For COPY, use borrowed text only while the [current row](Bulk-Transfer.md#keeping-data-across-reads) is valid.
 
 These rules apply to reading results. You can still pass a pair or tuple of references, including the tuple returned by `std::tie()`, as a query parameter.

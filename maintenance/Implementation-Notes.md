@@ -226,7 +226,9 @@ Each component consumes at least one column, so zero signals an empty or overflo
 The [result type test](../test/unit/result_type.cpp) uses custom widths near `SIZE_MAX` to check that overflow cannot make a composite eligible for single-field conversion.
 
 [`internal::typed_rows<T>()`](../include/tao/pq/internal/typed_rows.hpp) checks the width once, even for an empty range, then uses `get<T>(0)` on each dereference.
-Forward the range to `std::views::transform` so the view owns temporary results and borrows lvalue results and COPY readers.
+For an lvalue result, pass the shared [`result_data`](../include/tao/pq/internal/result_data.hpp) range to `std::views::transform`. Passing the `result` itself would tie the view to the lifetime and assignments of one handle.
+Rows and result iterators borrow the same range, which keeps the native result and cached dimensions together.
+Forward rvalue results and lvalue COPY readers directly so the transform view owns the former and borrows the latter.
 The conversion returns `T` directly, including references and immovable values.
 
 ### Result conversion diagnostics

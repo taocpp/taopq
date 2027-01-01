@@ -147,8 +147,8 @@ for( const auto u : reader.iter< user >() ) {
 ```
 
 Members such as `std::string_view` borrow the underlying storage.
-For query rows, keep the result or owning view alive and unchanged. For COPY, use borrowed members before advancing the reader, canceling the transfer or destroying the reader. Choose `std::string` to retain text.
-Use self-contained members when [returning an aggregate](Event-Loop.md#returning-an-aggregate) converted from a coroutine's local result.
+For query rows, keep [an owner of the data](Result.md#copies-moves-and-assignment) alive. For COPY, use borrowed members before advancing the reader, canceling the transfer or destroying the reader. Choose `std::string` to retain text.
+Use self-contained members when [returning an aggregate](Event-Loop.md#returning-an-aggregate) if the coroutine holds the last copy of the result.
 
 ## Example
 

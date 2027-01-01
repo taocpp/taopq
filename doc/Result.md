@@ -60,7 +60,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 ### Reading this reference
 
 **Shared guarantees.** Reads and conversions leave the result and existing views unchanged, even on failure. They cannot undo side effects of application code.
-Keep the [original result alive and unchanged](#copies-moves-and-assignment) while using borrowed data.
+Keep [an owner of the data](#copies-moves-and-assignment) alive while using borrowed values.
 
 **Reading the declarations.** In call summaries, `result`, `row` and `field` stand for named objects.
 Member declarations use names from their class scope. Constraints in `internal` are implementation details.
@@ -118,7 +118,7 @@ auto optional() const&& = delete;
 A [custom conversion for `std::optional<T>`](Result-Type-Conversion.md#optional-result-requirements) cannot relax these requirements.
 
 **Lifetime.** On an rvalue result, both calls require a [self-contained result type](Result-Type-Conversion.md#self-contained-and-borrowed-results).
-For a value that borrows from the result, keep the [named result alive and unchanged](#borrowing-and-temporaries), even when the value is inside an optional.
+For a borrowed value, keep the [result or a copy](#copies-moves-and-assignment) alive, even when the value is inside an optional.
 
 **Exceptions.** A row or column count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 A built-in conversion that cannot represent a value throws [`tao::pq::conversion_error`](Result-Type-Conversion.md#conversion-errors).
@@ -268,20 +268,24 @@ When streaming, [retaining a result](Performance.md#keeping-results-alive) keeps
 Construction from another result, assignment and `std::swap` are non-throwing. Assignment requires a non-const lvalue destination.
 Use `std::optional< tao::pq::result >` when you have no result yet. A result has no default constructor or equality comparison.
 
-**Assignment invalidates views into the destination.** Swapping two results invalidates views into both. Self-copy and self-move assignment leave the result and its views unchanged.
-These rules cover rows, slices, fields, iterators, [typed views that borrow the result](#typed-iteration), borrowed values such as `std::string_view` and `const char*`, and pointers returned by `underlying_raw_ptr()`.
-Keep the result unchanged throughout iteration and conversion, including inside callbacks and custom traits that can access it through another reference.
+**Views stay with the data.** Keep at least one result that owns the same `PGresult` alive and leave the native data unchanged.
+This rule covers rows, slices, fields, row and field iterators, [borrowing typed views](#typed-iteration), borrowed text and pointers returned by `underlying_raw_ptr()`.
+Iterators into a typed view also need that particular view to stay alive and unchanged.
 
-To keep using the old data, copy the result **before** borrowing from it and take views from the retained copy.
+You can copy a result before or after taking a view.
+Assigning to or destroying the original result leaves the view valid if another owner retains the old data.
+Swapping two results preserves views into both. Self-copy and self-move assignment leave the result and its views unchanged.
 
 ```c++
 auto current = connection->execute( "SELECT $1", "Ada" );
+const auto field = current.at( 0 ).at( 0 );
 const auto previous = current;
-const auto name = previous.as< std::string_view >();
 
 current = connection->execute( "SELECT $1", "Grace" );
-// name still refers to "Ada" through previous.
+const auto name = field.view();  // "Ada", kept alive by previous.
 ```
+
+When reading or converting a result, keep the object you call the method on alive and unchanged throughout the call, including during callbacks and custom conversions.
 
 ### Copying rows and fields
 
@@ -292,7 +296,7 @@ To add behavior, store a view as a member.
 ### Reading results across threads
 
 After a synchronized handoff, several threads can read a completed result concurrently, even while another thread uses the connection.
-Keep each result alive and unchanged while anyone reads it or uses its views. When passing a copy to a worker, take views from the worker's copy.
+Keep each result object alive and unchanged while a thread reads that object. You can pass a worker a view together with a copy of the result that keeps its data alive.
 
 Copies share the same [native result](#native-result-access). Follow [libpq's threading rules➚](https://www.postgresql.org/docs/17/libpq-threading.html) and exclude all other access to that data during native mutation.
 Synchronize any mutable state shared by custom conversions.
@@ -308,7 +312,7 @@ Synchronize any mutable state shared by custom conversions.
 auto underlying_raw_ptr() const&& -> const PGresult* = delete;
 ```
 
-Keep the original result alive and unchanged. Never call `PQclear()` on the pointer or invalidate data shared with other results and views.
+Keep an owner of the native result alive. Never call `PQclear()` on the pointer or invalidate data shared with other results and views.
 
 <a id="temporary-results-and-borrowing"></a>
 
@@ -317,7 +321,7 @@ Keep the original result alive and unchanged. Never call `PQclear()` on the poin
 You can use `operator[]` and `at()` on a temporary result to inspect a field or convert it to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 > [!WARNING]
-> Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
+> If a temporary is the only owner, finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
 
 ```c++
 const auto name =
@@ -363,9 +367,7 @@ for( const auto row :
 }
 ```
 
-Copies of a result share the underlying `PGresult`. Rows, fields and iterators refer to the specific C++ result object that produced them.
-Keep that object alive and [unchanged](#copies-moves-and-assignment) even if another result shares its storage.
-The compiler cannot detect all lifetime errors, such as returning a view into a local result from a function.
+The compiler cannot detect all lifetime errors. A function that returns a view into a local result must ensure that [another owner](#copies-moves-and-assignment) keeps the data alive.
 
 ## Result Status
 
@@ -487,7 +489,7 @@ auto get( std::size_t, std::size_t ) const&&
 ```
 
 **Exceptions.** Both functions throw `std::out_of_range` for an invalid index. `get()` throws `tao::pq::conversion_error` for SQL NULL.
-Keep the [result alive and unchanged](#borrowing-and-temporaries) while using the pointer.
+Keep the [result or a copy](#copies-moves-and-assignment) alive while using the pointer.
 
 ### Row Access
 
@@ -509,7 +511,7 @@ Access a row of a `tao::pq::result` by its zero-based index.
 **By position.** `result.at(index)` throws `std::out_of_range` if `index >= result.size()`.
 `result[index]` is `noexcept` and requires `index < result.size()`. It skips the bounds check.
 
-Both functions return a `tao::pq::row` by value. Keep the result alive and unchanged while using the row.
+Both functions return a `tao::pq::row` by value. Keep the result or a copy alive while using the row.
 See [invalidation rules](#copies-moves-and-assignment) and [temporary results](#borrowing-and-temporaries).
 
 **Exception safety.** `at()` provides the strong exception guarantee. The result and existing views remain unchanged on failure.
@@ -519,7 +521,7 @@ For iteration, see [ranges and views](#ranges-and-views).
 ### Field Access
 
 Use `row` to select fields by position or name. Column numbers start at zero within the current row or slice.
-Each field and slice borrows the original result. Keep that result alive and unchanged. The source row can be temporary.
+Fields and slices borrow the shared result data. Keep the result or a copy alive. The source row can be temporary.
 Failed lookups leave the result and views unchanged.
 
 #### Slicing a row
@@ -612,7 +614,7 @@ A field also exposes [column metadata](#column-metadata) and the raw text return
 Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them. For SQL NULL, `view()` and `get()` throw `tao::pq::conversion_error`.
 
 `view()` and `as<std::string_view>()` both use the length supplied by libpq and borrow the same storage as `get()`.
-Keep the [result alive](#borrowing-and-temporaries) while using any of these values. The row and field objects can be temporary.
+Keep the [result or a copy](#copies-moves-and-assignment) alive while using any of these values. The row and field objects can be temporary.
 
 ```c++
 const auto rows = connection->execute( "SELECT $1", "Ada" );
@@ -660,7 +662,7 @@ For field and row conversions, an unrepresentable built-in value or an unexpecte
 [Custom conversion exceptions](Result-Type-Conversion.md#errors-in-custom-conversions) propagate unchanged.
 The result remains available for inspection or another conversion.
 
-Keep the [original result alive and unchanged](#borrowing-and-temporaries) for any value that borrows its data.
+Keep the [result or a copy](#copies-moves-and-assignment) alive for any value that borrows its data.
 A row or field cannot detect whether it came from a temporary result.
 
 ## Row Data Conversion
@@ -770,7 +772,7 @@ auto as_container() const&& = delete;
 **Requirements.** `as_container()` requires a [container that supports insertion](#insertion-requirements) and a `value_type` that supports query row conversion.
 The entire `value_type` must be [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) when calling `as_container()` on an rvalue result.
 
-**Ownership.** You own the returned container. For borrowed elements, keep the original result alive and unchanged.
+**Ownership.** You own the returned container. For borrowed elements, keep the [result or a copy](#copies-moves-and-assignment) alive.
 
 **Exceptions.** A column count mismatch throws `tao::pq::result_error` before container construction, even for zero rows.
 [Row conversion failures](#errors-and-borrowing) and exceptions from container construction, reservation, insertion or return propagate.
@@ -824,9 +826,9 @@ Choose a range according to what you want to traverse and how long you need the 
 
 | Range | Traversal | What must stay valid |
 |---|---|---|
-| `result` | Rows in any order | Keep the result alive and unchanged. |
-| `row` or a slice | Fields in any order | Keep the result alive and unchanged. Field iterators can outlive the row or slice. |
-| [`result::iter<T>()`](#typed-iteration) | Any order, lazy conversion | Iterators need the typed view. If the view borrows a result, keep that result alive and unchanged too. |
+| `result` | Rows in any order | Keep the result or a copy alive for saved iterators and rows. |
+| `row` or a slice | Fields in any order | Keep the result or a copy alive. Field iterators can outlive the row or slice. |
+| [`result::iter<T>()`](#typed-iteration) | Any order, lazy conversion | Iterators need the typed view. A borrowing view also needs an owner of the data. |
 | [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
 | [`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using [borrowed values](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
 | [`table_row`](Bulk-Transfer.md#what-invalidates-borrowed-data) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
@@ -834,10 +836,12 @@ Choose a range according to what you want to traverse and how long you need the 
 Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
 Use SQL to limit how many rows PostgreSQL sends. For incremental retrieval, use [chunk mode](Transaction.md#streaming-query-results).
 
+A standard adaptor applied directly to an lvalue result, such as `rows | std::views::take( 2 )`, can store a reference to `rows` itself. Keep that object alive and unchanged when using the adaptor.
+
 ### Row and field iterators
 
 Use a `result` to iterate over rows and a `row` or slice to iterate over fields.
-Both ranges are read-only and sized. Keep the original result alive and unchanged.
+Both ranges are read-only and sized. Their iterators [borrow the shared data](#copies-moves-and-assignment).
 
 | Property | `result` | `row` or slice |
 |---|---|---|
@@ -861,6 +865,7 @@ For `result` and `row`, `size_type` is `std::size_t` and `difference_type` is `s
 #### Iterator behavior
 
 **Preconditions.** Compare or subtract iterators from the same range. Stay within the range or its past-the-end position.
+After replacing a result, pair a saved row iterator with the saved end iterator or one from a copy of the old result.
 Dereference only positions that refer to elements.
 
 **Cost and exceptions.** Comparing, subtracting, advancing, indexing and dereferencing these iterators take constant time and do not throw.
@@ -881,7 +886,7 @@ const auto it = std::ranges::find_if(
    []( const auto& field ) { return field.is_null(); } );
 ```
 
-**Lifetime.** Destroying or reassigning a row or slice leaves existing fields and field iterators valid while the original result stays alive and unchanged. A field's `index()` stays relative to the view that produced it.
+**Lifetime.** Destroying or reassigning a row or slice leaves existing fields and field iterators valid while an owner retains the data. A field's `index()` stays relative to the view that produced it.
 
 ```c++
 const auto result = connection->execute(
@@ -986,10 +991,10 @@ The returned `std::ranges::transform_view` is a sized, common, random-access ran
 
 | Call | View |
 |---|---|
-| `rows.iter<T>()` | Copyable. Borrows the lvalue result, which must stay alive and unchanged. |
+| `rows.iter<T>()` | Copyable. Borrows the shared data. Keep `rows` or a copy alive. |
 | `connection->execute( sql ).iter<T>()` or `std::move( rows ).iter<T>()` | Move-only. Owns a result without copying the rows. Requires a non-const rvalue. |
 
-[Keep the view alive and unchanged](#keeping-iterators-valid) while using its iterators or any values that borrow from a result it owns.
+[Keep the view alive and unchanged](#keeping-iterators-valid) while using its iterators. Converted values that borrow field data need [an owner of that data](#copies-moves-and-assignment) even after iteration ends.
 For example, saving just the string view from `connection->execute( sql ).iter< std::string_view >().front()` leaves it dangling.
 
 | Operation | Work | Possible failure |
@@ -1058,7 +1063,7 @@ If `ids` owns its result, pipe the temporary view directly into the adaptors or 
 
 #### Keeping iterators valid
 
-A range-based loop keeps a temporary view alive through the loop. If you save an iterator, give the view a name too.
+A range-based loop keeps a temporary view alive through the loop. If you save an iterator, give the view a name too. Copying the view does not extend the lifetime of the original view's iterators.
 
 ```c++
 const auto rows = connection->execute( "SELECT $1", 42 );

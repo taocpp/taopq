@@ -17,8 +17,8 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/native_result.hpp>
+#include <tao/pq/internal/result_data.hpp>
 #include <tao/pq/internal/typed_rows.hpp>
-#include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -43,18 +43,13 @@ namespace tao::pq
       friend class connection;
       friend class describe_attempt;
       friend class query_attempt;
-      friend class row;
       friend class table_reader;
       friend class table_writer;
       friend class internal::query_state;
 
-      std::shared_ptr< PGresult > m_pgresult;
-      std::size_t m_columns;
-      std::size_t m_rows;
+      std::shared_ptr< const internal::result_data > m_data;
 
-      void check_row( const std::size_t row ) const;
-      void check_column( std::size_t column ) const;
-      [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
+      void check_row( std::size_t row ) const;
 
       // Consumes a nonempty native result after protocol accounting is complete.
       explicit result( internal::native_result pgresult );
@@ -90,24 +85,43 @@ namespace tao::pq
 
       [[nodiscard]] auto columns() const noexcept -> std::size_t
       {
-         return m_columns;
+         return m_data->columns();
       }
 
-      [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
-      [[nodiscard]] auto type( std::size_t column ) const -> oid;
-      [[nodiscard]] auto type_modifier( std::size_t column ) const -> int;
-      [[nodiscard]] auto table( std::size_t column ) const -> oid;
-      [[nodiscard]] auto table_column( std::size_t column ) const -> int;
+      [[nodiscard]] auto name( const std::size_t column ) const -> std::string
+      {
+         return m_data->name( column );
+      }
+
+      [[nodiscard]] auto type( const std::size_t column ) const -> oid
+      {
+         return m_data->type( column );
+      }
+
+      [[nodiscard]] auto type_modifier( const std::size_t column ) const -> int
+      {
+         return m_data->type_modifier( column );
+      }
+
+      [[nodiscard]] auto table( const std::size_t column ) const -> oid
+      {
+         return m_data->table( column );
+      }
+
+      [[nodiscard]] auto table_column( const std::size_t column ) const -> int
+      {
+         return m_data->table_column( column );
+      }
 
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
-         return index_impl( internal::checked_text( in_name ).c_str() );
+         return m_data->index_impl( internal::checked_text( in_name ).c_str() );
       }
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {
-         return m_rows;
+         return m_data->size();
       }
 
       [[nodiscard]] auto empty() const noexcept -> bool
@@ -122,19 +136,19 @@ namespace tao::pq
       using reference = value_type;
       using const_reference = value_type;
 
-      using const_iterator = internal::view_iterator< result, value_type, const result* >;
+      using const_iterator = internal::result_data::const_iterator;
       using iterator = const_iterator;
-      using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
+      using const_reverse_iterator = internal::result_data::const_reverse_iterator;
       using reverse_iterator = const_reverse_iterator;
 
       [[nodiscard]] auto begin() const& noexcept -> const_iterator
       {
-         return { this, 0 };
+         return m_data->begin();
       }
 
       [[nodiscard]] auto end() const& noexcept -> const_iterator
       {
-         return { this, static_cast< difference_type >( size() ) };
+         return m_data->end();
       }
 
       [[nodiscard]] auto cbegin() const& noexcept
@@ -167,7 +181,7 @@ namespace tao::pq
          return rend();
       }
 
-      // Iterators and rows refer to this result object.
+      // A temporary may be the last owner of the data.
       auto begin() const&& -> const_iterator = delete;
       auto end() const&& -> const_iterator = delete;
       auto cbegin() const&& -> const_iterator = delete;
@@ -180,7 +194,7 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto iter() const&
       {
-         return internal::typed_rows< T >( *this, "result" );
+         return internal::typed_rows< T >( *m_data, "result" );
       }
 
       template< result_type T >
@@ -197,7 +211,7 @@ namespace tao::pq
 
       [[nodiscard]] auto operator[]( const std::size_t row ) const& noexcept
       {
-         return pq::row( *this, row, 0, m_columns );
+         return ( *m_data )[ row ];
       }
 
       [[nodiscard]] auto at( const std::size_t row ) const& -> pq::row;
@@ -215,7 +229,7 @@ namespace tao::pq
                return ( *this )[ 0 ].as< T >();
 
             default:
-               throw result_error( std::format( "invalid result size: {} rows, expected 1 row", m_rows ) );
+               throw result_error( std::format( "invalid result size: {} rows, expected 1 row", size() ) );
          }
       }
 
@@ -229,14 +243,14 @@ namespace tao::pq
          switch( size() ) {
             case 0:
                // Even an empty result must match the column count expected by T.
-               internal::check_columns< T >( m_columns, "result" );
+               internal::check_columns< T >( columns(), "result" );
                return std::nullopt;
 
             case 1:
                return std::optional< T >( std::in_place, ( *this )[ 0 ].as< T >() );
 
             default:
-               throw result_error( std::format( "invalid result size: {} rows, expected 0 or 1 rows", m_rows ) );
+               throw result_error( std::format( "invalid result size: {} rows, expected 0 or 1 rows", size() ) );
          }
       }
 
@@ -248,7 +262,7 @@ namespace tao::pq
          requires internal::result_container< T, row >
       [[nodiscard]] auto as_container() const& -> T
       {
-         internal::check_columns< typename T::value_type >( m_columns, "result" );
+         internal::check_columns< typename T::value_type >( columns(), "result" );
          T nrv;
          if constexpr( requires { nrv.reserve( size() ); } ) {
             nrv.reserve( size() );
@@ -265,12 +279,12 @@ namespace tao::pq
 
       [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*
       {
-         return m_pgresult.get();
+         return m_data->m_pgresult.get();
       }
 
       [[nodiscard]] auto underlying_raw_ptr() const& noexcept -> const PGresult*
       {
-         return m_pgresult.get();
+         return m_data->m_pgresult.get();
       }
 
       auto underlying_raw_ptr() const&& -> const PGresult* = delete;

@@ -531,7 +531,7 @@ You can transfer a connection between threads after synchronizing the handoff. A
 | Object | Access rule |
 |---|---|
 | Independent connections | Different threads can execute commands concurrently. |
-| [Completed result and its views](Result.md#reading-results-across-threads) | Threads can read the same data concurrently. Keep the result behind each view alive and unchanged. |
+| [Completed result and its views](Result.md#reading-results-across-threads) | Threads can read the same data concurrently. Keep an owner of the shared data alive for each view. |
 | Transaction, savepoint, pipeline, COPY reader or writer, large object | Share the underlying connection's exclusive access requirement. |
 | [Connection pool](Connection-Pool.md#thread-safety) | Concurrent checkouts and returns are supported. Each checkout still needs exclusive access. |
 | [Cancellation handle](Cancellation.md#query-cancellation) | Create it while you have exclusive access to the connection. Another thread can dispatch it while the database thread waits. |

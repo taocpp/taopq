@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <format>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,26 +19,26 @@
 #include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/native_result.hpp>
+#include <tao/pq/internal/result_data.hpp>
 #include <tao/pq/oid.hpp>
 
 namespace tao::pq
 {
    void result::check_row( const std::size_t row ) const
    {
-      if( !( row < m_rows ) ) {
-         if( m_rows == 0 ) {
+      if( !( row < size() ) ) {
+         if( empty() ) {
             throw std::out_of_range( std::format( "row {} out of range, result is empty", row ) );
          }
-         throw std::out_of_range( std::format( "row {} out of range (0-{})", row, m_rows - 1 ) );
+         throw std::out_of_range( std::format( "row {} out of range (0-{})", row, size() - 1 ) );
       }
    }
 
-   void result::check_column( const std::size_t column ) const
-   {
-      internal::check_column( m_columns, column );
-   }
-
    result::result( internal::native_result pgresult )
+      : m_data( std::make_shared< internal::result_data >( std::move( pgresult ) ) )
+   {}
+
+   internal::result_data::result_data( native_result pgresult )
       : m_pgresult( std::move( pgresult ) ),
         m_columns( PQnfields( m_pgresult.get() ) ),
         m_rows( PQntuples( m_pgresult.get() ) )
@@ -65,23 +66,23 @@ namespace tao::pq
 
    auto result::status() const noexcept -> result_status
    {
-      return static_cast< pq::result_status >( PQresultStatus( m_pgresult.get() ) );
+      return static_cast< pq::result_status >( PQresultStatus( m_data->m_pgresult.get() ) );
    }
 
    auto result::command_tag() const -> std::string
    {
-      return PQcmdStatus( m_pgresult.get() );
+      return PQcmdStatus( m_data->m_pgresult.get() );
    }
 
    auto result::has_rows_affected() const noexcept -> bool
    {
-      const char* str = PQcmdTuples( m_pgresult.get() );
+      const char* str = PQcmdTuples( m_data->m_pgresult.get() );
       return str[ 0 ] != '\0';
    }
 
    auto result::rows_affected() const -> std::size_t
    {
-      const char* str = PQcmdTuples( m_pgresult.get() );
+      const char* str = PQcmdTuples( m_data->m_pgresult.get() );
       if( str[ 0 ] == '\0' ) {
          throw std::logic_error( "statement does not return affected rows" );
       }
@@ -117,7 +118,7 @@ namespace tao::pq
 
    auto result::parameters() const noexcept -> std::size_t
    {
-      return static_cast< std::size_t >( PQnparams( m_pgresult.get() ) );
+      return static_cast< std::size_t >( PQnparams( m_data->m_pgresult.get() ) );
    }
 
    auto result::parameter_type( const std::size_t parameter ) const -> oid
@@ -126,40 +127,40 @@ namespace tao::pq
       if( parameter >= count ) {
          throw std::out_of_range( std::format( "parameter {} out of range [0, {})", parameter, count ) );
       }
-      return static_cast< oid >( PQparamtype( m_pgresult.get(), static_cast< int >( parameter ) ) );
+      return static_cast< oid >( PQparamtype( m_data->m_pgresult.get(), static_cast< int >( parameter ) ) );
    }
 
-   auto result::name( const std::size_t column ) const -> std::string
+   auto internal::result_data::name( const std::size_t column ) const -> std::string
    {
-      check_column( column );
+      internal::check_column( m_columns, column );
       return PQfname( m_pgresult.get(), static_cast< int >( column ) );
    }
 
-   auto result::type( const std::size_t column ) const -> oid
+   auto internal::result_data::type( const std::size_t column ) const -> oid
    {
-      check_column( column );
+      internal::check_column( m_columns, column );
       return static_cast< oid >( PQftype( m_pgresult.get(), static_cast< int >( column ) ) );
    }
 
-   auto result::type_modifier( const std::size_t column ) const -> int
+   auto internal::result_data::type_modifier( const std::size_t column ) const -> int
    {
-      check_column( column );
+      internal::check_column( m_columns, column );
       return PQfmod( m_pgresult.get(), static_cast< int >( column ) );
    }
 
-   auto result::table( const std::size_t column ) const -> oid
+   auto internal::result_data::table( const std::size_t column ) const -> oid
    {
-      check_column( column );
+      internal::check_column( m_columns, column );
       return static_cast< oid >( PQftable( m_pgresult.get(), static_cast< int >( column ) ) );
    }
 
-   auto result::table_column( const std::size_t column ) const -> int
+   auto internal::result_data::table_column( const std::size_t column ) const -> int
    {
-      check_column( column );
+      internal::check_column( m_columns, column );
       return PQftablecol( m_pgresult.get(), static_cast< int >( column ) );
    }
 
-   auto result::index_impl( const char* in_name ) const -> std::size_t
+   auto internal::result_data::index_impl( const char* in_name ) const -> std::size_t
    {
       const int column = PQfnumber( m_pgresult.get(), in_name );
       if( column < 0 ) {
