@@ -20,6 +20,21 @@
 #include <tao/pq.hpp>
 #include <tao/pq/task.hpp>
 
+struct person
+{
+   int id;
+   std::string name;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< person > = true;
+
+auto load_person( tao::pq::connection& c ) -> tao::pq::task< person >
+{
+   const auto r = co_await c.execute_start( "SELECT 42, 'Ada'" );
+   co_return r.as< person >();
+}
+
 namespace
 {
    using namespace tao::pq;
@@ -281,6 +296,8 @@ namespace
       c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       TEST_ASSERT( complete_attempt( prepared_query( *c ) ) == 42 );
       TEST_ASSERT( complete_attempt( names( *c ) ) == std::vector< std::string >{ "Ada", "Grace" } );
+      const auto p = complete_attempt( load_person( *c ) );
+      TEST_ASSERT( ( p.id == 42 ) && ( p.name == "Ada" ) );
       {
          const auto r = complete_attempt( receive( c->execute_start( "SELECT 'hello'::text" ) ) );
          TEST_ASSERT( r.as< std::string_view >() == "hello" );

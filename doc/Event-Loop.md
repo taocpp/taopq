@@ -145,7 +145,7 @@ Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-out
 ### Task results and lifetime
 
 Use `co_return` with a value that constructs `T`, or `co_return;` for `task<void>`.
-Return an owning value such as `std::string` or `std::tuple<int, std::string>` when converting a local query result.
+Return an owning value such as `std::string`, `std::tuple<int, std::string>` or a [self-contained aggregate](#returning-an-aggregate) when converting a local query result.
 To borrow text, return the whole result with `task<result>` and `co_return r;`.
 The caller can then use `r.as<std::string_view>()` or `r.as_container<std::vector<std::string_view>>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
 
@@ -209,6 +209,32 @@ An exception from the child's `interest()` leaves the task pending.
 Frame allocation and parameter construction can throw at the coroutine call.
 An awaited operation's failure throws at the `co_await` expression, even after suspension.
 An uncaught exception propagates from `poll()`. Completion, uncaught failure and failure to move out the final result all consume the task and destroy its frame.
+
+### Returning an aggregate
+
+[Register the aggregate](Aggregate-Support.md#registration) for result conversion before using it as a task result.
+Include `<string>`, `<tao/pq.hpp>` and `<tao/pq/task.hpp>`.
+
+<!-- source: test/integration/task_attempts.cpp -->
+```c++
+struct person
+{
+   int id;
+   std::string name;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< person > = true;
+
+auto load_person( tao::pq::connection& c ) -> tao::pq::task< person >
+{
+   const auto r = co_await c.execute_start( "SELECT 42, 'Ada'" );
+   co_return r.as< person >();
+}
+```
+
+The returned `person` owns the name `"Ada"` even after the local result `r` is destroyed.
+Changing `name` to `std::string_view` would make it borrow from `r`. The conversion would still work while `r` is alive, but `task<person>` would fail to compile because [every member must be self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 ### Task deadlines and abandonment
 

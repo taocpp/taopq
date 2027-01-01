@@ -23,12 +23,28 @@
 #include <utility>
 #include <vector>
 
+#include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/result_traits.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/table_row.hpp>
+
+namespace example
+{
+   template< typename Name >
+   struct person
+   {
+      int id;
+      Name name;
+   };
+
+}  // namespace example
+
+template< typename Name >
+inline constexpr bool tao::pq::is_aggregate_result< example::person< Name > > = true;
 
 namespace
 {
@@ -89,6 +105,11 @@ namespace
    static_assert( !valid_result< std::tuple< int, std::string_view > > );
    static_assert( !valid_result< std::optional< std::pair< int, std::string_view > > > );
    static_assert( valid_result< label< std::string > > && !valid_result< label< std::string_view > > );
+
+   using owned_person = example::person< std::string >;
+   using borrowed_person = example::person< std::string_view >;
+   static_assert( result_type< owned_person > && valid_result< owned_person > );
+   static_assert( result_type< borrowed_person > && !valid_result< borrowed_person > );
 
    static_assert( valid_result< std::vector< std::string > > );
    static_assert( !valid_result< std::vector< std::string_view > > );
