@@ -53,8 +53,9 @@ namespace tao::pq::internal
       }
    };
 
-   // Each library recognizes its own probe tokens. The real handler can
-   // satisfy both concepts, so select its library by associated executor.
+   // Each library recognizes its own probe tokens. Checking the associated
+   // executor distinguishes handlers accepted by both libraries and keeps
+   // std::invocable from instantiating the driver for plain callbacks.
    // clang-format off
    template< typename T, typename Token >
       requires asio::completion_token_for< Token, asio_signature< T > > &&

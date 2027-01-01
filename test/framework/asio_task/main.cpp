@@ -63,6 +63,10 @@ namespace
    static_assert( boost::asio::is_async_operation< task< result > >::value );
 #endif
 
+   // A plain callback must be rejected without instantiating the driver.
+   using callback = void ( * )( std::exception_ptr );
+   static_assert( !std::invocable< task< void >, callback > );
+
    struct number
    {
       int n;
