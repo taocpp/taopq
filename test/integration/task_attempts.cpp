@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -195,6 +196,10 @@ namespace
       const auto other = connection::create( info );
       c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       TEST_ASSERT( complete_attempt( prepared_query( *c ) ) == 42 );
+      {
+         const auto r = complete_attempt( receive( c->execute_start( "SELECT 'hello'::text" ) ) );
+         TEST_ASSERT( r.as< std::string_view >() == "hello" );
+      }
       const auto pool = connection_pool::create( info );
       auto op = checkout( *pool );
       TEST_ASSERT( complete_attempt( op ) == 42 );

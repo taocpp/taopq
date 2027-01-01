@@ -139,6 +139,17 @@ Completing `cancel_start()` confirms [dispatch](Cancellation.md#cancellation-out
 ### Task results and lifetime
 
 Use `co_return` with a value that constructs `T`, or `co_return;` for `task<void>`.
+Return an owning value such as `std::string` or `std::tuple<int, std::string>` when converting a local query result.
+To borrow text, return the whole result with `task<result>` and `co_return r;`.
+The caller can then use `r.as<std::string_view>()` while keeping the received result [alive and unchanged](Result.md#copying-moving-and-assigning-results).
+
+The ownership check ignores top-level `const` and `volatile`. It rejects `row` and `field`.
+If `T` is a query result conversion type, it must satisfy [`self_contained_result_type<T>`](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+This rejects `task<std::string_view>` and `task<std::tuple<int, std::string_view>>` even when the caller owns the storage.
+Make [custom conversions](Result-Type-Conversion.md#ownership-of-custom-conversions) visible before the first use of `task<T>` in each translation unit.
+
+The check cannot detect all borrows. For example, a `std::vector<std::string_view>` collected from multiple rows still depends on the original result.
+
 A non-void `T` must be an object type suitable for `std::optional<T>`, constructible from `T&&` and nothrow destructible.
 Move-only types are supported. References are excluded.
 A non-void result must satisfy `alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__` because both the task and an awaiting parent can store the result in their coroutine frames.

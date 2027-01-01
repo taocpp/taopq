@@ -608,6 +608,12 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Coroutine result ownership
+
+Replace `task<row>`, `task<field>` and tasks returning borrowed conversions such as `task<std::string_view>` with an [owning task result](Event-Loop.md#task-results-and-lifetime).
+Use `task<std::string>` to copy text or `task<result>` to let the caller borrow from the result.
+If a custom conversion returns independent values, check its [ownership declaration](Result-Type-Conversion.md#ownership-of-custom-conversions).
+
 ### Coroutine alignment
 
 For over-aligned types `T`, replace `task<T>` with `task<std::unique_ptr<T>>` and construct the result with `std::make_unique<T>( ... )`.

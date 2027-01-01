@@ -14,6 +14,14 @@
 #include <type_traits>
 #include <utility>
 
+// Keep the ownership check independent of which built-in conversions the caller includes.
+#include <tao/pq/chrono.hpp>
+#include <tao/pq/result_traits.hpp>
+#include <tao/pq/result_traits_aggregate.hpp>
+#include <tao/pq/result_traits_array.hpp>
+#include <tao/pq/result_traits_optional.hpp>
+#include <tao/pq/result_traits_pair.hpp>
+#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq
@@ -23,8 +31,10 @@ namespace tao::pq
    class connection_pool_attempt;
    class deallocate_attempt;
    class describe_attempt;
+   class field;
    class prepare_attempt;
    class query_attempt;
+   class row;
    class transaction_attempt;
    class transaction_finish_attempt;
 
@@ -36,11 +46,16 @@ namespace tao::pq
 
       // clang-format off
       template< typename T >
-      concept task_result = std::same_as< T, void > ||
-                            ( std::is_object_v< T > && std::constructible_from< T, T > &&
-                              ( alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) &&
-                              !std::same_as< std::remove_cv_t< T >, std::nullopt_t > &&
-                              !std::same_as< std::remove_cv_t< T >, std::in_place_t > );
+      concept task_result_ownership = !std::same_as< T, row > && !std::same_as< T, field > &&
+                                      ( !result_type< T > || self_contained_result_type< T > );
+
+      template< typename T >
+      concept task_result = ( std::same_as< T, void > ||
+                              ( std::is_object_v< T > && std::constructible_from< T, T > &&
+                                ( alignof( T ) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) ) ) &&
+                            !std::same_as< std::remove_cv_t< T >, std::nullopt_t > &&
+                            !std::same_as< std::remove_cv_t< T >, std::in_place_t > &&
+                            task_result_ownership< std::remove_cv_t< T > >;
 
       template< typename A >
       concept task_attempt = std::same_as< A, cancel_attempt > ||

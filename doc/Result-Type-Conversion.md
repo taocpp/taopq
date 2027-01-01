@@ -646,7 +646,7 @@ The same checks apply to [ownership overrides for `from_taopq()`](#ownership-of-
 An invalid member rejects both direct and row conversions. Only an omitted member receives its default.
 For example, `static constexpr auto size = 2;` deduces `int`. Use `static constexpr std::size_t size = 2;` instead.
 
-If your specialization produces independent values, declare `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements or COPY collections.
+If your specialization produces independent values, declare `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements, COPY collections or [coroutine task results](Event-Loop.md#task-results-and-lifetime).
 
 ```c++
 struct label

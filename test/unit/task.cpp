@@ -14,11 +14,16 @@
 #include <coroutine>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/query_attempt.hpp>
 #include <tao/pq/query_stream.hpp>
+#include <tao/pq/result.hpp>
+#include <tao/pq/row.hpp>
 
 namespace
 {
@@ -39,11 +44,32 @@ namespace
       auto interest() const -> socket_interest;
    };
 
+   template< typename T >
+   struct label
+   {
+      T text;
+
+      static auto from_taopq( T text ) -> label
+      {
+         return { std::move( text ) };
+      }
+   };
+
    static_assert( internal::valid_attempt< task< int > > );
    static_assert( internal::valid_attempt< task< void > > );
    static_assert( !valid_result< int& > && !valid_result< int&& > );
    static_assert( !valid_result< std::nullopt_t > && !valid_result< std::in_place_t > );
    static_assert( !valid_result< int[ 2 ] > && !valid_result< const void > );
+
+   static_assert( valid_result< result > );
+   static_assert( !valid_result< row > && !valid_result< field > );
+   static_assert( !valid_result< const row > && !valid_result< const field > );
+   static_assert( valid_result< std::string > && !valid_result< std::string_view > );
+   static_assert( !valid_result< const std::string_view > && !valid_result< const char* > );
+   static_assert( valid_result< std::tuple< int, std::string > > );
+   static_assert( !valid_result< std::tuple< int, std::string_view > > );
+   static_assert( !valid_result< std::optional< std::pair< int, std::string_view > > > );
+   static_assert( valid_result< label< std::string > > && !valid_result< label< std::string_view > > );
 
    static_assert( accepted< query_attempt > && accepted< task< int > > );
    static_assert( !accepted< query_attempt& > && !accepted< const query_attempt > );
