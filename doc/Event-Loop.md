@@ -546,7 +546,7 @@ Keep the same handle for submission and retrieval across callbacks. For an expli
 
 1. Check the submission deadline before each `send()`. In a pipeline, call `pl->sync()` at each [group boundary](Pipeline.md#transactions-and-synchronization). For intermediate results within a group, use [`pl->send_flush_request()`](Pipeline.md#pipeline-flush-requests).
 2. If you want to stream the next query, [select chunk mode](Transaction.md#streaming-query-results) before reading input. Call [`connection->try_flush()`](#manual-socket-operations) without waiting for a socket event. A return value of `false` means output remains buffered.
-3. If you expect a response, call [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same handle you used for `send()`, even if no socket event has fired.
+3. If [`has_pending_result()`](Transaction.md#pending-results) is true, call [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same handle you used for `send()`, even if no socket event has fired.
 4. While driving the query, watch for reading whenever more input is needed. While output remains, watch for both reading and writing. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
 5. Process each result. If you expect more results, try the buffered input again before waiting. For a pipeline, consume all [expected commands and markers](Pipeline.md#nonblocking-retrieval) and call `pl->finish()` before using the parent transaction again.
 

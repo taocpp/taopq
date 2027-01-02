@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -21,6 +22,14 @@ namespace tao::pq::internal
       if( column >= columns ) {
          throw std::out_of_range( std::format( "column {} out of range [0, {})", column, columns ) );
       }
+   }
+
+   [[nodiscard]] inline auto require_column( const std::optional< std::size_t > column, const char* name ) -> std::size_t
+   {
+      if( !column ) {
+         throw std::out_of_range( std::format( "column '{}' not found", name ) );
+      }
+      return *column;
    }
 
    inline void check_slice( const std::size_t columns, const std::size_t offset, const std::size_t count )

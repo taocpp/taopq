@@ -175,6 +175,7 @@ namespace
       TEST_ASSERT( id.name() == "lookup_view" );
       const auto result = conn.execute( id );
       const auto column = "answer_suffix"sv.substr( 0, 6 );
+      TEST_ASSERT( result.find_column( column ) == 0 );
       TEST_ASSERT( result.index( column ) == 0 );
       TEST_ASSERT( result.at( 0 )[ column ].as< int >() == 42 );
       conn.deallocate( id );
@@ -662,6 +663,8 @@ namespace
       const auto row = result.at( 0 );
       const auto name = "answer\0ignored"s;
       char* missing = nullptr;
+      check_invalid( [ & ] { std::ignore = result.find_column( name ); } );
+      check_invalid( [ & ] { std::ignore = row.find_column( missing ); } );
       check_invalid( [ & ] { std::ignore = result.index( name ); } );
       check_invalid( [ & ] { std::ignore = row.index( missing ); } );
       check_invalid( [ & ] { std::ignore = row.at( "answer\0ignored" ); } );

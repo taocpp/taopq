@@ -130,6 +130,8 @@ namespace tao::pq
          internal::query_state::set_chunk_mode( options );
       }
 
+      [[nodiscard]] auto has_pending_result() const noexcept -> bool;
+
       [[nodiscard]] auto get_result() -> result
       {
          return internal::query_state::get_result();

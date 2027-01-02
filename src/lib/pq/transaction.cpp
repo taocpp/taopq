@@ -133,6 +133,11 @@ namespace tao::pq
       m_connection.reset();
    }
 
+   auto transaction::has_pending_result() const noexcept -> bool
+   {
+      return m_pending_result && m_connection && m_connection->is_open();
+   }
+
    void transaction::require_database_transaction() const
    {
       check_query_access();
@@ -566,6 +571,7 @@ namespace tao::pq
       const auto end = m_connection->operation_deadline();
       if( m_connection->effective_transaction_status() == transaction_status::active ) {
          m_connection->check_deadline( end );
+         m_pending_result = false;
          m_connection->m_partial_result.reset();
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
@@ -772,6 +778,7 @@ namespace tao::pq
             }
             try {
                if( !commit && ( c.effective_transaction_status() == transaction_status::active ) ) {
+                  m_tr->m_pending_result = false;
                   c.m_partial_result.reset();
                   m_phase = phase::drain;
                   m_write = true;

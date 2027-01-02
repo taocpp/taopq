@@ -6,8 +6,7 @@
 
 #include <cassert>
 #include <cstddef>
-#include <format>
-#include <stdexcept>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -68,26 +67,29 @@ namespace tao::pq
       return m_result->table_column( m_offset + column );
    }
 
-   auto row::index_impl( const char* in_name ) const -> std::size_t
+   auto row::find_column_impl( const char* in_name ) const -> std::optional< std::size_t >
    {
       assert( m_result );
-      const std::size_t n = m_result->index_impl( in_name );
-      if( n >= m_offset ) {
-         if( ( n - m_offset ) < m_columns ) {
-            return n - m_offset;
+      const auto n = m_result->find_column_impl( in_name );
+      if( !n ) {
+         return std::nullopt;
+      }
+      if( *n >= m_offset ) {
+         if( ( *n - m_offset ) < m_columns ) {
+            return *n - m_offset;
          }
       }
       else {
          // The first match precedes the slice. Search for duplicates using the name
          // libpq resolved so that quoting and case folding still apply.
-         const std::string adapted_name = m_result->name( n );
+         const std::string adapted_name = m_result->name( *n );
          for( std::size_t pos = 0; pos < m_columns; ++pos ) {
             if( name( pos ) == adapted_name ) {
                return pos;
             }
          }
       }
-      throw std::out_of_range( std::format( "column not found: {}", in_name ) );
+      return std::nullopt;
    }
 
    auto row::is_null( const std::size_t column ) const -> bool

@@ -6,6 +6,7 @@
 #define TAO_PQ_INTERNAL_RESULT_DATA_HPP
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <tao/pq/internal/native_result.hpp>
@@ -29,7 +30,7 @@ namespace tao::pq::internal
       [[nodiscard]] auto type_modifier( std::size_t column ) const -> int;
       [[nodiscard]] auto table( std::size_t column ) const -> oid;
       [[nodiscard]] auto table_column( std::size_t column ) const -> int;
-      [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
+      [[nodiscard]] auto find_column_impl( const char* in_name ) const -> std::optional< std::size_t >;
 
    public:
       explicit result_data( native_result pgresult );

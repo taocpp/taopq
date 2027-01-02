@@ -155,6 +155,7 @@ Use these operations on a `transaction` or [`pipeline`](Pipeline.md#operations).
 | Method | Purpose | Important notes |
 |---|---|---|
 | [`send()`](#sending-and-receiving) | Submit a statement | Keep the owner alive |
+| [`has_pending_result()`](#pending-results) | Check whether a response is due | Does no I/O |
 | [`get_result()`](#waiting-for-a-result) | Wait for a result | Starts a new relative timeout |
 | [`try_get_result()`](#nonblocking-reads) | Check buffered input | `std::nullopt` while pending |
 | [`set_chunk_mode()`](#streaming-query-results) | Read one or more rows per result | Supply a positive `rows_per_chunk` |
@@ -1110,6 +1111,21 @@ void send( S&& statement, As&&... as );
 The [statement types, parameter limits and submission failures](#statement-submission) are shared with `execute()`. A successful return means libpq accepted the command. It may still need [flushing](Event-Loop.md#event-loop).
 If a later submission fails locally, [decide whether to synchronize the partial group](Pipeline.md#partially-submitted-groups) before sending a pipeline sync.
 
+#### Pending results
+
+```c++
+[[nodiscard]] auto has_pending_result() const noexcept -> bool;
+```
+
+On a transaction or pipeline, `has_pending_result()` reports whether a response to `send()` or a pipeline synchronization marker remains to be read on that handle.
+It stays true between chunks and while [`try_get_result()`](#nonblocking-reads) returns `std::nullopt`.
+It does no I/O. Use `try_get_result()` to check whether a result is ready.
+
+A terminal response, including a complete SQL error, removes that command from the pending results.
+In a pipeline, [skipped commands and markers](Pipeline.md#recognizing-command-completion) still count. Check [`needs_sync()`](Pipeline.md#consuming-synchronization-markers) separately.
+
+The predicate excludes work owned by a separate attempt or stream. It returns false once rollback takes over the response, the handle finishes or the connection closes.
+
 #### Waiting for a result
 
 ```c++
@@ -1299,11 +1315,8 @@ Finish dispatch and resolve the statement outcome before issuing another command
 For manual retrieval, keep the same transaction alive. For a streamed `SELECT` with an outstanding response on `tr`, discard the remaining results without converting their rows.
 
 ```c++
-while( true ) {
-   const auto result = tr->get_result();
-   if( result.status() == tao::pq::result_status::tuples_ok ) {
-      break;
-   }
+while( tr->has_pending_result() ) {
+   (void)tr->get_result();
 }
 ```
 

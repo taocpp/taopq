@@ -31,6 +31,16 @@ namespace tao::pq
       return ( m_groups.front() != 0 ) ? next_result::command : next_result::sync_boundary;
    }
 
+   auto pipeline::has_pending_result() const noexcept -> bool
+   {
+      return ( next() != next_result::none ) && m_connection && m_connection->is_open();
+   }
+
+   auto pipeline::needs_sync() const noexcept -> bool
+   {
+      return m_needs_sync && m_connection && m_connection->is_open();
+   }
+
    void pipeline::command_completed() noexcept
    {
       auto& remaining = m_groups.empty() ? m_pending : m_groups.front();

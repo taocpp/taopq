@@ -113,6 +113,7 @@ namespace
          const auto slice = result[ 0 ].slice( 1, 2 );
          TEST_ASSERT( slice.at( 0 ).name() == "b" );
          TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );
+         TEST_ASSERT( slice.find_column( "c" ) == 1 );
          TEST_ASSERT( slice[ "c" ].is_null() );
          TEST_ASSERT( slice.optional< int >( 0 ) == 2 );
          TEST_ASSERT( !slice.optional< int >( 1 ) );
@@ -193,6 +194,13 @@ namespace
 
       const auto result2 = connection->execute( "SELECT 1 AS a, 2 AS b, 3 AS a" );
       const auto row2 = result2[ 0 ];
+
+      TEST_ASSERT( result2.find_column( "a" ) == 0 );
+      TEST_ASSERT( row2.find_column( "a" ) == 0 );
+      TEST_ASSERT( row2.slice( 1, 2 ).find_column( "A" ) == 1 );
+      TEST_ASSERT( !row2.slice( 1, 1 ).find_column( "a" ) );
+      TEST_ASSERT( !row2.slice( 0, 1 ).find_column( "b" ) );
+      TEST_ASSERT( !row2.find_column( "missing" ) );
 
       TEST_ASSERT( row2.index( "a" ) == 0 );
       TEST_ASSERT( row2.index( "A" ) == 0 );

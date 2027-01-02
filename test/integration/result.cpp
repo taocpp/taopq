@@ -700,11 +700,14 @@ namespace
       TEST_THROWS( result.index( "\"B\"" ) );
 
       TEST_THROWS( result.index( "c" ) );
-      TEST_THROWS( result.index( "C" ) );
+      check_exception< std::out_of_range >( [ & ] { return result.index( "C" ); } );
       TEST_THROWS( result.index( "\"c\"" ) );
       TEST_ASSERT( result.index( "\"C\"" ) == 2 );
+      TEST_ASSERT( result.find_column( "\"C\"" ) == 2 );
+      TEST_ASSERT( !result.find_column( "C" ) );
 
-      const auto empty = connection->execute( "SELECT 42 WHERE FALSE" );
+      const auto empty = connection->execute( "SELECT 42 AS answer WHERE FALSE" );
+      TEST_ASSERT( empty.find_column( "ANSWER" ) == 0 );
       const auto multiple = connection->execute( "SELECT 1 UNION ALL SELECT 2" );
       check_exception< tao::pq::result_error >( [ & ] { return empty.as< int >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return multiple.as< int >(); } );

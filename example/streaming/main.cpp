@@ -25,14 +25,9 @@ auto main() -> int
 
       std::size_t count = 0;
       std::int64_t sum = 0;
-      while( true ) {
+      // Read through the final empty result, even after the last row.
+      while( tr->has_pending_result() ) {
          const auto chunk = tr->get_result();
-
-         // Wait for final success even after receiving the last row.
-         if( chunk.status() == tao::pq::result_status::tuples_ok ) {
-            break;
-         }
-
          for( const int value : chunk.iter< int >() ) {
             sum += value;
          }

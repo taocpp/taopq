@@ -54,7 +54,7 @@ namespace tao::pq
       {}
 
       void ensure_column( const std::size_t column ) const;
-      [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
+      [[nodiscard]] auto find_column_impl( const char* in_name ) const -> std::optional< std::size_t >;
       [[nodiscard]] auto field_size_unchecked( std::size_t column ) const noexcept -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
 
@@ -73,9 +73,16 @@ namespace tao::pq
       [[nodiscard]] auto table_column( std::size_t column ) const -> int;
 
       template< text_type T >
+      [[nodiscard]] auto find_column( T&& in_name ) const -> std::optional< std::size_t >
+      {
+         return find_column_impl( internal::checked_text( in_name ).c_str() );
+      }
+
+      template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
-         return index_impl( internal::checked_text( in_name ).c_str() );
+         const auto name = internal::checked_text( in_name );
+         return internal::require_column( find_column_impl( name.c_str() ), name.c_str() );
       }
 
       using value_type = field;

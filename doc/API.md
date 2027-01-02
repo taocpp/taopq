@@ -133,12 +133,13 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | Submit and read | [`send`, `get_result`](Transaction.md#sending-and-receiving-separately) |
+| Check for pending responses | [`has_pending_result`](Transaction.md#pending-results) |
 | Poll one statement | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Check buffered input | [`try_get_result`](Transaction.md#nonblocking-result-retrieval) · [Driving a query](Event-Loop.md#driving-a-query) |
 | Stream without blocking | [`stream_start`, `stream_options::rows_per_chunk`, `query_stream::poll_next`, `interest`](Event-Loop.md#streaming-a-query) · [`query_stream::co_next`](Event-Loop.md#awaiting-stream-results) |
 | Stream rows manually | [`set_chunk_mode`, `stream_options::rows_per_chunk`](Transaction.md#streaming-query-results) |
 | Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
-| Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
+| Synchronize commands | [`needs_sync`, `sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
 | Request buffered results | [`send_flush_request`](Pipeline.md#pipeline-flush-requests) |
 
 <a id="results-and-conversion"></a>
@@ -154,7 +155,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Inspect a command | [`result`, `result_status`, `status`](Result.md#result-status) · [`command_tag`](Result.md#non-query-results) |
 | Count changes | [`has_rows_affected`, `rows_affected`](Result.md#non-query-results) |
 | Check row and column counts | [`expect_rows`, `expect_columns`, `expect_rows_affected`](Result.md#explicit-result-assertions) |
-| Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
+| Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`, `find_column`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
 | Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
 | Collect rows | [`as_container`](Result.md#collecting-into-a-container) |
 | Stream rows in chunks | [Select chunk mode after `send()`](Transaction.md#streaming-query-results) |
@@ -169,6 +170,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | Select a row | [`result::at`, `result::operator[]`](Result.md#row-access) |
+| Look up a column | [`row::name`, `row::index`, `row::find_column`](Result.md#column-names) |
 | Select columns | [`row::at`, `row::operator[]`](Result.md#selecting-a-field) · [`row::slice`](Result.md#slicing-a-row) |
 | Inspect a field | [`field`, `name`, `index`, `size`](Result.md#fields) |
 | Read a field | [`view`, `get`](Result.md#fields) |

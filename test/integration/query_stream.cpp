@@ -170,6 +170,7 @@ namespace
       TEST_ASSERT( !stream.poll_next() );
       TEST_ASSERT( stream.interest().read && !stream.interest().write );
       expect( [ & ] { return tr->rollback_start(); } );
+      TEST_ASSERT( !tr->has_pending_result() );
       expect( [ & ] { return tr->try_get_result(); } );
       expect( [ & ] { return tr->execute_start( "SELECT 1" ); } );
       expect( [ & ] { return c.make_cancel_handle(); } );

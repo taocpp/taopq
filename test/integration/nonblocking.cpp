@@ -85,11 +85,14 @@ namespace
       const auto tr = c.direct();
       expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
       expect< std::logic_error >( [ & ] { return tr->get_result(); } );
+      static_assert( noexcept( tr->has_pending_result() ) );
+      TEST_ASSERT( !tr->has_pending_result() );
       tr->send( "SELECT $1", std::array{ oid::int4, oid::text } );
       TEST_ASSERT( next( *tr ).type( 0 ) == oid::oid_array );
       tr->send( id, 11, 31 );
       TEST_ASSERT( !tr->try_get_result() );
       TEST_ASSERT( !tr->try_get_result() );
+      TEST_ASSERT( tr->has_pending_result() );
       std::optional< result > response;
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( !response ) {
@@ -100,6 +103,7 @@ namespace
          }
       }
       TEST_ASSERT( response->as< int >() == 42 );
+      TEST_ASSERT( !tr->has_pending_result() );
       tr->send( "SELECT 42 WHERE false" );
       response = tr->try_get_result();
       TEST_ASSERT( !response );
@@ -131,6 +135,7 @@ namespace
             expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
             const auto first = next( *tr );
             TEST_ASSERT( first.status() == result_status::tuples_chunk );
+            TEST_ASSERT( tr->has_pending_result() );
             TEST_ASSERT( first.size() == static_cast< std::size_t >( chunk_size ) );
             if( chunk_size == 1 ) {
                TEST_ASSERT( next( *tr ).as< int >() == 6 );
@@ -146,6 +151,7 @@ namespace
                const auto last = next( *tr );
                TEST_ASSERT( last.empty() && ( last.status() == result_status::tuples_ok ) );
             }
+            TEST_ASSERT( !tr->has_pending_result() );
             TEST_ASSERT( c.is_idle() );
             const auto logger = std::make_shared< tao::pq::log >();
             logger->connection.enter_pipeline_mode.before = []( const auto& ) { TEST_FAILED; };
@@ -192,6 +198,7 @@ namespace
       expect< std::logic_error >( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( next( *pl ).status() == result_status::command_ok );
       expect< unique_violation >( [ & ] { return next( *pl ); } );
+      TEST_ASSERT( pl->has_pending_result() );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
       expect< error >( [ & ] { return next( *pl ); } );
       pl->set_chunk_mode( { .rows_per_chunk = 1 } );
@@ -428,6 +435,7 @@ namespace
          }
       }
       TEST_ASSERT( received && !tr->try_get_result() );
+      TEST_ASSERT( tr->has_pending_result() );
       expect< std::logic_error >( [ & ] { tr->commit(); } );
       if( action == completion::abandon ) {
          tr.reset();
@@ -435,6 +443,7 @@ namespace
       }
       if( action == completion::close ) {
          c.close();
+         TEST_ASSERT( !tr->has_pending_result() );
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
       }
       if( action == completion::disconnect ) {
@@ -508,14 +517,18 @@ namespace
       expect< std::logic_error >( [ & ] { tr->require_database_transaction(); } );
       check_competing_commands( *c, tr );
       expect< std::logic_error >( [ & ] { return large_object::create( tr ); } );
+      TEST_ASSERT( tr->has_pending_result() );
       if( nonblocking ) {
-         TEST_ASSERT( internal::complete_attempt( tr->rollback_start() ) );
+         auto rollback = tr->rollback_start();
+         TEST_ASSERT( !tr->has_pending_result() );
+         TEST_ASSERT( internal::complete_attempt( rollback ) );
       }
       else {
          c->reset_poll_callback();
          c->reset_timeout();
          tr->rollback();
       }
+      TEST_ASSERT( !tr->has_pending_result() );
       if( nested ) {
          parent->send( "SELECT 43" );
          TEST_ASSERT( next( *parent ).as< int >() == 43 );

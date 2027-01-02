@@ -116,9 +116,16 @@ namespace tao::pq
       }
 
       template< text_type T >
+      [[nodiscard]] auto find_column( T&& in_name ) const -> std::optional< std::size_t >
+      {
+         return m_data->find_column_impl( internal::checked_text( in_name ).c_str() );
+      }
+
+      template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
-         return m_data->index_impl( internal::checked_text( in_name ).c_str() );
+         const auto name = internal::checked_text( in_name );
+         return internal::require_column( m_data->find_column_impl( name.c_str() ), name.c_str() );
       }
 
       [[nodiscard]] auto size() const noexcept -> std::size_t

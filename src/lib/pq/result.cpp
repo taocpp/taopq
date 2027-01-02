@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -160,12 +161,12 @@ namespace tao::pq
       return PQftablecol( m_pgresult.get(), static_cast< int >( column ) );
    }
 
-   auto internal::result_data::index_impl( const char* in_name ) const -> std::size_t
+   auto internal::result_data::find_column_impl( const char* in_name ) const -> std::optional< std::size_t >
    {
       const int column = PQfnumber( m_pgresult.get(), in_name );
       if( column < 0 ) {
          assert( column == -1 );
-         throw std::out_of_range( std::format( "column '{}' not found", in_name ) );
+         return std::nullopt;
       }
       return column;
    }

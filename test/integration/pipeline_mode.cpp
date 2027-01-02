@@ -284,14 +284,20 @@ namespace
    void check_open_group( tao::pq::connection& c )
    {
       const auto pl = c.pipeline();
+      static_assert( noexcept( pl->has_pending_result() ) );
+      static_assert( noexcept( pl->needs_sync() ) );
+      TEST_ASSERT( !pl->has_pending_result() && !pl->needs_sync() );
       pl->send( "SELECT 1" );
+      TEST_ASSERT( pl->has_pending_result() && pl->needs_sync() );
       pl->sync();
+      TEST_ASSERT( pl->has_pending_result() && !pl->needs_sync() );
       pl->sync();
       pl->send( "SELECT 2" );
       pl->send( "SELECT 3" );
       pl->send_flush_request();
 
       TEST_ASSERT( pl->get_result().as< int >() == 1 );
+      TEST_ASSERT( pl->has_pending_result() && pl->needs_sync() );
       // The unsynchronized commands behind the markers cannot be streamed yet.
       expect( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
       pl->consume_sync();
@@ -300,14 +306,18 @@ namespace
       TEST_ASSERT( pl->get_result().as< int >() == 2 );
       expect( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( pl->get_result().as< int >() == 3 );
+      TEST_ASSERT( !pl->has_pending_result() && pl->needs_sync() );
       expect( [ & ] { return pl->try_get_result(); } );
       expect( [ & ] { pl->finish(); } );
 
       // Sync still needs a marker even though both responses were consumed.
       pl->sync();
+      TEST_ASSERT( pl->has_pending_result() && !pl->needs_sync() );
       expect( [ & ] { pl->finish(); } );
       pl->consume_sync();
+      TEST_ASSERT( !pl->has_pending_result() && !pl->needs_sync() );
       pl->finish();
+      TEST_ASSERT( !pl->has_pending_result() && !pl->needs_sync() );
       TEST_ASSERT( c.is_idle() );
    }
 
@@ -526,7 +536,9 @@ namespace
 
       const auto c = tao::pq::connection::create( connection_string );
       const auto pl = c->pipeline();
+      pl->send( "SELECT 1" );
       c->close();
+      TEST_ASSERT( !pl->has_pending_result() && !pl->needs_sync() );
       expect< tao::pq::connection_error >( [ & ] { pl->send_flush_request(); } );
       expect< tao::pq::connection_error >( [ & ] { pl->sync(); } );
       expect< tao::pq::connection_error >( [ & ] { pl->consume_sync(); } );

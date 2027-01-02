@@ -283,8 +283,20 @@ Call `try_get_result()` only while you expect a command response or marker.
 | An engaged optional, even with zero rows | Apply the [completion rules](#recognizing-command-completion). If more responses are due, check buffered input before waiting. |
 | No outstanding command or marker | Stop reading. Another call on the open pipeline throws `std::logic_error`. |
 
-A loop such as `while( auto r = pl->try_get_result() )` can run past the last response. Check whether another response is due before each call.
-Even when no response is pending, an open group that has sent commands still [needs a sync](#pipeline-flush-requests) before you can finish the pipeline.
+Guard each read with [`has_pending_result()`](Transaction.md#pending-results) to stop after the last response.
+Here `process` matches each result to the next command or marker.
+
+```c++
+while( pl->has_pending_result() ) {
+   const auto result = pl->try_get_result();
+   if( !result ) {
+      break;  // Resume after driving socket I/O.
+   }
+   process( *result );
+}
+```
+
+Even when no response is pending, check whether the group [needs a sync](#consuming-synchronization-markers) before finishing.
 
 ## Bounding outstanding work
 
@@ -425,7 +437,7 @@ To return to ordinary queries on the same connection, keep the pipeline and any 
 
 1. Stop submitting application commands. Save the original exception, [SQL diagnostics](Error-Handling.md#structured-diagnostics) and the affected request or group.
 2. Check `is_open()` and [which responses are outstanding](#matching-results-to-commands). If the connection is closed or you have lost track of the responses, [replace the connection](#abandonment-and-reuse).
-3. If commands remain unsynchronized, decide [whether it is safe to send a sync](#partially-submitted-groups).
+3. If [`pl->needs_sync()`](#consuming-synchronization-markers) is true, decide [whether it is safe to send a sync](#partially-submitted-groups).
 4. [Drain all outstanding groups](#draining-a-pipeline), including skipped commands and markers. Record further failures without losing the original one.
 5. Call [`finish()`](#finishing-a-pipeline).
 6. [Roll back a failed transaction](Error-Handling.md#recovering-a-transaction-or-savepoint) or [recover the savepoint](Transaction.md#savepoint-recovery-decisions), then check [connection reuse](Error-Handling.md#can-i-reuse-the-connection).
@@ -510,7 +522,7 @@ The marker ends this single group, so `finish()` can now succeed. A [deferred er
 For a dynamic queue, start from the next expected response. This pseudocode assumes all required syncs have been submitted and the connection remains usable.
 
 ```pseudocode
-while a command or marker is outstanding:
+while pl->has_pending_result():
     read the next response
     on a complete statement SQL error:
         record the failure and advance past the command
@@ -569,6 +581,7 @@ Use `send()` to queue commands and the following operations to control the pipel
 
 | Operation | Effect |
 |---|---|
+| [`needs_sync()`](#consuming-synchronization-markers) | Check whether the current group has unsynchronized commands. |
 | [`sync()`](#consuming-synchronization-markers) | Queue a marker for later consumption. |
 | [`send_flush_request()`](#pipeline-flush-requests) | Request buffered responses within the group. |
 | [`consume_sync()`](#consuming-synchronization-markers) | Wait for and consume the next due marker. |
@@ -604,9 +617,25 @@ A closed connection or failed libpq call during entry raises `tao::pq::connectio
 ## Consuming synchronization markers
 
 ```c++
+[[nodiscard]] auto needs_sync() const noexcept -> bool;
 void sync();
 void consume_sync();
 ```
+
+`needs_sync()` reports whether any `send()` has succeeded since the pipeline opened or the last successful `sync()`.
+It does no I/O and returns false after `finish()` or connection closure.
+[Flushing](#pipeline-flush-requests) and reading every command result leave the group open.
+After `sync()`, `needs_sync()` is false even while [`has_pending_result()`](Transaction.md#pending-results) is true for the queued marker.
+
+After successfully submitting a batch in groups, synchronize the last group only if it has commands.
+
+```c++
+if( pl->needs_sync() ) {
+   pl->sync();
+}
+```
+
+If submission failed, [decide whether the partial group may commit](#partially-submitted-groups) first.
 
 Each successful `sync()` queues one marker, even for an empty group.
 Read every command result before consuming its marker, including the final empty result of a successful chunked query.

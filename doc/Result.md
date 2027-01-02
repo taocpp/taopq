@@ -35,7 +35,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | Purpose | Methods |
 |---|---|
 | Count rows and columns | [`size()`, `empty()`, `columns()`](#basics) |
-| Look up a column | [`name(i)`, `index(name)`](#column-names) |
+| Look up a column | [`name(i)`, `index(name)`, `find_column(name)`](#column-names) |
 | Borrow rows | [`at(i)`, `operator[](i)`](#row-access) or [`begin()`, `end()`](#row-and-field-iterators) |
 | Test for NULL or borrow text | [`is_null(i, j)`, `get(i, j)`](#null-and-text-access) |
 | Check completion | [`status()`](#result-status) · [`command_tag()`, `has_rows_affected()`, `rows_affected()`](#non-query-results) |
@@ -449,13 +449,31 @@ Both `result` and `row` provide these lookups.
    -> std::string;
 
 template< text_type T >
+[[nodiscard]] auto find_column( T&& in_name ) const
+   -> std::optional< std::size_t >;
+
+template< text_type T >
 [[nodiscard]] auto index( T&& in_name ) const -> std::size_t;
 ```
 
-`name(i)` returns an owning `std::string`. `index(name)` returns the first matching zero-based index as `std::size_t`.
-On a slice, both functions use positions relative to the slice. `index()` searches only that slice. These lookups and named `row::at` and `row::operator[]` use libpq identifier rules.
-The lookup borrows its [text argument](Statement.md#text-arguments) only for the call. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
-Invalid text throws `std::invalid_argument`. A missing name or a column index outside the result or slice throws `std::out_of_range`.
+`name(i)` returns an owning `std::string` and throws `std::out_of_range` for an invalid index.
+`find_column(name)` and `index(name)` return the first matching zero-based index, even on a result with no rows.
+For a missing name, `find_column()` returns `std::nullopt` and `index()` throws `std::out_of_range`.
+On a slice, all three functions use only the columns in that slice and positions relative to its start.
+
+Name lookups, including named `row::at` and `row::operator[]`, use libpq identifier rules. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
+The lookup borrows its [text argument](Statement.md#text-arguments) only for the call. Invalid text throws `std::invalid_argument`, including in `find_column()`.
+
+If a query optionally selects `city`, look it up once before iterating. A selected column still has an index when its value is SQL NULL.
+
+```c++
+if( const auto city = rows.find_column( "city" ) ) {
+   for( const auto row : rows ) {
+      const auto value = row.optional< std::string >( *city );
+      std::cout << value.value_or( "unknown" ) << '\n';
+   }
+}
+```
 
 **A returned name might need quoting for lookup.** These lookups select different columns.
 
@@ -536,7 +554,7 @@ Failed lookups leave the result and views unchanged.
 
 `columns()` returns the width of the current view. `slice(offset, in_columns)` returns a view of `in_columns` consecutive columns starting at `offset`.
 A zero width throws `std::invalid_argument`. A nonempty range outside the view throws `std::out_of_range`.
-Use [`name()` and `index()`](#column-names) to look up columns within a slice.
+Use [`name()`, `find_column()` and `index()`](#column-names) to look up columns within a slice.
 
 #### Selecting a field
 

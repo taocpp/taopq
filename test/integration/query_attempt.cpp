@@ -87,6 +87,7 @@ namespace
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { tr->send( "SELECT 2" ); } );
+      TEST_ASSERT( !tr->has_pending_result() );
       expect( [ & ] { return tr->try_get_result(); } );
       expect( [ & ] { return tr->execute_start( "SELECT 3" ); } );
       expect( [ & ] { return tr->rollback_start(); } );
