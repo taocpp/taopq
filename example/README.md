@@ -8,7 +8,7 @@
 |---|---|---|
 | Connect and print the server version | [get_version](../example/get_version/main.cpp) | [Connections](../doc/Connection.md#creating-a-connection) |
 | Bind values, recover from a duplicate and read nullable columns | [tutorial](../example/tutorial/main.cpp) | [Tutorial](../doc/Getting-Started.md) |
-| Borrow one connection for a transaction and return it to the pool | [pool_checkout](../example/pool_checkout/main.cpp) | [Connection pool](../doc/Connection-Pool.md#borrowing-connections) |
+| Open an idle session with a deadline, borrow it for a transaction and return it | [pool_checkout](../example/pool_checkout/main.cpp) | [Connection pool](../doc/Connection-Pool.md#borrowing-connections) |
 | Replay a reservation after a simulated serialization failure | [transaction_retry](../example/transaction_retry/main.cpp) | [Transaction replay](../doc/Transaction.md#replaying-a-reservation) |
 
 ## Working with data

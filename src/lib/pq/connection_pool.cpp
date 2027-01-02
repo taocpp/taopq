@@ -32,10 +32,10 @@ namespace tao::pq
 {
    namespace
    {
-      void check_checkout_deadline( const std::optional< std::chrono::steady_clock::time_point > deadline )
+      void check_pool_deadline( const std::optional< std::chrono::steady_clock::time_point > deadline )
       {
          if( deadline && ( std::chrono::steady_clock::now() >= *deadline ) ) {
-            throw timeout_reached( "connection pool checkout deadline expired" );
+            throw timeout_reached( "connection pool deadline expired" );
          }
       }
    }  // namespace
@@ -216,6 +216,7 @@ namespace tao::pq
    void connection_pool::prepare_for_idle( pq::connection& c ) noexcept
    {
       reset_handlers_and_diagnostics( c );
+      c.m_deadline_limit.reset();
       c.reset_deadline();
       c.reset_timeout();
       c.reset_log_handler();
@@ -268,7 +269,7 @@ namespace tao::pq
 
    auto connection_pool::connection( const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< pq::connection >
    {
-      check_checkout_deadline( deadline );
+      check_pool_deadline( deadline );
       return borrow( checkout::allow_creation, deadline );
    }
 
@@ -326,7 +327,7 @@ namespace tao::pq
    {
       // Initialization needs shared ownership. Enable return to the pool only on checkout.
       if( deadline ) {
-         check_checkout_deadline( deadline );
+         check_pool_deadline( deadline );
          auto attempt = std::visit( []( const auto& info ) { return pq::connection::connect_start( info ); }, m_connection_info );
          return std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), attempt.finish_native( *deadline ), attempt.m_created_at ), deleter{} );
       }
@@ -338,10 +339,10 @@ namespace tao::pq
 
    void connection_pool::initialize_session( const std::shared_ptr< pq::connection >& c ) const
    {
-      check_checkout_deadline( c->m_deadline_limit );
+      check_pool_deadline( c->m_deadline_limit );
       if( m_options.initialize ) {
          m_options.initialize( *c );
-         check_checkout_deadline( c->m_deadline_limit );
+         check_pool_deadline( c->m_deadline_limit );
       }
       if( c.use_count() != 1 ) {
          throw pq::error( "connection has another owner after initialization" );
@@ -349,7 +350,7 @@ namespace tao::pq
       if( const auto reason = validation_error( *c ); !reason.empty() ) {
          throw pq::error( std::format( "pool validation failed after initialization: {}", reason ) );
       }
-      check_checkout_deadline( c->m_deadline_limit );
+      check_pool_deadline( c->m_deadline_limit );
    }
 
    // The reservation counts capacity. The phase owns the resources needed
@@ -430,7 +431,7 @@ namespace tao::pq
             std::shared_ptr< pq::connection > c;
             {
                const std::lock_guard lock( m_owner->m_mutex );
-               check_checkout_deadline( m_deadline );
+               check_pool_deadline( m_deadline );
                if( m_owner->m_idle.empty() ) {
                   if( mode == checkout::idle_only ) {
                      m_owner->m_notify_on_idle = true;
@@ -477,7 +478,7 @@ namespace tao::pq
          m_progress = resetting{ std::move( candidate ) };
          const auto& c = std::get< resetting >( m_progress ).candidate;
          m_logger.before( &log::connection_pool_t::reset, *m_owner, *c );
-         check_checkout_deadline( m_deadline );
+         check_pool_deadline( m_deadline );
          c->m_deadline_limit = m_deadline;
          configure( *c, std::move( m_settings ) );
       }
@@ -584,7 +585,7 @@ namespace tao::pq
          }
          // Attachment callbacks can consume the remaining budget. A ready
          // checkout returns through the ordinary deleter on expiry.
-         check_checkout_deadline( m_deadline );
+         check_pool_deadline( m_deadline );
          return take_ready();
       }
 
@@ -716,28 +717,39 @@ namespace tao::pq
 
    auto connection_pool::add_connection() -> bool
    {
+      return add_connection_impl( std::nullopt );
+   }
+
+   auto connection_pool::add_connection( const std::chrono::steady_clock::time_point deadline ) -> bool
+   {
+      return add_connection_impl( deadline );
+   }
+
+   auto connection_pool::add_connection_impl( const std::optional< std::chrono::steady_clock::time_point > deadline ) -> bool
+   {
       const auto keep_alive = shared_from_this();
       checkout_settings settings( *this );
       const internal::log_dispatch logger( settings.logger, &log::connection_pool );
+      std::unique_lock admission( m_mutex );
+      check_pool_deadline( deadline );
+      if( !idle_space_unlocked() || !capacity_available_unlocked() ) {
+         return false;
+      }
       try {
          change_notification notification{ *this };
          reservation creation( *this );
          reservation idle( *this );
-         {
-            const std::lock_guard lock( m_mutex );
-            if( !idle_space_unlocked() || !capacity_available_unlocked() ) {
-               return false;
-            }
-            creation.reserve( m_creating );
-            idle.reserve( m_adding );
-         }
+         creation.reserve( m_creating );
+         idle.reserve( m_adding );
+         admission.unlock();
 
          notification.changed = true;
          logger.before( &log::connection_pool_t::create, *this );
          // Allocate the node before reporting success. Publish only after all
          // callbacks finish, so a borrower cannot race with the creation logger.
          std::list< std::shared_ptr< pq::connection > > pending( 1 );
-         pending.front() = open_connection();
+         pending.front() = open_connection( deadline );
+         pending.front()->m_deadline_limit = deadline;
          try {
             settings.poll = m_poll;
             configure( *pending.front(), std::move( settings ) );
@@ -747,6 +759,7 @@ namespace tao::pq
             log_discard( *pending.front() );
             throw;
          }
+         // Validation completed within budget. A slow logger cannot undo success.
          logger.result( &log::connection_pool_t::create, *this, *pending.front() );
          prepare_for_idle( *pending.front() );
          const std::lock_guard lock( m_mutex );

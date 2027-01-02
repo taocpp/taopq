@@ -369,7 +369,7 @@ This synchronous overload drives [nonblocking establishment](#nonblocking-connec
 One budget covers every host, address and socket wait. libpq ignores `connect_timeout` on this path. Calling `create()` without a deadline keeps libpq's usual synchronous behavior.
 
 Checks are cooperative. DNS resolution and other blocking work in libpq can delay the return beyond the deadline. Consider supplying `hostaddr` alongside `host` to avoid a DNS lookup.
-For pooled connections use [checkout with a deadline](Connection-Pool.md#checkout-with-a-deadline).
+For a pool, use [`connection(deadline)`](Connection-Pool.md#checkout-with-a-deadline) to borrow a connection or [`add_connection(deadline)`](Connection-Pool.md#adding-an-idle-connection) to open an idle session.
 
 ### Nonblocking connection establishment
 

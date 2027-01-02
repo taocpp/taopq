@@ -55,7 +55,7 @@ With `discard_all`, it throws `std::logic_error` even when the pool is empty.
 | [`create()`](#creating-connection-pools) | Configure a pool without opening connections |
 | [`execute()`](#executing-statements) | Run one independent statement |
 | [`retry_transaction()`](#retrying-a-transaction) | Retry a replayable transaction with a fresh checkout per attempt |
-| [`add_connection()`](#adding-an-idle-connection) | Open one idle connection, returning `false` if there is no room |
+| [`add_connection()`, `add_connection(deadline)`](#adding-an-idle-connection) | Open one idle connection, returning `false` if there is no room |
 | [`erase_invalid()`](#cleanup) | Remove unsuitable idle connections |
 | [`statistics()`](#pool-statistics) | Count idle and borrowed connections, pending creations and connections being processed |
 | [`snapshot()`](#idle-connection-ages) | Inspect pool counters and idle connection ages |
@@ -215,7 +215,7 @@ tr->commit();
 The setting lasts until the transaction ends. Use `tr->execute()` for all statements in this transaction.
 Calling `pool->execute()` would request a second checkout and could [exhaust the pool](#connection-limits).
 
-The [runnable example](../example/pool_checkout/main.cpp) uses a pool with one slot.
+The [runnable example](../example/pool_checkout/main.cpp) fills a one-slot pool at startup with a [five-second deadline](#adding-an-idle-connection).
 It sets the time zone to UTC for one transaction, releases the connection at the
 end of the block and checks the original time zone with `pool->execute()`.
 Both values can be UTC.
@@ -789,6 +789,8 @@ else {
 
 ```c++
 [[nodiscard]] auto add_connection() -> bool;
+[[nodiscard]] auto add_connection(
+   std::chrono::steady_clock::time_point deadline ) -> bool;
 ```
 
 Call `add_connection()` from startup code or an application-owned maintenance thread to open, initialize and validate one new connection synchronously.
@@ -796,8 +798,22 @@ Existing idle connections remain available to borrowers.
 The method returns `true` once the new connection has entered the idle list. Another thread can immediately borrow it.
 The pool starts no threads and performs no retries.
 
-Bound the number of additions per pass. Other threads can borrow new connections as fast as the worker creates them.
-Here `target_idle` is the desired idle count. The caller handles exceptions and schedules the next pass.
+An addition reserves both a total slot and an idle slot before opening the connection.
+If either is unavailable, the call returns `false` without attempting creation. This includes a pool with `max_idle_connections` set to zero.
+Pending additions count once in `creating` and do not appear in `idle` until ready.
+A concurrent return or cleanup cannot use a reserved idle slot and can therefore discard a connection while an addition is pending.
+
+Pass a `steady_clock` deadline to limit establishment, initialization and validation together.
+As with [timed checkout](#checkout-with-a-deadline), establishment ignores libpq's `connect_timeout` and uses internal socket waits.
+Synchronous SQL in `initialize` uses the earlier of the operation timeout and the deadline. The initializer can shorten the deadline but cannot extend it.
+Without a deadline, establishment uses libpq's usual synchronous behavior.
+
+- An expired deadline throws `tao::pq::timeout_reached` before the capacity check, even when the pool is full. Neither overload waits for capacity.
+- If the deadline expires during creation, the pool throws `tao::pq::timeout_reached`, discards the unfinished session, releases both reservations and triggers [`create_failed`](#pool-lifecycle-events).
+- The final deadline check follows successful validation. A slow `create.result` callback can delay publication without turning success into a timeout. Blocking libpq calls and application callbacks can delay return past the deadline.
+
+**Bound each maintenance pass.** Other threads can borrow new connections as fast as the worker creates them.
+This example shares five seconds across at most four additions after cleanup. The caller handles exceptions and schedules the next pass.
 
 ```c++
 void replenish( tao::pq::connection_pool& pool,
@@ -805,25 +821,22 @@ void replenish( tao::pq::connection_pool& pool,
 {
    pool.erase_invalid();
 
+   using namespace std::chrono_literals;
+   const auto deadline = std::chrono::steady_clock::now() + 5s;
    constexpr std::size_t max_additions = 4;
 
    for( std::size_t i = 0;
         ( i < max_additions ) && ( pool.statistics().idle < target_idle );
         ++i ) {
-      if( !pool.add_connection() ) {
+      if( !pool.add_connection( deadline ) ) {
          break;
       }
    }
 }
 ```
 
-An addition reserves both a total slot and an idle slot before opening the connection.
-If either is unavailable, the call returns `false` without attempting creation. This includes a pool with `max_idle_connections` set to zero.
-Pending additions count once in `creating` and do not appear in `idle` until ready.
-A concurrent return or cleanup cannot use a reserved idle slot and can therefore discard a connection while an addition is pending.
-
-Creation and initialization exceptions propagate to the caller. A failed validation raises `tao::pq::error`.
-Failure releases both reservations. The pool clears the operation timeout and [client callbacks](#checkout-settings) before storing the new connection, as it does on return.
+Other creation and initialization exceptions propagate to the caller. A failed validation raises `tao::pq::error`. Each failure releases both reservations.
+On success, the pool clears the deadline, operation timeout and [client callbacks](#checkout-settings) before storing the new connection. The next borrower gets fresh checkout settings.
 [Prepared statements](#initializing-new-connections) and other session state survive.
 
 Keep ordinary requests on `try_borrow_idle()` if the application must control all connection creation.
@@ -1046,7 +1059,7 @@ Use `pool->set_timeout(duration)` with `std::chrono::milliseconds` to limit [syn
 The default is no limit (`std::nullopt`). Call `reset_timeout()` to restore it.
 Each checkout and `add_connection()` captures the timeout at the start of the operation. Changing it leaves pending attempts and borrowed connections unchanged.
 
-The operation timeout does not limit connection establishment. For a budget that includes setup, use [checkout with a deadline](#checkout-with-a-deadline).
+The operation timeout does not limit connection establishment. For a budget that includes setup, use [`connection(deadline)`](#checkout-with-a-deadline) or [`add_connection(deadline)`](#adding-an-idle-connection).
 
 ### Customizable `poll()`-callback
 

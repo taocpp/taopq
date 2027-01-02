@@ -178,7 +178,7 @@ The loop must never invoke synchronous waits on its connections.
 | Behavior | Tests |
 |---|---|
 | Pending output, failed sync, disconnects and COPY flushes | [`transport_failure`](../test/integration/transport_failure.cpp) |
-| Interrupted waits, capped intervals and checkout capacity | [`checkout_deadline`](../test/integration/checkout_deadline.cpp) |
+| Interrupted waits, capped intervals, checkout capacity and deadlines for adding idle connections | [`checkout_deadline`](../test/integration/checkout_deadline.cpp) |
 | Unlimited start timestamps and effective deadlines for waits and result reads | [`log`](../test/integration/log.cpp), [`deadline`](../test/integration/deadline.cpp) |
 | Absolute limits across callbacks, streams, COPY and commit | [`deadline`](../test/integration/deadline.cpp) |
 | Buffered results, interrupted commands and abandoned streams | [`recovery`](../test/integration/recovery.cpp) |

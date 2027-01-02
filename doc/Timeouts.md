@@ -69,6 +69,7 @@ Resetting the timeout only restores the client setting. If a call throws, [check
 |---|---|---|
 | libpq `connect_timeout` | Synchronous establishment without a taoPQ deadline, per host or address | libpq can try the next address or host |
 | `connection::create(info, deadline)` or `pool->connection(deadline)` | Establishment or checkout and subsequent synchronous work | Acquisition throws `timeout_reached` on expiry |
+| [`pool->add_connection(deadline)`](Connection-Pool.md#adding-an-idle-connection) | Establishment, initialization and validation of one idle session | Throws `timeout_reached` and leaves the session out of the pool |
 | `connection::set_timeout()` | Socket waits within one synchronous operation | A final polling timeout closes the connection |
 | `connection::set_deadline()` | Synchronous operations on one connection until changed or cleared | Reject a new submission or close the connection if another wait is needed |
 | [`transaction_retry_options::deadline`](Transaction.md#one-deadline-across-attempts) | All attempts, including checkout, rollback and backoff | Stop retries and preserve confirmed commit outcomes |

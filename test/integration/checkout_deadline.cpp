@@ -147,6 +147,89 @@ namespace
       TEST_ASSERT( ( creates == 2 ) && ( waits == previous_waits ) );
    }
 
+   void check_addition( const std::string& info )
+   {
+      const auto deadline = steady_clock::now() + 1min;
+      int changes = 0;
+      int failures = 0;
+      int initialized = 0;
+      connection_pool_options options;
+      options.max_connections = 1;
+      options.max_idle_connections = 1;
+      options.on_change = [ & ] { ++changes; };
+      options.initialize = [ & ]( connection& c ) {
+         ++initialized;
+         TEST_ASSERT( c.deadline() == deadline );
+         c.set_deadline( time_point::max() );
+         TEST_ASSERT( c.deadline() == deadline );
+         c.set_deadline( expired );
+         reject< timeout_reached >( [ & ] { c.execute( "SELECT 1" ); } );
+         c.reset_deadline();
+         TEST_ASSERT( c.deadline() == deadline );
+         c.execute( "SET application_name = 'taopq_addition'" );
+      };
+      const auto pool = connection_pool::create( internal::test_parameters( info ), options );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection_pool.create_failed = [ & ]( const auto& p ) {
+         TEST_ASSERT( p.statistics().total() == 0 );
+         ++failures;
+      };
+      pool->set_log_handler( logger );
+      reject< timeout_reached >( [ & ] { return pool->add_connection( expired ); } );
+      TEST_ASSERT( ( changes == 0 ) && ( failures == 0 ) );
+
+      next_wait = fault::timeout;
+      reject< timeout_reached >( [ & ] { return pool->add_connection( deadline ); } );
+      TEST_ASSERT( ( next_wait == fault::none ) && ( initialized == 0 ) );
+      TEST_ASSERT( ( changes == 1 ) && ( failures == 1 ) );
+
+      // The failed addition released both the creation and idle reservations.
+      TEST_ASSERT( pool->add_connection( deadline ) );
+      TEST_ASSERT( !pool->add_connection( deadline ) );
+      reject< timeout_reached >( [ & ] { return pool->add_connection( expired ); } );
+      TEST_ASSERT( ( changes == 2 ) && ( failures == 1 ) && ( initialized == 1 ) );
+      const auto c = pool->try_borrow_idle();
+      TEST_ASSERT( c && !c->deadline() );
+      TEST_ASSERT( c->parameter_status( "application_name" ) == "taopq_addition" );
+   }
+
+   void check_addition_completion( const std::string& info )
+   {
+      auto deadline = steady_clock::now() + 1s;
+      bool delay_validation = true;
+      int created = 0;
+      connection_pool_options options;
+      options.max_connections = 1;
+      options.max_idle_connections = 1;
+      options.validate = [ & ]( const connection& c ) {
+         if( created != 0 ) {
+            // Idle validation runs before the next checkout applies its own settings.
+            TEST_ASSERT( !c.deadline() );
+         }
+         if( delay_validation ) {
+            TEST_ASSERT( c.deadline() == deadline );
+            std::this_thread::sleep_until( deadline );
+            delay_validation = false;
+         }
+         return true;
+      };
+      const auto pool = connection_pool::create( info, options );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection_pool.create.result = [ & ]( const auto&, const auto& ) {
+         ++created;
+         std::this_thread::sleep_until( deadline );
+      };
+      pool->set_log_handler( logger );
+
+      // Validation counts against the deadline. Reporting success does not.
+      reject< timeout_reached >( [ & ] { return pool->add_connection( deadline ); } );
+      TEST_ASSERT( !delay_validation && ( created == 0 ) && ( pool->statistics().total() == 0 ) );
+      deadline = steady_clock::now() + 1s;
+      TEST_ASSERT( pool->add_connection( deadline ) );
+      TEST_ASSERT( ( created == 1 ) && ( pool->statistics().idle == 1 ) );
+      TEST_ASSERT( pool->try_borrow_idle() );
+   }
+
    void check_initialization( const std::string& info )
    {
       int initialized = 0;
@@ -275,6 +358,8 @@ namespace
       const auto info = internal::test_database();
       check_establishment( info );
       check_pool( info );
+      check_addition( info );
+      check_addition_completion( info );
       check_initialization( info );
       check_expiry( info );
       check_validation( info );

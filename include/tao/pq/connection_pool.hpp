@@ -107,13 +107,14 @@ namespace tao::pq
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > up ) noexcept;
-      [[nodiscard]] auto open_connection( std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) const -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto open_connection( std::optional< std::chrono::steady_clock::time_point > deadline ) const -> std::shared_ptr< pq::connection >;
 
       static void reset_handlers_and_diagnostics( pq::connection& c ) noexcept;
       static void prepare_for_idle( pq::connection& c ) noexcept;
       void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
       static void configure( pq::connection& c, checkout_settings&& settings );
       [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto add_connection_impl( std::optional< std::chrono::steady_clock::time_point > deadline ) -> bool;
 
       // pass-key idiom
       class private_key final
@@ -197,6 +198,7 @@ namespace tao::pq
       [[nodiscard]] auto connection_start() -> connection_pool_attempt;
       [[nodiscard]] auto try_borrow_idle() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;
+      [[nodiscard]] auto add_connection( std::chrono::steady_clock::time_point deadline ) -> bool;
 
       [[nodiscard]] auto statistics() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto snapshot() const -> connection_pool_snapshot;
