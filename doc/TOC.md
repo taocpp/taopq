@@ -16,7 +16,8 @@ Check the [requirements](Requirements.md) for your toolchain, libpq and database
 
 - [Common tasks](How-To.md) from building a query to recovering from an error
 - [Timeouts and deadlines](Timeouts.md) for a statement, checkout or whole request
-- [Event loop](Event-Loop.md) for [coroutines](Event-Loop.md#composing-attempts-with-coroutines), readiness, timers, notifications and multiple connections
+- [Coroutines](Coroutines.md) for writing asynchronous queries with `co_await`
+- [Event loop](Event-Loop.md) for readiness, timers, notifications and multiple connections
 - [Framework integrations](Integrations.md) for Boost.Asio, GLib, libevent, libuv and Qt
 - [Task groups](Task-Groups.md) for running coroutines with callbacks on an existing event loop
 - [Performance](Performance.md) for choosing how to submit and collect work

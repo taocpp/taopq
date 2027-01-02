@@ -174,6 +174,7 @@ It returns one when PostgreSQL inserts a row and zero when it skips a duplicate.
 
 ## Next Steps
 
+- [Run the greeting query asynchronously](Coroutines.md) with C++ coroutines.
 - [Execute a prepared statement by name](Statement.md#prepared-statements) with `"add_reader"_prepared` if another part of your application prepared it on the same session.
 - [Look up a reader by name](Result-Type-Conversion.md#composing-optional-results) on this connection before the program exits. Distinguish a missing reader from an unknown city.
 

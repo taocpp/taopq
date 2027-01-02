@@ -3,7 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
-- [Compose attempts with coroutines](#composing-attempts-with-coroutines) and [yield to the event loop](#yielding-to-the-event-loop) during longer transfers.
+- [Start with coroutines](Coroutines.md), [compose attempts](#composing-attempts-with-coroutines) and [yield to the event loop](#yielding-to-the-event-loop) during longer transfers.
 - [Stream a query](#streaming-a-query) with `poll_next()` or [await each result](#awaiting-stream-results) in a task.
 - [Drive a query manually](#driving-a-query) for [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 

@@ -43,6 +43,7 @@ export const sections = {
   },
   'Performance and I/O': {
     Performance: 'Performance',
+    Coroutines: 'Coroutines',
     'Event-Loop': 'Event loop',
     Integrations: 'Framework integrations',
     'Task-Groups': 'Task groups',

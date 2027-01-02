@@ -6,6 +6,7 @@
 
 taoPQ is a C++23 client library for [PostgreSQL](https://www.postgresql.org/).
 Write SQL directly, bind C++ values as parameters and read query results into your own types.
+Use [coroutines](doc/Coroutines.md) to run queries asynchronously with your existing event loop.
 The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html) 17 or newer. Older PostgreSQL servers are supported.
 
 > **Development in progress**
@@ -45,9 +46,26 @@ auto main() -> int
 [Build this program](doc/Installation.md#run-a-first-query) or [run the tutorial from a checkout](doc/Getting-Started.md#build-and-run).
 The tutorial catches and reports exceptions that would terminate this minimal program.
 
+## The same query with coroutines
+
+With `<tao/pq/task.hpp>`, you can await both the connection and the query.
+
+<!-- source: doc/Coroutines.md -->
+```c++
+auto greet( std::string info ) -> tao::pq::task< std::string >
+{
+   const auto c = co_await tao::pq::connection::connect_start( info );
+   const auto result = co_await c->execute_start(
+      "SELECT 'Hello, ' || $1", "Ada" );
+   co_return result.as< std::string >();
+}
+```
+
+Calling `greet()` creates a task. [Run it on your event loop](doc/Coroutines.md#running-the-task) without tying the query code to a framework.
+
 ## Work with your own types
 
-Include `<array>`, `<optional>` and `<vector>`. Place this registration before `main()` to use `reader` for both parameters and results.
+Include `<array>`, `<optional>` and `<vector>`. In the [first program](#your-first-query), place this registration before `main()` to use `reader` for both parameters and results.
 
 <!-- source: example/aggregate_readers/main.cpp -->
 ```c++
@@ -97,7 +115,7 @@ See the [complete example](example/aggregate_readers/main.cpp), [aggregate suppo
 | [Transactions](doc/Transaction.md) | Savepoints and automatic retries |
 | [Connection pooling](doc/Connection-Pool.md) | Limits, initialization, validation and session reset |
 | Query execution | [Prepared statements](doc/Prepared-Statements.md), [streaming](doc/Transaction.md#streaming-query-results) and [pipelines](doc/Pipeline.md) |
-| Asynchronous I/O | [Event-loop integration](doc/Event-Loop.md), [deadlines](doc/Timeouts.md) and [cancellation](doc/Cancellation.md) |
+| Asynchronous I/O | [Coroutines](doc/Coroutines.md), [event-loop integration](doc/Event-Loop.md), [deadlines](doc/Timeouts.md) and [cancellation](doc/Cancellation.md) |
 | Bulk transfer | [Synchronous COPY](doc/Bulk-Transfer.md) and [nonblocking COPY](doc/Nonblocking-COPY.md) |
 | PostgreSQL | [LISTEN/NOTIFY](doc/Notifications.md), [large objects](doc/Large-Object.md) and [native libpq access](doc/Session.md) |
 | Diagnostics | [SQLSTATE-specific exceptions](doc/SQLSTATE.md) and [structured logging](doc/Logging.md) |

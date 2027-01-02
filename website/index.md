@@ -17,7 +17,7 @@ If you depend on taoPQ, we recommend pinning a release or a known-good commit.
 <div class="intro">
 <p class="eyebrow">taoPQ &nbsp; / &nbsp; Development</p>
 <h1>PostgreSQL for<br><span>modern C++</span></h1>
-<p>Write SQL directly. Bind C++ values as parameters and read query results into your own types.</p>
+<p>Write SQL directly. Bind C++ values as parameters and read query results into your own types. Use <a href="./dev/Coroutines.html">coroutines</a> to run queries asynchronously on your event loop.</p>
 <div class="actions">
 <a href="./dev/Getting-Started.html">Get started <span aria-hidden="true">→</span></a>
 <a href="./dev/API.html">API reference</a>

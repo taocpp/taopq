@@ -92,6 +92,7 @@
   font-size: 18px;
   line-height: 1.6;
 }
+.intro p a { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: 3px; }
 .actions { display: flex; gap: 12px; margin-top: 30px; }
 .actions a {
   font-size: 14px;
