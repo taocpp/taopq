@@ -174,6 +174,10 @@ namespace
       co_return std::nullopt;
    }
 
+#if defined( _MSC_VER ) && !defined( __clang__ )
+#pragma warning( push )
+#pragma warning( disable : 4324 )  // Padding is intentional at both alignment boundaries.
+#endif
    struct alignas( __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) value
    {
       int n;
@@ -191,6 +195,9 @@ namespace
 
    struct alignas( 2 * __STDCPP_DEFAULT_NEW_ALIGNMENT__ ) over_aligned
    {};
+#if defined( _MSC_VER ) && !defined( __clang__ )
+#pragma warning( pop )
+#endif
 
    static_assert( valid_result< value > );
    static_assert( !valid_result< over_aligned > );
@@ -307,6 +314,7 @@ namespace
    {
       co_await yield();
       throw failure();
+      co_return 0;
    }
 
    auto value_after_yield( const int moves, std::shared_ptr< int > ) -> task< internal::task_value >

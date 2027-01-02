@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -65,12 +66,7 @@ namespace
    {
       c.set_notice_handler( []( const notice& ) { TEST_FAILED; } );
       const auto original = c.notice_handler();
-      try {
-         (void)collect_notices( c, "SELECT 1 / 0" );
-         TEST_FAILED;
-      }
-      catch( const division_by_zero& ) {
-      }
+      internal::expect< division_by_zero >( [ & ] { return collect_notices( c, "SELECT 1 / 0" ); } );
       TEST_ASSERT( c.notice_handler() == original );
       const auto messages = collect_notices( c, emit );
       TEST_ASSERT( c.notice_handler() == original );

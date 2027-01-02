@@ -371,8 +371,10 @@ namespace tao::pq
          // every terminal path, including a throwing move of the result.
          task running( std::move( *this ) );
          auto state = running.advance();
-         while( !Step && ( state == status::yielded ) ) {
-            state = running.advance();
+         if constexpr( !Step ) {
+            while( state == status::yielded ) {
+               state = running.advance();
+            }
          }
          if( state != status::completed ) {
             m_frame = std::exchange( running.m_frame, {} );

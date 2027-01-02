@@ -40,7 +40,7 @@ namespace
 
 #if defined( __clang__ ) && defined( _MSC_VER ) && defined( _M_X64 ) && ( __clang_major__ == 22 )
    // clang-cl 22.1.3 crashes in calculateCXXStateNumbers when this conversion is inlined.
-   // Remove once supported clang-cl versions compile both coroutine loops with /O2.
+   // Remove once supported clang-cl versions compile these coroutines with /O2.
    [[clang::noinline]]
 #endif
    auto read_id( const nonblocking_table_reader& reader ) -> int
@@ -122,7 +122,7 @@ namespace
       auto reader = table_reader::start( c.direct(), "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
       co_await reader.co_ready();
       const auto first = co_await reader.co_get_row();
-      TEST_ASSERT( first && ( reader.row().as< int >() == 5 ) );
+      TEST_ASSERT( first && ( read_id( reader ) == 5 ) );
       try {
          co_await reader.co_drain();
          TEST_FAILED;
