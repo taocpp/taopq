@@ -11,6 +11,24 @@
 
 #include <tao/pq.hpp>
 
+namespace
+{
+   auto reserve( tao::pq::transaction& tr, const int quantity ) -> int
+   {
+      tr.require_database_transaction();
+      const auto updated = tr.execute(
+         "UPDATE inventory SET available = available - $1 "
+         "WHERE available >= $1 RETURNING available",
+         quantity );
+      const auto available = updated.optional< int >();
+      if( !available ) {
+         throw std::runtime_error( "Insufficient stock" );
+      }
+      tr.execute( "INSERT INTO reservations (quantity) VALUES ($1)", quantity );
+      return *available;
+   }
+}  // namespace
+
 auto main() -> int
 {
    try {
@@ -23,33 +41,24 @@ auto main() -> int
       conn->execute( "INSERT INTO inventory (available) VALUES ($1)", 10 );
 
       std::size_t attempts = 0;
-      const auto reserve =
-         [ &attempts, quantity = 3 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
-            ++attempts;
-            const auto available = tr->execute(
-                                        "UPDATE inventory SET available = available - $1 "
-                                        "WHERE available >= $1 RETURNING available",
-                                        quantity )
-                                      .optional< int >();
-            if( !available ) {
-               throw std::runtime_error( "Insufficient stock" );
-            }
-            tr->execute( "INSERT INTO reservations (quantity) VALUES ($1)", quantity );
+      const auto work = [ &attempts ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
+         ++attempts;
+         const auto available = reserve( *tr, 3 );
 
-            // C++ state survives rollback. Fail only the first attempt.
-            if( attempts == 1 ) {
-               tr->execute(
-                  "DO $$ BEGIN "
-                  "RAISE EXCEPTION 'simulated conflict' "
-                  "USING ERRCODE = '40001'; "
-                  "END $$" );
-            }
+         // C++ state survives rollback. Fail only the first attempt.
+         if( attempts == 1 ) {
+            tr->execute(
+               "DO $$ BEGIN "
+               "RAISE EXCEPTION 'simulated conflict' "
+               "USING ERRCODE = '40001'; "
+               "END $$" );
+         }
 
-            return *available;
-         };
+         return available;
+      };
 
       const auto remaining = conn->retry_transaction(
-         reserve,
+         work,
          { .max_attempts = 3,
            .transaction = { .isolation = tao::pq::isolation_level::serializable },
            .on_retry = []( const std::size_t attempt, const tao::pq::sql_error& e ) {

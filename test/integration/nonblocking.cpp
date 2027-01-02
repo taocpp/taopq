@@ -505,6 +505,7 @@ namespace
          read_input( *c, false, deadline );
       }
       TEST_ASSERT( c->transaction_status() == transaction_status::in_transaction );
+      expect< std::logic_error >( [ & ] { tr->require_database_transaction(); } );
       check_competing_commands( *c, tr );
       expect< std::logic_error >( [ & ] { return large_object::create( tr ); } );
       if( nonblocking ) {

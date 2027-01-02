@@ -94,6 +94,7 @@ namespace
          TEST_THROWS( tr->commit() );
          TEST_THROWS( connection->direct() );
          TEST_THROWS( tr->subtransaction() );
+         tr2->require_database_transaction();
          TEST_EXECUTE( tr2->execute( "SELECT 42" ) );
          {
             const auto tr3 = tr2->subtransaction();
@@ -305,10 +306,12 @@ namespace
       expect_logic_error( "database transaction is already active", [ & ] { std::ignore = c.transaction(); } );
       expect_logic_error( "database transaction is already active", [ & ] { std::ignore = c.transaction_start(); } );
       const auto direct = c.direct();
+      expect_logic_error( "database transaction", [ & ] { direct->require_database_transaction(); } );
       expect_logic_error( "current direct transaction", [ & ] { c.execute( "SELECT 1" ); } );
       expect_logic_error( "database transaction is already active", [ & ] { std::ignore = direct->subtransaction(); } );
       TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::in_transaction );
       direct->execute( "ROLLBACK" );
+      expect_logic_error( "database transaction", [ & ] { direct->require_database_transaction(); } );
       direct->send( "SELECT 42" );
       expect_logic_error( "results are pending", [ & ] { std::ignore = direct->subtransaction(); } );
       TEST_ASSERT( direct->get_result().as< int >() == 42 );
@@ -326,6 +329,7 @@ namespace
 
       const auto pipeline = parent->pipeline();
       expect_logic_error( "current pipeline", [ & ] { std::ignore = parent->subtransaction(); } );
+      expect_logic_error( "current pipeline", [ & ] { parent->require_database_transaction(); } );
       expect_logic_error( "current pipeline", [ & ] { parent->commit(); } );
       expect_logic_error( "current pipeline", [ & ] { parent->rollback(); } );
       expect_logic_error( "current pipeline", [ & ] { std::ignore = c.transaction(); } );
@@ -334,10 +338,16 @@ namespace
       expect_logic_error( "pipeline is already finished", [ & ] { pipeline->sync(); } );
 
       tao::pq::table_reader reader( parent, "COPY (SELECT 42) TO STDOUT" );
+      expect_logic_error( "current COPY transfer", [ & ] { parent->require_database_transaction(); } );
       expect_logic_error( "current COPY transfer", [ & ] { parent->rollback(); } );
       TEST_ASSERT( reader.as_container< std::vector< int > >() == std::vector< int >{ 42 } );
 
+      auto query = parent->execute_start( "SELECT 42" );
+      expect_logic_error( "nonblocking query", [ & ] { parent->require_database_transaction(); } );
+      TEST_ASSERT( tao::pq::internal::complete_attempt( query ).as< int >() == 42 );
+
       parent->send( "SELECT 42" );
+      expect_logic_error( "results are pending", [ & ] { parent->require_database_transaction(); } );
       expect_logic_error( "savepoint because results are pending", [ & ] { std::ignore = parent->subtransaction(); } );
       expect_logic_error( "results are pending", [ & ] { std::ignore = parent->subtransaction_start(); } );
       TEST_ASSERT( parent->get_result().as< int >() == 42 );
@@ -345,6 +355,7 @@ namespace
       parent->execute( "INSERT INTO saved_changes VALUES (1)" );
       for( const bool explicit_rollback : { true, false } ) {
          const auto child = parent->subtransaction();
+         expect_logic_error( "current savepoint", [ & ] { parent->require_database_transaction(); } );
          child->execute( "INSERT INTO saved_changes VALUES (2)" );
          tao::pq::internal::expect< tao::pq::division_by_zero >( [ & ] { child->execute( "SELECT 1 / 0" ); } );
          const auto log = std::make_shared< tao::pq::log >();
@@ -352,6 +363,7 @@ namespace
          c.set_log_handler( log );
          expect_logic_error( "savepoint because the database transaction is aborted", [ & ] { std::ignore = child->subtransaction(); } );
          expect_logic_error( "current savepoint", [ & ] { std::ignore = c.transaction(); } );
+         expect_logic_error( "aborted", [ & ] { child->require_database_transaction(); } );
          expect_logic_error( "aborted savepoint", [ & ] { child->commit(); } );
          expect_logic_error( "current savepoint", [ & ] { parent->commit(); } );
          c.reset_log_handler();
@@ -360,11 +372,14 @@ namespace
             child->rollback();
          }
       }
+      parent->require_database_transaction();
       parent->commit();
+      expect_logic_error( "already finished", [ & ] { parent->require_database_transaction(); } );
       TEST_ASSERT( c.execute( "SELECT n FROM saved_changes" ).as< int >() == 1 );
 
       const auto ended = c.transaction();
       ended->execute( "ROLLBACK" );
+      expect_logic_error( "no database transaction is active", [ & ] { ended->require_database_transaction(); } );
       expect_logic_error( "no database transaction is active", [ & ] { std::ignore = ended->subtransaction(); } );
       TEST_ASSERT( c.is_idle() );
    }

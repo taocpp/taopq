@@ -273,7 +273,7 @@ namespace
       {
          const auto tr = conn.transaction();
          TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-         check_rejected< std::logic_error >( tr, "an aborted transaction" );
+         check_rejected< std::logic_error >( tr, "aborted" );
          tr->rollback();
          TEST_ASSERT( conn.is_idle() );
       }
@@ -291,6 +291,7 @@ namespace
       TEST_THROWS( tr->execute( "SELECT 1" ) );
       TEST_ASSERT( !conn->is_open() );
       TEST_ASSERT( !object.is_open() );
+      expect_exception< connection_error >( [ & ] { tr->require_database_transaction(); } );
       check_rejected< connection_error >( tr );
       check_rejected_io< connection_error >( object );
       object.close();

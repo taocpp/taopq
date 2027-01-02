@@ -24,7 +24,6 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/transaction.hpp>
-#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
@@ -98,22 +97,8 @@ namespace tao::pq
       if( !tr ) {
          throw std::invalid_argument( "missing transaction" );
       }
-      tr->check_query_access();
-      if( tr->m_kind == transaction::kind::direct ) {
-         throw std::logic_error( "large objects require a database transaction" );
-      }
-      auto& conn = *tr->m_connection;
-      const auto status = conn.effective_transaction_status();
-      if( status == transaction_status::unknown ) {
-         throw pq::connection_error( "large object connection is unavailable" );
-      }
-      if( status == transaction_status::error ) {
-         throw std::logic_error( "large object operation in an aborted transaction" );
-      }
-      if( status != transaction_status::in_transaction ) {
-         throw std::logic_error( std::format( "cannot use large objects because {}", pq::connection::transaction_status_description( status ) ) );
-      }
-      return conn;
+      tr->require_database_transaction();
+      return *tr->m_connection;
    }
 
    auto large_object::create( const std::shared_ptr< transaction >& transaction, const oid desired_id ) -> oid

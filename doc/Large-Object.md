@@ -48,7 +48,7 @@ Here `lo` is an open descriptor.
 
 ### Transaction requirements
 
-Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
+Large object operations [require a current database transaction](Transaction.md#requiring-a-database-transaction). This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
 A direct transaction itself is rejected even if you issued `BEGIN` manually.
 
 > [!WARNING]

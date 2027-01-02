@@ -103,6 +103,7 @@ namespace
       const auto value = c.retry_transaction(
          [ &, counter = std::make_unique< int >( 0 ) ]( const handle& tr ) mutable {
             ++attempts;
+            tr->require_database_transaction();
             ++*counter;
             TEST_ASSERT( tr->connection()->backend_pid() == pid );
             TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );

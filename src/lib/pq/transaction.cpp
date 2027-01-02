@@ -133,6 +133,21 @@ namespace tao::pq
       m_connection.reset();
    }
 
+   void transaction::require_database_transaction() const
+   {
+      check_query_access();
+      if( ( m_kind != kind::top_level ) && ( m_kind != kind::savepoint ) ) {
+         throw std::logic_error( "a database transaction or savepoint is required, use transaction() or subtransaction()" );
+      }
+      const auto status = m_connection->effective_transaction_status();
+      if( status == transaction_status::unknown ) {
+         throw pq::connection_error( "cannot use transaction because the connection is unavailable" );
+      }
+      if( status != transaction_status::in_transaction ) {
+         throw std::logic_error( std::format( "cannot use transaction because {}", pq::connection::transaction_status_description( status ) ) );
+      }
+   }
+
    void transaction::check_root( const pq::connection& c )
    {
       c.check_protocol_access();

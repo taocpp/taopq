@@ -33,6 +33,7 @@ Within a database transaction, use `subtransaction()` to isolate work you may ne
 | Run one independent statement | [`connection->execute()`](Connection.md#executing-statements) | Normally commits on success. |
 | Run independent statements on the same session | Repeat [`connection->execute()`](Connection.md#executing-statements) | Each normally commits separately. You can reuse the connection without a persistent handle. |
 | Pass a transaction handle to a helper without starting a database transaction | [`connection->direct()`](#direct-transactions) | Sends no transaction control SQL. |
+| Require a caller’s database transaction | [`tr.require_database_transaction()`](#requiring-a-database-transaction) | Checks the current handle without sending SQL. |
 | Commit several statements together | [`connection->transaction()`](#creating-transactions) | Run the statements through the returned handle and commit explicitly. |
 | Choose isolation, access or deferrability | [`connection->transaction(options)`](Connection.md#creating-a-database-transaction) | The settings apply to this database transaction. |
 | Preserve earlier work if a statement fails | [`tr->subtransaction()`](#child-transactions) | Create the [savepoint](#using-savepoints) inside a database transaction before the statement. |
@@ -68,6 +69,44 @@ All three kinds use `tao::pq::transaction`. The parent determines what `subtrans
 | Database transaction | `connection->transaction()` or a child of a direct handle | Commits the transaction. | Discards the transaction's changes. |
 | Savepoint | A child of a database transaction or savepoint | Releases the savepoint. The parent can still roll back the changes. | Undoes changes since the savepoint and preserves earlier work. |
 
+### Requiring a database transaction
+
+When a helper relies on the caller to commit or roll back several changes together, check the handle before the first write.
+
+```c++
+void require_database_transaction() const;
+```
+
+The [reservation example](#replaying-a-reservation) checks before reducing the stock. With a direct handle in autocommit mode, that update could otherwise persist even if the insert failed.
+
+<!-- source: example/transaction_retry/main.cpp -->
+```c++
+auto reserve( tao::pq::transaction& tr, const int quantity ) -> int
+{
+   tr.require_database_transaction();
+   const auto updated = tr.execute(
+      "UPDATE inventory SET available = available - $1 "
+      "WHERE available >= $1 RETURNING available",
+      quantity );
+   const auto available = updated.optional< int >();
+   if( !available ) {
+      throw std::runtime_error( "Insufficient stock" );
+   }
+   tr.execute( "INSERT INTO reservations (quantity) VALUES ($1)", quantity );
+   return *available;
+}
+```
+
+The check accepts a current, healthy database transaction or savepoint, including a transaction managed by [`retry_transaction()`](#retrying-transactions).
+It performs no database I/O and leaves the handle, connection and pending results unchanged, even on failure.
+
+- A direct handle raises `std::logic_error`, even after a manual `BEGIN`. Pass a database transaction or savepoint instead.
+- A finished or [non-current handle](#transaction-ordering), conflicting [protocol access](#ownership-during-other-operations), pending results or an aborted or missing database transaction also raise `std::logic_error`.
+- If the connection is unavailable when checking the database state, the check raises `tao::pq::connection_error`.
+
+The check applies only at the time of the call. The caller still controls completion and must handle failures.
+If the helper needs its own rollback boundary, use [`subtransaction()`](#child-transactions).
+
 ### Choosing how to wait
 
 The same transaction boundaries apply with synchronous and nonblocking calls.
@@ -97,6 +136,7 @@ Pipeline synchronization and COPY completion do not commit an enclosing explicit
 |---|---|---|
 | [`direct()`](#direct-transactions) | Use autocommit | No transaction SQL |
 | [`transaction()`](#creating-transactions) | Start on a connection | Waits for the server |
+| [`require_database_transaction()`](#requiring-a-database-transaction) | Check a helper’s precondition | No database I/O |
 | [`execute()`](#statement-execution) | Run a statement | Waits for a result |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
 | [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Use `poll_next()` or [`co_await stream.co_next()`](Event-Loop.md#awaiting-stream-results) through completion |
@@ -858,7 +898,7 @@ Notify the member of a removal only if the call returns `true`.
 ### Replaying a reservation
 
 [Run the transaction_retry example](../example/README.md#transaction-replay) to see a rollback and replay on one connection.
-The [`reserve` callable](../example/transaction_retry/main.cpp) subtracts three items from the stock of a single product and inserts a reservation.
+On each attempt, the [retry callback](../example/transaction_retry/main.cpp) calls [`reserve( *tr, 3 )`](#requiring-a-database-transaction) to subtract three items from stock and insert a reservation.
 The update uses [`optional< int >()`](Result.md#expected-rows-and-columns) because it returns the remaining quantity only if enough stock is available. An empty result means insufficient stock.
 
 On the first attempt, a PostgreSQL `RAISE EXCEPTION` after both writes simulates a serialization failure (`40001`) without a competing transaction.

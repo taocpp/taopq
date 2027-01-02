@@ -105,6 +105,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | [Choose a transaction type](Transaction.md#choosing-a-transaction-type) | [`transaction`](Transaction.md#creating-transactions) · [`direct`](Transaction.md#direct-transactions) |
+| Require a database transaction | [`require_database_transaction`](Transaction.md#requiring-a-database-transaction) |
 | Choose transaction settings | [`transaction_options`, `isolation`, `access`, `deferrable`, `isolation_level`, `access_mode`](Connection.md#creating-a-database-transaction) |
 | Run SQL | [`execute`](Transaction.md#statement-execution) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) |
 | [Share a transaction or pipeline](Transaction.md#ownership-and-lifetimes) | [`shared_from_this`, `weak_from_this`](Transaction.md#shared-ownership) |

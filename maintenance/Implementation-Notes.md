@@ -46,7 +46,8 @@ Use the same status for the decision and its diagnostic. Recheck after a callbac
 | Operation | Requirements after access and ownership checks |
 | --- | --- |
 | Start a database transaction | Idle |
-| Create a savepoint or use a large object | In a valid database transaction. Large objects require a database transaction handle. |
+| Create a savepoint | In a valid database transaction. |
+| [`require_database_transaction()`](../doc/Transaction.md#requiring-a-database-transaction) and large object operations | In a valid database transaction with a top-level or savepoint handle. A manual `BEGIN` on a direct handle does not qualify. |
 | Start COPY | In a valid database transaction or idle with a direct handle. A direct handle can also use a manual `BEGIN`. |
 | Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
 | Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |

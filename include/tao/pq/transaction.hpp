@@ -115,6 +115,8 @@ namespace tao::pq
          return internal::query_state::connection();
       }
 
+      void require_database_transaction() const;
+
       template< statement_type S, typename... As >
          requires internal::statement_parameters< As... >
       void send( S&& statement, As&&... as )
