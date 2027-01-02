@@ -46,9 +46,9 @@ Ordinary binding selects the matching specialization automatically.
 
 | Value to bind | C++ argument |
 |---|---|
-| [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::span<std::byte>` or `std::span<const std::byte>` of any extent |
+| [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::array` or `std::span` of any extent with `std::byte` or `const std::byte` elements |
 | [Binary wire format](Binary-Data.md#binary-wire-format) | `tao::pq::binary_parameter` for a single `bytea` SQL parameter |
-| [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte vectors and byte spans bind as `bytea`. |
+| [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte arrays, vectors and spans bind as `bytea`. |
 | Multiple positions | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-), a [registered aggregate](#aggregates) or a [dynamic list](Statement.md#dynamic-parameters) |
 
 ## NULL
@@ -66,7 +66,7 @@ Use `tao::pq::null` or a disengaged `std::optional< T >` to pass SQL `NULL`.
 An engaged optional passes its contained value, even when that value is empty.
 
 * Empty strings and string views bind as empty text.
-* Empty byte vectors and byte spans bind as zero-length `BYTEA` values.
+* Empty byte arrays, vectors and spans bind as zero-length `BYTEA` values.
 * A null `char*` or `const char*` binds as SQL `NULL`, `""` as empty text and `"NULL"` as the four characters `NULL`.
 * An empty array binds as an array with no elements. An array containing a single SQL `NULL` has one element.
 
@@ -188,7 +188,7 @@ For character arrays and C strings, the count excludes the terminating NUL and a
 If the count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
 PostgreSQL may impose smaller limits on individual values or the complete message.
 
-[Byte vectors and spans](Binary-Data.md#binary-parameters) use hexadecimal text. The encoded length is `2 + 2 * size`.
+[Byte arrays, vectors and spans](Binary-Data.md#binary-parameters) use hexadecimal text. The encoded length is `2 + 2 * size`.
 Inputs larger than `( INT_MAX - 2 ) / 2` bytes throw `std::length_error` before encoding or allocating the hexadecimal buffer.
 The same per-value checks apply to array elements and typed COPY fields.
 
@@ -276,7 +276,7 @@ const auto rows = connection->execute( "SELECT $1", ids );
 assert( rows.type( 0 ) == oid::oid_array );
 ```
 
-Arrays of byte vectors or byte spans bind as `bytea[]`. The `binary_parameter` wrapper cannot serve as an array element.
+Arrays of [binary values](Binary-Data.md#binary-parameters), such as `std::vector<std::array<std::byte, 16>>`, bind as `bytea[]`. The `binary_parameter` wrapper cannot serve as an array element.
 [Chrono](Chrono.md) arrays use the corresponding date, time, timestamp or interval array type.
 A singleton tuple preserves its element's type. For example, `std::vector<std::tuple<oid>>` binds as `oid[]` just like `std::vector<oid>`.
 Nested containers use the same OID for every dimension. The type comes from the scalar traits even for an empty array, an array of nulls or a disengaged `std::optional<std::vector<oid>>`.
@@ -317,12 +317,12 @@ The scalar element type determines the [delimiter](#array-delimiters) and the pa
 | Variable template | Default |
 |---|---|
 | `tao::pq::is_array<T>` | `true` for `std::list`, `std::set`, `std::unordered_set` and `std::vector`, except vectors of `std::byte`. Otherwise `false`. |
-| `tao::pq::is_array_parameter<T>` | `is_array<T>`, except that `std::array` and `std::span` default to `true`. Spans of `std::byte` or `const std::byte` default to `false`. |
+| `tao::pq::is_array_parameter<T>` | `is_array<T>`, except that `std::array` and `std::span` default to `true`. Both default to `false` for `std::byte` or `const std::byte` elements. |
 | `tao::pq::is_array_result<T>` | `is_array<T>`. See [array result containers](Result-Type-Conversion.md#array-result-containers). |
 
 To use a recognized container as a scalar in both directions, specialize `tao::pq::is_array<T>` as `false` when both directions use that default.
 To change only one direction or override a parameter-specific default, specialize `tao::pq::is_array_parameter<T>` or `tao::pq::is_array_result<T>` directly.
-For example, to bind `std::array<std::byte, 16>` as a scalar UUID, set `is_array_parameter<T>` to `false` and supply the UUID conversion.
+For example, `std::array<std::byte, 16>` is already a scalar. To bind it as a UUID, supply the UUID conversion with `bind<T>` or `parameter_traits<T>`.
 
 A specialization of `parameter_traits<T>` or `result_traits<T>` alone can work for individual values while nested arrays bypass it.
 With [`bind<T>`](#binding-a-third-party-type), the array and scalar conversions can also be ambiguous.
@@ -439,7 +439,7 @@ const std::optional< encoded > missing;
   Arbitrary nested views and values returned by `as_array()` do not automatically become array elements.
 * A range of `char[N]` buffers produces one text element per buffer. Passing a string itself processes individual characters.
   A string literal includes its terminating NUL, so `as_array( "abc" )` throws `std::invalid_argument`.
-  A range of `std::byte` has no scalar element conversion. Pass a byte vector directly for `bytea` or a range of binary values for `bytea[]`.
+  A range of `std::byte` has no scalar element conversion. Pass a byte array, vector or span directly for `bytea` or a range of binary values for `bytea[]`.
 
 **Consumption and failure.** In `params.bind( tao::pq::as_array( range ) )`, conversion runs before `bind()` checks the [parameter count](Statement.md#parameter-limits).
 Range operations can block or have side effects. Iteration, conversion and allocation exceptions propagate.

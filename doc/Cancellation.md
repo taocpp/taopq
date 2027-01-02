@@ -23,18 +23,23 @@ Check the outcome before retrying.
 ### Creating a cancellation handle
 
 ```c++
-// query_attempt and query_stream
+// query_attempt, query_stream, nonblocking_table_reader,
+// nonblocking_table_writer
 [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 ```
 
-On the connection's owning thread, call `query.make_cancel_handle()` outside `poll()` while the [query attempt](Event-Loop.md#running-one-statement) is pending.
-For a pending `query_stream` call `stream.make_cancel_handle()` between calls to `poll_next()`.
+On the connection's owning thread, call `make_cancel_handle()` on the active operation between steps.
+
+* For a [query attempt](Event-Loop.md#running-one-statement), call `query.make_cancel_handle()` between polls.
+* For a [stream](Event-Loop.md#streaming-a-query), call `stream.make_cancel_handle()` between calls to `poll_next()`.
+* For [nonblocking COPY](Nonblocking-COPY.md#stopping-a-transfer), use `reader.make_cancel_handle()` or `writer.make_cancel_handle()`, including during startup and while a final response is pending.
+
 This works even if the operation owns the last reference to a pool checkout.
-The query reserves the connection, so `connection->make_cancel_handle()` throws `std::logic_error` during this time.
+The operation reserves the connection, so `connection->make_cancel_handle()` throws `std::logic_error` during this time.
 
 Creating a handle prepares an independent libpq cancellation object without sending a request.
-The query and its socket interest stay unchanged even if creation fails.
-A moved-from or consumed attempt or stream throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
+The operation, its socket interest and any buffered COPY row stay unchanged even if creation fails.
+A moved-from or completed operation throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
 
 ### Cancelling an awaited query
 

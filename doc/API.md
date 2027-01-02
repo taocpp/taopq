@@ -266,6 +266,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Start a transfer | [`start`, `nonblocking_table_reader`, `nonblocking_table_writer`](Nonblocking-COPY.md#starting-a-transfer) |
 | Check readiness | [`poll`, `interest`](Nonblocking-COPY.md#starting-a-transfer) |
+| Prepare cancellation | [`make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
 | Write rows | [`insert`, `insert_raw`](Nonblocking-COPY.md#writing-without-waiting) |
 | Read and drain | [`copy_read_status`, `try_get_row`, `try_get_raw_data`, `try_drain`](Nonblocking-COPY.md#reading-without-waiting) |
 | Finish writing | [`try_finish`, `try_abort`](Nonblocking-COPY.md#writing-without-waiting) |
@@ -321,12 +322,13 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Query cancellation
 
-`query_attempt.hpp` · `query_stream.hpp` · `cancel_handle.hpp` · `cancel_attempt.hpp`
+`query_attempt.hpp` · `query_stream.hpp` · `nonblocking_copy.hpp` · `cancel_handle.hpp` · `cancel_attempt.hpp`
 
 | Purpose | Public names |
 |---|---|
 | Manage handle lifetime | [`cancel_handle`](Cancellation.md#handle-ownership-and-lifetime) |
 | Prepare cancellation during a query | [`query_attempt::make_cancel_handle`, `query_stream::make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
+| Prepare cancellation during COPY | [`nonblocking_table_reader::make_cancel_handle`, `nonblocking_table_writer::make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
 | Prepare cancellation on a connection | [`connection::make_cancel_handle`](Cancellation.md#cancelling-a-blocking-operation) |
 | Dispatch synchronously | [`cancel_handle::cancel`](Cancellation.md#cancelling-a-blocking-operation) |
 | Dispatch without waiting | [`cancel_handle::cancel_start`, `cancel_attempt`](Cancellation.md#nonblocking-cancellation-dispatch) |

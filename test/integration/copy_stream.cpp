@@ -88,6 +88,7 @@ namespace
    {
       expect( [ & ] { return attempt.poll(); } );
       expect( [ & ] { return attempt.interest(); } );
+      expect( [ & ] { return attempt.make_cancel_handle(); } );
    }
 
    void forbid_wait( connection& c )
@@ -338,6 +339,8 @@ namespace
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
       expect( [ & ] { return child->rollback_start(); } );
+      expect( [ & ] { return c.make_cancel_handle(); } );
+      std::ignore = start.make_cancel_handle();
       expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.try_finish(); } );
       auto writer = std::move( start );
       inactive( start );
@@ -366,6 +369,7 @@ namespace
       const auto row = reader.row();
       const auto field = row[ 1 ];
       const auto fields = row.fields();
+      std::ignore = reader.make_cancel_handle();
       auto moved = std::move( reader );
       inactive( reader );
       expect_copy_error( "empty COPY handle", [ & ] { return reader.parse_row(); } );
@@ -886,7 +890,6 @@ namespace
          const bool dispatch = ( test == scenario::cancellation_abort );
          bool observed = false;
          const auto tr = c.transaction();
-         auto handle = c.make_cancel_handle();
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection.get_result.result = [ &observed, dispatch ]( const auto&, const PGresult* r ) {
             if( r && ( PQresultStatus( r ) == PGRES_FATAL_ERROR ) ) {
@@ -908,6 +911,7 @@ namespace
             writer.insert( dispatch ? 2 : 1 );
             ready( writer );
             if( dispatch ) {
+               auto handle = writer.make_cancel_handle();
                cancel_blocked_writer( c, *blocker, handle, true );
             }
             if( test == scenario::trigger_finish ) {
@@ -919,6 +923,7 @@ namespace
             inactive( writer );
          }
          else {
+            auto handle = c.make_cancel_handle();
             table_writer writer( tr, sql );
             writer.insert( dispatch ? 2 : 1 );
             if( dispatch ) {
@@ -959,7 +964,6 @@ namespace
       const auto blocker = other.transaction();
       blocker->execute( "SELECT pg_advisory_xact_lock(17424,$1::integer)", c.backend_pid() );
       const auto tr = c.transaction();
-      auto handle = c.make_cancel_handle();
       forbid_wait( c );
       // Send enough rows to fill the server's output buffer, then hold back the final row.
       auto reader = table_reader::start( tr, "COPY (SELECT i, CASE WHEN i = 33 THEN pg_advisory_xact_lock(17424,pg_backend_pid())::text "
@@ -992,6 +996,7 @@ namespace
       TEST_ASSERT( interest.read && !interest.write );
 
       if( action == pending_read::cancel ) {
+         auto handle = reader.make_cancel_handle();
          auto moved = std::move( reader );
          inactive( reader );
          TEST_ASSERT( ( moved.interest().socket == interest.socket ) && moved.interest().read && !moved.interest().write );
@@ -1082,6 +1087,7 @@ namespace
          const char* missing = nullptr;
          expect_copy_error( "recursive COPY operation", [ & ] { writer.insert_raw( missing ); } );
          expect( [ & ] { return writer.try_abort(); } );
+         expect( [ & ] { return writer.make_cancel_handle(); } );
          expect( [ & ] { c.close(); } );
       };
       c.set_log_handler( logger );
@@ -1165,6 +1171,7 @@ namespace
          ready( reader );
       }
       c.close();
+      expect< connection_error >( [ & ] { return reader.make_cancel_handle(); } );
       expect< connection_error >( [ & ] { return starting ? reader.poll() : reader.try_drain(); } );
       inactive( reader );
    }

@@ -40,6 +40,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
 | [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
 | [Dynamic parameter lists](#dynamic-parameter-lists) | Enforce any smaller batch limit yourself. Bind again after changing the original values. |
+| [Fixed-size byte arrays](#binary-parameters-and-logging) | Check custom element conversions. `std::array<std::byte, N>` now binds as one `bytea` by default. |
 | [Custom parameter conversions](#custom-parameter-traits) | Check which constructor dynamic binding selects and ensure no exception escapes parameter cleanup. |
 | [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
 | [String parameters](#string-parameters-and-type-inference) | Check inferred types and overloaded SQL functions. |
@@ -320,6 +321,10 @@ In beta.3, byte vectors and spans used libpq's binary format. An incompatible pr
 The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
 Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths).
 If you need the binary wire format, use [`binary_parameter`](Binary-Data.md#binary-wire-format) and ensure that each corresponding prepared parameter has type `bytea`.
+
+For `std::array` of `std::byte` or `const std::byte`, [`is_array_parameter<T>`](Parameter-Type-Conversion.md#array-parameter-types) now defaults to `false`.
+If you supplied a conversion for individual bytes and need an SQL array, specialize `is_array_parameter<T>` as `true` for the array type or pass `as_array(buffer)`.
+Existing scalar conversions for the whole array still take precedence over the built-in `bytea` conversion.
 
 For a temporary owning buffer, keep it in a named variable before taking a view or use `to_binary()` for an independent copy.
 For a custom buffer with only `data()` and `size()`, pass those arguments explicitly.

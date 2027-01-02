@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/bind.hpp>
 #include <tao/pq/chrono.hpp>
 #include <tao/pq/internal/config.hpp>
 #include <tao/pq/internal/direct_parameter_traits.hpp>
@@ -38,6 +39,15 @@ namespace
 
 template<>
 inline constexpr bool tao::pq::is_array_parameter< custom_array > = true;
+
+template<>
+struct tao::pq::bind< std::array< std::byte, 1 > >
+{
+   [[nodiscard]] static auto to_taopq( const std::array< std::byte, 1 >& bytes ) -> int
+   {
+      return std::to_integer< int >( bytes.front() );
+   }
+};
 
 template<>
 struct tao::pq::parameter_traits< std::span< const std::byte, 1 > > final
@@ -113,6 +123,7 @@ namespace
       check_direct_text( oid::int4 );
       check_direct_text( std::chrono::year{ 2026 } / 1 / 2 );
       std::byte bytes[]{ std::byte{ 0 }, std::byte{ 255 } };
+      check_direct_text( std::to_array( bytes ) );
       check_direct_text( std::span( bytes ) );
       check_direct_text( std::span( std::as_const( bytes ) ) );
       check_direct_text( tao::pq::binary_view{} );
@@ -401,6 +412,7 @@ namespace
 
       // Both array and COPY input consume one level of backslash escaping.
       constexpr column empty{ oid::bytea, 0, 0, R"(\x)", R"(\\x)" };
+      check( std::array< std::byte, 0 >{}, empty );
       check( binary_view{}, empty );
       check( std::span< std::byte >{}, empty );
       check( std::span< const std::byte, 0 >{}, empty );
@@ -411,7 +423,9 @@ namespace
       check( bytes, empty );
 
       constexpr column payload{ oid::bytea, 0, 0, R"(\x4100abff)", R"(\\x4100abff)" };
-      bytes = { std::byte{ 0x41 }, std::byte{ 0 }, std::byte{ 0xab }, std::byte{ 0xff } };
+      constexpr std::array data{ std::byte{ 0x41 }, std::byte{ 0 }, std::byte{ 0xab }, std::byte{ 0xff } };
+      check( data, payload );
+      bytes.assign( data.begin(), data.end() );
       check( bytes, payload );
       check( pmr_bytes( bytes.begin(), bytes.end() ), payload );
       check( binary_view( bytes ), payload );
@@ -421,6 +435,8 @@ namespace
       const std::span< std::byte, 4 > fixed( bytes );
       check( fixed, payload );
 
+      check_plain_text( std::array{ data.front() }, "65" );
+      check( std::array< const std::byte, 1 >{ data.front() }, column{ oid::bytea, 0, 0, R"(\x41)", R"(\\x41)" } );
       check_plain_text( std::span< const std::byte, 1 >( fixed.first< 1 >() ), "65" );
       check( fixed.first< 1 >(), column{ oid::bytea, 0, 0, R"(\x41)", R"(\\x41)" } );
 

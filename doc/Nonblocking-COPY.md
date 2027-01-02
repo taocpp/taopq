@@ -27,7 +27,8 @@ After progress, try the next step before waiting again. After startup, `columns(
 | Finish writing | `try_finish()` |
 | Abort | `try_abort()` |
 
-Use `poll()` only for startup and writer progress. After you call `try_drain()`, `try_finish()` or `try_abort()`, repeat only that operation until it completes.
+Use `poll()` only for startup and writer progress. After you call `try_drain()`, `try_finish()` or `try_abort()`, keep using that operation to advance the transfer until it completes.
+You can [prepare cancellation](Cancellation.md#creating-a-cancellation-handle) between steps without changing which step to resume.
 
 ### Reading
 
@@ -76,6 +77,7 @@ template< statement_type S >
 
 ```c++
 // Both transfer types
+[[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 [[nodiscard]] auto interest() const -> socket_interest;
 [[nodiscard]] auto poll() & -> bool;
 [[nodiscard]] auto columns() const -> std::size_t;
@@ -292,7 +294,7 @@ Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to
 Copy the values before handing them to an asynchronous consumer that may outlive the row.
 Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
 
-To [stop reading early](#stopping-a-transfer), drain the reader or request cancellation and drain. If you may need cancellation, obtain a cancellation handle **before** starting COPY.
+To [stop reading early](#stopping-a-transfer), drain the reader or request cancellation and drain.
 
 ### Reading in batches
 
@@ -485,7 +487,11 @@ try_abort() → false → Wait for readiness → Repeat try_abort()
 
 Check the [abort response rules](Bulk-Transfer.md#cancellation-and-abortion) and roll back any failed transaction or savepoint.
 
-**Cancel a reader and recover.** Obtain `connection->make_cancel_handle()` before starting COPY. When you need to stop the server, call [`cancel_start()`](Cancellation.md#nonblocking-cancellation-dispatch) on that handle.
+**Cancel a reader and recover.** To interrupt a slow query, start [nonblocking dispatch](Cancellation.md#nonblocking-cancellation-dispatch) on demand, even if a drain is already pending.
+
+```c++
+auto cancel = reader.make_cancel_handle().cancel_start();
+```
 
 ```text
 Cancellation socket → Poll the dispatch attempt
@@ -496,6 +502,9 @@ COPY socket         → Drive try_drain() on the original connection
 Drive both operations concurrently. A successful dispatch cannot tell you whether cancellation took effect.
 The drain throws `query_canceled` on `57014` and can succeed if COPY finishes first. If one operation finishes or throws, account for the other before issuing any new command.
 [Discard the connection](Cancellation.md#recovering-the-connection) if a late cancellation could still reach it or cleanup cannot finish within budget.
+
+**Interrupt a blocked writer.** For example, if `try_finish()` is waiting for a trigger, use `writer.make_cancel_handle().cancel_start()` and drive dispatch alongside `try_finish()`.
+Once finishing has started, you cannot switch to `try_abort()`. The [COPY cancellation tests](../test/integration/copy_stream.cpp) exercise both transfer directions.
 
 ## COPY ownership and recovery
 

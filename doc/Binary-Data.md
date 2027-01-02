@@ -36,8 +36,8 @@ using binary_view = std::span< const std::byte >;
 ## Binary parameters
 
 Pass a `tao::pq::binary` or `tao::pq::binary_view` to bind a PostgreSQL `bytea` value.
-You can also pass a byte vector with a custom allocator, such as `std::pmr::vector<std::byte>`, or a mutable or read-only byte span of any extent.
-An empty vector or span represents an empty value. Use `tao::pq::null` or a disengaged optional for SQL NULL.
+The same conversion accepts `std::vector<std::byte>` with any allocator and `std::array` or `std::span` of `std::byte` or `const std::byte` with any extent.
+An empty buffer represents an empty value. Use `tao::pq::null` or a disengaged optional for SQL NULL.
 By default, taoPQ sends hexadecimal text. To skip hexadecimal encoding, use the [binary wire format](#binary-wire-format).
 
 ```c++
@@ -55,13 +55,23 @@ With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths)
 The three bytes in this example become `\x610062`. Conversion can allocate and uses two characters per byte plus the two-character prefix.
 Keep the input valid and unchanged through conversion. [Dynamic parameters](Statement.md#dynamic-parameters) retain the encoded value at binding time.
 
-For ordinary SQL, taoPQ supplies the `bytea` type, so `conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) )` needs no cast.
+For ordinary SQL, taoPQ supplies the `bytea` type. You can pass a fixed-size buffer directly, without a cast or a view.
+
+```c++
+constexpr std::array tag{ std::byte{ 0 }, std::byte{ 255 } };
+const auto result = conn->execute( "SELECT $1", tag );
+const auto bytes = result.as< tao::pq::binary >();
+```
+
+A `std::vector` of these tags binds as `bytea[]`. In typed COPY, `writer.insert( tag )` writes one `bytea` field.
+`std::array<unsigned char, N>` binds as an SQL array. Use [`to_binary_view()`](#ranges-and-lifetimes) to send its bytes instead.
+
 For [prepared statements](Statement.md#prepared-statements), PostgreSQL establishes parameter types before it receives any values.
 Use `$1::bytea` when the prepared SQL supplies no other type information.
 Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
 
-If you [specialize `parameter_traits`](Parameter-Type-Conversion.md#taopqparameter_traits-t-), taoPQ selects the conversion separately for each byte vector and span type.
-For example, `binary_view` is an alias for `std::span<const std::byte>`. Specializing its traits leaves mutable spans, fixed-extent spans and byte vectors unchanged.
+If you [specialize `parameter_traits`](Parameter-Type-Conversion.md#taopqparameter_traits-t-), taoPQ selects the conversion separately for each byte array, vector and span type.
+For example, `binary_view` is an alias for `std::span<const std::byte>`. Specializing its traits leaves mutable spans, fixed-extent spans, byte arrays and byte vectors unchanged.
 
 ### Binary wire format
 
@@ -106,7 +116,7 @@ After `send()` returns, you can reuse or destroy the buffer without waiting for 
 Binding the wrapper into a list copies the raw bytes. You can reuse the buffer as soon as `bind()` returns.
 Conversion throws `std::length_error` if the byte count exceeds `INT_MAX`.
 
-Use unwrapped byte vectors or spans for array elements and typed COPY fields. The wrapper only supports SQL parameters.
+Use unwrapped byte arrays, vectors or spans for array elements and typed COPY fields. The wrapper only supports SQL parameters.
 
 ## Passing Binary Data
 

@@ -321,7 +321,7 @@ See [binding and serialization tests](Test-Coverage.md#allocation-and-binding) f
 
 The [chrono](../include/tao/pq/chrono.hpp), [hexadecimal bytea](../include/tao/pq/parameter_traits.hpp) and [array](../include/tao/pq/parameter_traits_array.hpp) specializations each select the PostgreSQL type OID and borrow their input only during construction.
 Chrono validates the value and moves the formatted string into [`internal::owned_text_helper`](../include/tao/pq/internal/parameter_traits_helper.hpp). Arrays build the literal directly in the helper's string using each element's traits.
-Byte vectors and spans share `internal::bytea_helper`, which stores the result of `encode_bytea()`. Deriving one public specialization from another could apply a read-only span customization to mutable spans or instantiate `parameter_traits<binary_view>` before callers can specialize it.
+Byte arrays, vectors and spans share `internal::bytea_helper`, which stores the result of `encode_bytea()`. Deriving one public specialization from another could apply a read-only span customization to mutable spans or instantiate `parameter_traits<binary_view>` before callers can specialize it.
 If conversion throws, construction fails and the partial string is discarded.
 
 The helper represents one non-NULL text column. `value<0>()` borrows the current string's `c_str()`. Never cache this pointer across copies or moves, since short strings can live inside the traits object.

@@ -658,7 +658,7 @@ connection->execute( "SELECT ARRAY[$1, $2, $3, $4]::text[]", rows, buffer );
 ```
 
 Capturing a view copies its data. You can transfer ownership of a large `std::string` by moving it into the list.
-Binding [byte vectors and spans](Binary-Data.md#binary-parameters) stores an owned hexadecimal encoding, even when passed an rvalue byte vector.
+Binding [byte arrays, vectors and spans](Binary-Data.md#binary-parameters) stores an owned hexadecimal encoding, even when passed an rvalue byte vector.
 Binding a [`binary_parameter`](Binary-Data.md#binary-wire-format) copies the raw bytes.
 Dynamic parameters preserve the [SQL type and NULL behavior](Parameter-Type-Conversion.md#null) of the original conversion.
 For custom traits that borrow an implicit conversion temporary, see the [lifetime rules for direct and nested parameters](Parameter-Type-Conversion.md#taopqparameter_traits-t-).

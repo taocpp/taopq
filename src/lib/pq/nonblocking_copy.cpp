@@ -12,6 +12,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
@@ -305,6 +306,12 @@ namespace tao::pq
             return *op;
          }
 
+         auto make_cancel_handle() const -> cancel_handle
+         {
+            check_active();
+            return m_access.get().make_cancel_handle_impl();
+         }
+
          auto interest() const -> socket_interest
          {
             check_active();
@@ -441,6 +448,11 @@ namespace tao::pq
 
    nonblocking_table_reader::~nonblocking_table_reader() = default;
 
+   auto nonblocking_table_reader::make_cancel_handle() const -> cancel_handle
+   {
+      return internal::copy_operation::get( m_operation ).make_cancel_handle();
+   }
+
    auto nonblocking_table_reader::interest() const -> socket_interest
    {
       return internal::copy_operation::get( m_operation ).interest();
@@ -465,6 +477,11 @@ namespace tao::pq
    auto nonblocking_table_writer::operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer& = default;
 
    nonblocking_table_writer::~nonblocking_table_writer() = default;
+
+   auto nonblocking_table_writer::make_cancel_handle() const -> cancel_handle
+   {
+      return internal::copy_operation::get( m_operation ).make_cancel_handle();
+   }
 
    auto nonblocking_table_writer::interest() const -> socket_interest
    {

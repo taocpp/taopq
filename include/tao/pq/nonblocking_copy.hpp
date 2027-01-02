@@ -13,6 +13,7 @@
 #include <utility>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/copy_read_status.hpp>
 #include <tao/pq/internal/borrowed_operation.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
@@ -61,6 +62,7 @@ namespace tao::pq
       auto operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader&;
       ~nonblocking_table_reader();
 
+      [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() & -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
@@ -113,6 +115,7 @@ namespace tao::pq
       auto operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer&;
       ~nonblocking_table_writer();
 
+      [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() & -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;

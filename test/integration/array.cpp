@@ -63,6 +63,19 @@ struct tao::pq::bind< byte_buffer >
    }
 };
 
+// Opt into an SQL array of numbers for this fixed-size byte buffer.
+template<>
+inline constexpr bool tao::pq::is_array_parameter< std::array< std::byte, 3 > > = true;
+
+template<>
+struct tao::pq::bind< std::byte >
+{
+   [[nodiscard]] static auto to_taopq( const std::byte value ) -> int
+   {
+      return std::to_integer< int >( value );
+   }
+};
+
 namespace
 {
    void check_scalar_buffers( tao::pq::connection& c )
@@ -87,6 +100,31 @@ namespace
       TEST_ASSERT( result.type( 0 ) == pq::oid::bytea_array );
       TEST_ASSERT( result[ 0 ].get< matrix >( 0 ) == nested );
       TEST_ASSERT( result[ 0 ].get< int >( 1 ) == 2 );
+   }
+
+   void check_byte_arrays( tao::pq::connection& c )
+   {
+      namespace pq = tao::pq;
+      constexpr std::array bytes{ std::byte{ 0 }, std::byte{ 255 } };
+      const pq::binary expected{ bytes.begin(), bytes.end() };
+      const pq::parameter bound( std::array{ bytes, bytes }, std::array< std::byte, 0 >{} );
+      const auto rows = c.execute( "SELECT $1, $2, $3", bytes, bound );
+      TEST_ASSERT( rows.type( 0 ) == pq::oid::bytea );
+      TEST_ASSERT( rows[ 0 ].get< pq::binary >( 0 ) == expected );
+      TEST_ASSERT( rows.type( 1 ) == pq::oid::bytea_array );
+      TEST_ASSERT( rows[ 0 ].get< std::vector< pq::binary > >( 1 ) == std::vector{ expected, expected } );
+      TEST_ASSERT( rows[ 0 ].get< pq::binary >( 2 ).empty() );
+
+      c.execute( "CREATE TEMP TABLE tags (tag bytea)" );
+      pq::table_writer writer( c.direct(), "COPY tags FROM STDIN" );
+      writer.insert( bytes );
+      TEST_ASSERT( writer.finish() == 1 );
+      TEST_ASSERT( c.execute( "SELECT tag FROM tags" ).as< pq::binary >() == expected );
+
+      constexpr std::array rgb{ std::byte{ 0 }, std::byte{ 128 }, std::byte{ 255 } };
+      TEST_ASSERT( c.execute( "SELECT $1::int[]", rgb ).as< std::vector< int > >() == std::vector{ 0, 128, 255 } );
+      const std::array< unsigned char, 2 > numbers{ 0, 255 };
+      TEST_ASSERT( c.execute( "SELECT $1::int[]", numbers ).as< std::vector< int > >() == std::vector{ 0, 255 } );
    }
 
    void check_array_ranges( tao::pq::connection& c )
@@ -137,6 +175,7 @@ namespace
       const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
       check_scalar_buffers( *connection );
+      check_byte_arrays( *connection );
       check_array_ranges( *connection );
 
       {

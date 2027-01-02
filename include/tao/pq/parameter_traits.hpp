@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_PARAMETER_TRAITS_HPP
 #define TAO_PQ_PARAMETER_TRAITS_HPP
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <initializer_list>
@@ -659,8 +660,7 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< typename Byte, std::size_t Extent >
-      requires( std::same_as< Byte, std::byte > || std::same_as< Byte, const std::byte > )
+   template< internal::byte_element Byte, std::size_t Extent >
    struct parameter_traits< std::span< Byte, Extent > >
       : internal::bytea_helper
    {
@@ -748,12 +748,29 @@ namespace tao::pq
       template< typename R, typename T >
       concept parameter_conversion_result = !std::same_as< R, T > && std::same_as< R, std::decay_t< R > > && parameter_type_direct< const R& >;
 
+      template< typename T >
+      concept has_parameter_conversion = requires( const T& t ) {
+         { to_taopq( t ) } -> parameter_conversion_result< T >;
+      };
+
    }  // namespace internal
 
-   template< typename T >
-      requires requires( const T& t ) {
-         { to_taopq( t ) } -> internal::parameter_conversion_result< T >;
-      }
+   // Preserve custom scalar conversions and explicit SQL array opt-ins.
+   template< internal::byte_element Byte, std::size_t N >
+      requires( !is_array_parameter< std::array< Byte, N > > && !internal::has_parameter_conversion< std::array< Byte, N > > )
+   struct parameter_traits< std::array< Byte, N > >
+      : internal::bytea_helper
+   {
+      explicit parameter_traits( const std::array< Byte, N >& v )
+         : internal::bytea_helper( v )
+      {}
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
+   };
+
+   template< internal::has_parameter_conversion T >
    struct parameter_traits< T >
    {
       using result_t = decltype( to_taopq( std::declval< const T& >() ) );

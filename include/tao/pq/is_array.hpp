@@ -49,17 +49,14 @@ namespace tao::pq
       template< typename T >
       inline constexpr bool is_array_parameter = pq::is_array< T >;
 
-      template< typename T, std::size_t N >
-      inline constexpr bool is_array_parameter< std::span< T, N > > = true;
-
-      template< std::size_t N >
-      inline constexpr bool is_array_parameter< std::span< std::byte, N > > = false;
-
-      template< std::size_t N >
-      inline constexpr bool is_array_parameter< std::span< const std::byte, N > > = false;
+      template< typename T >
+      concept byte_element = std::is_same_v< std::remove_const_t< T >, std::byte >;
 
       template< typename T, std::size_t N >
-      inline constexpr bool is_array_parameter< std::array< T, N > > = true;
+      inline constexpr bool is_array_parameter< std::span< T, N > > = !byte_element< T >;
+
+      template< typename T, std::size_t N >
+      inline constexpr bool is_array_parameter< std::array< T, N > > = !byte_element< T >;
 
    }  // namespace internal
 
