@@ -34,6 +34,10 @@
 - Make correct use natural and discoverable. Follow applicable C++ and
   PostgreSQL conventions. Count preconditions, special cases and implicit
   dependencies as API complexity.
+- Make APIs complete for their intended use. Consider the full lifecycle,
+  including inspection, modification, completion and recovery. Look for
+  missing operations that force callers to duplicate state, rely on
+  implementation details or use unsafe workarounds.
 - Compare client code for a common task, composition with another API and
   recovery after failure. Justify convenience APIs by showing substantial
   gains in clarity, safety or discoverability over existing calls.
