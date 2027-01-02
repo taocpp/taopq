@@ -315,8 +315,18 @@ namespace tao::pq
       }
       // An exception from another connection must not replay a healthy transaction.
       const bool failed = ( transaction_status() == pq::transaction_status::error ) && ( tr.use_count() == 1 );
-      tr->rollback();
-      return failed;
+      std::exception_ptr rollback_error;
+      try {
+         tr->rollback();
+         return failed;
+      }
+      catch( ... ) {
+         rollback_error = std::current_exception();
+         // A pending operation can reject rollback before it closes the connection.
+         invalidate();
+      }
+      // Outside the rollback handler, the original exception is current again.
+      throw rollback_failed( std::current_exception(), std::move( rollback_error ) );
    }
 
    auto internal::is_commit_rejection( const char* severity, const char* state ) noexcept -> bool

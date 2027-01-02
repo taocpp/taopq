@@ -51,6 +51,7 @@ Choose a more specific handler when your application can respond to that failure
 |---|---|
 | The server confirms rollback with the `ROLLBACK` command tag at commit | [`tao::pq::commit_rolled_back`](#taopqcommit_rolled_back) |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
+| `retry_transaction()` fails and its rollback also fails | [`tao::pq::rollback_failed`](#taopqrollback_failed) |
 | Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 
 A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
@@ -686,7 +687,7 @@ Use `max_attempts` and [`deadline`](Transaction.md#one-deadline-across-attempts)
 If you use GCC on macOS, check the [nested exception workaround](Installation.md#gcc-on-macos) before calling `std::rethrow_if_nested()`.
 If the deadline prevents an otherwise eligible retry after cleanup, catch `timeout_reached` and use `std::rethrow_if_nested()` to inspect the original `serialization_failure` or `deadlock_detected` and its diagnostics.
 An ordinary timeout can have no nested cause. When the last permitted attempt fails and cleanup succeeds, the original SQL error takes precedence.
-If [rollback fails](Transaction.md#final-outcomes), the helper's explicit rollback propagates the cleanup exception. A savepoint destructor preserves the original exception during unwinding.
+If the helper's rollback fails, catch [`rollback_failed`](#taopqrollback_failed) to inspect both exceptions. A savepoint destructor preserves the original exception during unwinding.
 A [confirmed or uncertain commit](Transaction.md#committing-a-transaction) keeps its outcome regardless of deadline expiry.
 
 Database rollback cannot undo external effects such as sending an email. Defer those effects until the commit is confirmed or make them safe to repeat.
@@ -721,6 +722,41 @@ Check `is_open()` before attempting recovery. A complete SQL error response can 
 Failures from the default operating-system polling function raise `network_error`. See [custom polling exceptions](#application-exceptions) and [commit outcomes](#taopqtransaction_outcome_unknown).
 
 ## Other Exceptions
+
+### `tao::pq::rollback_failed`
+
+If [`retry_transaction()`](Transaction.md#final-outcomes) on a connection or pool tries to roll back a failed attempt and that rollback throws, taoPQ closes the connection and stops retrying.
+Catch `rollback_failed` before its direct base `tao::pq::error`. A handler for `timeout_reached` or `sql_error` alone misses this failure.
+
+```c++
+struct rollback_failed : error
+{
+   std::exception_ptr original_exception;
+   std::exception_ptr rollback_exception;
+
+   rollback_failed( std::exception_ptr original,
+                    std::exception_ptr rollback,
+                    const std::source_location location =
+                       std::source_location::current() );
+};
+```
+
+Both pointers are nonempty when taoPQ throws this exception. `original_exception` holds the failure that triggered rollback. `rollback_exception` holds the failure during cleanup.
+Use `std::rethrow_exception()` on each separately to inspect its type and diagnostics. Application callbacks can throw values outside the `std::exception` hierarchy.
+
+The [reservation example](../example/transaction_retry/main.cpp) catches each cause inside `report_failure()` so it can report both.
+
+<!-- source: example/transaction_retry/main.cpp -->
+```c++
+catch( const tao::pq::rollback_failed& e ) {
+   report_failure( "Reservation", e.original_exception );
+   report_failure( "Rollback", e.rollback_exception );
+   return EXIT_FAILURE;
+}
+```
+
+Before repeating any work, check [replay safety](Transaction.md#replay-safety) even if the original exception was a serialization failure.
+Calling [`rollback()` yourself](Transaction.md#rollback-outcomes) propagates the rollback error directly.
 
 ### `tao::pq::commit_rolled_back`
 

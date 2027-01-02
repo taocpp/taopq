@@ -6,11 +6,13 @@
 #define TAO_PQ_EXCEPTION_HPP
 
 #include <cstddef>
+#include <exception>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -66,6 +68,19 @@ namespace tao::pq
       : error
    {
       using error::error;
+   };
+
+   struct rollback_failed
+      : error
+   {
+      std::exception_ptr original_exception;
+      std::exception_ptr rollback_exception;
+
+      rollback_failed( std::exception_ptr original, std::exception_ptr rollback, const std::source_location location = std::source_location::current() )
+         : error( "retry_transaction() failed and rollback also failed", location ),
+           original_exception( std::move( original ) ),
+           rollback_exception( std::move( rollback ) )
+      {}
    };
 
    struct pool_exhausted

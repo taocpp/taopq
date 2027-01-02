@@ -274,7 +274,7 @@ The synchronous cases below apply when taoPQ detects expiry at a deadline check 
 | Before synchronous `COMMIT` submission | `timeout_reached` leaves the transaction current. Clear or extend the deadline before committing or rolling back. |
 | During a required wait for `COMMIT` confirmation | The connection closes. [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) can contain the timeout as its nested cause. |
 | During a required synchronous wait for [cleanup after confirmation](Transaction.md#cleanup-after-confirmation) | The connection closes. The confirmed outcome stands. |
-| Before or during required synchronous [rollback](Transaction.md#rollback-outcomes) | `timeout_reached` finishes the handle and closes the connection, even before sending rollback SQL. |
+| Before or during a direct call to [`rollback()`](Transaction.md#rollback-outcomes) | `timeout_reached` finishes the handle and closes the connection, even before sending rollback SQL. |
 | During nonblocking transaction control | The application enforces the deadline. [Preserve a pending commit attempt](Event-Loop.md#handling-an-in-flight-commit) to report its outcome. |
 
 Finishing a direct handle requires no transaction SQL. For an uncertain write, including a lost autocommit response, [reconcile the operation](Error-Handling.md#reconciling-an-uncertain-write) before replay.
@@ -300,6 +300,7 @@ If you also requested cancellation, [finish dispatch](Cancellation.md#recovering
 A terminated session requires a new connection and may surface as a `connection_error` before the server diagnostic arrives.
 
 [Transaction retries](Transaction.md#failure-and-replay-rules) do not automatically replay timeouts or cancellations.
+If the retry helper times out rolling back a failed attempt, [`rollback_failed`](Error-Handling.md#taopqrollback_failed) carries the original exception and the rollback timeout.
 When an otherwise eligible retry runs out of time after recovery, `timeout_reached` retains the SQL error as a nested exception.
 After a pipeline statement timeout on an open connection, [process all outstanding responses](Pipeline.md#cancellation-and-deadlines).
 

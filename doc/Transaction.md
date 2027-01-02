@@ -1051,7 +1051,7 @@ If you need to repeat the whole transaction even after savepoint recovery, [mana
 
 | Failure | Behavior |
 |---|---|
-| Deadline expires after start or the work returns after expiry | Skip any remaining work and commit submission. Attempt rollback under the same deadline. Expired rollback closes the connection and throws `timeout_reached`. |
+| Deadline expires after start or the work returns after expiry | Skip any remaining work and commit submission. Attempt rollback under the same deadline. If rollback also times out, the connection closes and [`rollback_failed`](Error-Handling.md#taopqrollback_failed) carries both `timeout_reached` exceptions. |
 | Eligible error during work | The helper rolls back the managed transaction, then retries if attempts remain. |
 | PostgreSQL rejects the commit with an eligible error | The transaction has ended. Retry if attempts remain. If cleanup closed the connection, only the pool can retry on another checkout. |
 | Eligible failure after successful cleanup, no attempts left | Propagate the original SQL exception even if time has also run out. |
@@ -1068,7 +1068,7 @@ If you need to repeat the whole transaction even after savepoint recovery, [mana
 
 If rollback fails, the connection closes and retries stop. Which exception reaches the caller depends on who attempted rollback.
 
-* If the helper explicitly rolls back the managed transaction and rollback fails, the cleanup exception replaces the original error.
+* If the helper explicitly rolls back the managed transaction and rollback fails, [`rollback_failed`](Error-Handling.md#taopqrollback_failed) preserves the original and rollback exceptions separately. The helper skips `on_retry`.
 * If a synchronous savepoint destructor fails during [automatic rollback](#automatic-rollback), it logs the cleanup failure and preserves the exception already unwinding.
 
 #### Retry callback

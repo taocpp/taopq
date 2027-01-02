@@ -12,6 +12,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -662,7 +663,7 @@ namespace
          TEST_ASSERT( pool->statistics().idle == 0 );
       }
       int attempts = 0;
-      expect< timeout_reached >( [ & ] {
+      try {
          pool->retry_transaction( [ & ]( const handle& tr ) {
             ++attempts;
             try {
@@ -673,10 +674,63 @@ namespace
                throw;
             }
          } );
-      } );
+         TEST_FAILED;
+      }
+      catch( const rollback_failed& e ) {
+         TEST_ASSERT( e.original_exception && e.rollback_exception );
+         try {
+            std::rethrow_exception( e.original_exception );
+         }
+         catch( const serialization_failure& cause ) {
+            TEST_ASSERT( ( cause.sqlstate == "40001" ) && ( cause.diagnostics.detail == "retry test" ) );
+         }
+         expect< timeout_reached >( [ & ] { std::rethrow_exception( e.rollback_exception ); } );
+      }
       report_pool( *pool );
       check_count( "rollback timeout attempts", attempts, 1 );
-      TEST_ASSERT( pool->statistics().idle == 0 );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+   }
+
+   void check_application_rollback_failure( const std::string& info )
+   {
+      struct work_error
+      {};
+      struct poll_error
+      {};
+
+      const auto c = connection::create( info );
+      try {
+         c->retry_transaction( [ & ]( const handle& ) {
+            c->set_poll_callback( []( auto, auto ) -> poll::status { throw poll_error{}; } );
+            throw work_error{};
+         } );
+         TEST_FAILED;
+      }
+      catch( const rollback_failed& e ) {
+         TEST_ASSERT( e.original_exception && e.rollback_exception );
+         expect< work_error >( [ & ] { std::rethrow_exception( e.original_exception ); } );
+         expect< poll_error >( [ & ] { std::rethrow_exception( e.rollback_exception ); } );
+      }
+      TEST_ASSERT( !c->is_open() );
+   }
+
+   void check_blocked_rollback( const std::string& info )
+   {
+      const auto c = connection::create( info );
+      std::optional< query_attempt > pending;
+      try {
+         c->retry_transaction( [ & ]( const handle& tr ) {
+            pending.emplace( tr->execute_start( "SELECT 1" ) );
+            throw std::runtime_error( "work failed" );
+         } );
+         TEST_FAILED;
+      }
+      catch( const rollback_failed& e ) {
+         TEST_ASSERT( e.original_exception && e.rollback_exception );
+         expect< std::runtime_error >( [ & ] { std::rethrow_exception( e.original_exception ); } );
+         expect< std::logic_error >( [ & ] { std::rethrow_exception( e.rollback_exception ); } );
+      }
+      TEST_ASSERT( !c->is_open() );
    }
 
    void check_deadline_options( connection& c )
@@ -834,20 +888,20 @@ namespace
 
    void check_deadline_recovery( const std::string& info )
    {
-      for( const bool rollback : { false, true } ) {
+      for( const bool sql_failure : { false, true } ) {
          const auto c = connection::create( info );
          int attempts = 0;
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection.send_query.before = [ & ]( const auto&... ) {
-            if( !rollback ) {
+            if( !sql_failure ) {
                check_count( "attempts before send", attempts, 0 );
             }
          };
          c->set_log_handler( logger );
-         expect< timeout_reached >( [ & ] {
+         try {
             c->retry_transaction( [ & ]( const handle& tr ) {
                ++attempts;
-               if( rollback ) {
+               if( sql_failure ) {
                   try {
                      tr->execute( fail );
                   }
@@ -859,8 +913,19 @@ namespace
                std::this_thread::sleep_until( *c->deadline() );
             },
                                   { .on_retry = []( auto, const auto& ) { TEST_FAILED; }, .deadline = steady_clock::now() + 150ms } );
-         } );
-         check_count( rollback ? "rollback attempts" : "expired attempts", attempts, 1 );
+            TEST_FAILED;
+         }
+         catch( const rollback_failed& e ) {
+            TEST_ASSERT( e.original_exception && e.rollback_exception );
+            if( sql_failure ) {
+               expect< serialization_failure >( [ & ] { std::rethrow_exception( e.original_exception ); } );
+            }
+            else {
+               expect< timeout_reached >( [ & ] { std::rethrow_exception( e.original_exception ); } );
+            }
+            expect< timeout_reached >( [ & ] { std::rethrow_exception( e.rollback_exception ); } );
+         }
+         check_count( sql_failure ? "conflict attempts" : "expired attempts", attempts, 1 );
          TEST_ASSERT( !c->is_open() && !c->deadline() );
       }
 
@@ -927,6 +992,8 @@ namespace
       check_borrowed_retry( info );
       check_commit( info );
       check_interruption( info );
+      check_application_rollback_failure( info );
+      check_blocked_rollback( info );
       check_deadline_options( *c );
       check_pool_deadline( info );
       check_retry_expiry( info );

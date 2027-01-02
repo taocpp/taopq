@@ -857,6 +857,9 @@ Rebuild code using `conversion_error` because the [diagnostics member](#migratin
 
 ### Exception handlers in development builds
 
+When `retry_transaction()` failed and its rollback also failed, only the rollback exception reached the caller.
+Catch [`tao::pq::rollback_failed`](Error-Handling.md#taopqrollback_failed) on both connections and pools. Inspect `original_exception` for the first failure and `rollback_exception` for the error you previously caught directly, such as `timeout_reached`.
+
 If you caught `tao::pq::error` for pending results, unavailable chunk mode or invalid chunk sizes, [update the handlers for local errors](#choosing-handlers).
 Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier exhaustion.
 

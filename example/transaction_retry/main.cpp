@@ -13,6 +13,19 @@
 
 namespace
 {
+   void report_failure( const char* step, const std::exception_ptr& failure )
+   {
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( const std::exception& e ) {
+         std::cerr << step << " failed: " << e.what() << '\n';
+      }
+      catch( ... ) {
+         std::cerr << step << " threw a non-standard exception\n";
+      }
+   }
+
    auto reserve( tao::pq::transaction& tr, const int quantity ) -> int
    {
       tr.require_database_transaction();
@@ -80,6 +93,11 @@ auto main() -> int
    catch( const tao::pq::transaction_outcome_unknown& e ) {
       std::cerr << e.what() << '\n'
                 << "Check whether the reservation committed before retrying.\n";
+      return EXIT_FAILURE;
+   }
+   catch( const tao::pq::rollback_failed& e ) {
+      report_failure( "Reservation", e.original_exception );
+      report_failure( "Rollback", e.rollback_exception );
       return EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
