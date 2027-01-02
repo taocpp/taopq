@@ -88,6 +88,7 @@ auto notice = connection->notice_handler();         // Share.
 
 Copying a `std::function` can allocate or throw. If a mutable lambda captures a counter by value, `saved` has its own copy of that counter.
 Invoking a notice or notification snapshot updates the same callable state as delivery through the connection.
+Pass the snapshot directly to [`set_notice_handler()`](Notifications.md#server-notices-and-warnings) or [`set_notification_handler()`](Notifications.md#handling-messages) to reinstall the original callable. Dereferencing a nonempty snapshot and passing the function would copy it.
 
 > [!WARNING]
 > Neither copying a function nor sharing a handler extends the lifetime of objects captured by reference.

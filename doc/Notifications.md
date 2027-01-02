@@ -33,6 +33,9 @@ Here `c` is a connection handle.
       const std::function< void( const pq::notice& ) > >;
 void set_notice_handler(
    std::function< void( const pq::notice& ) > handler );
+void set_notice_handler(
+   std::same_as< std::shared_ptr< const notice_callback > >
+      auto snapshot ) noexcept;
 void reset_notice_handler() noexcept;
 [[nodiscard]] auto take_notice_exception() noexcept
    -> std::exception_ptr;
@@ -40,7 +43,12 @@ void reset_notice_handler() noexcept;
 
 </details>
 
-The connection owns the installed function. `reset_notice_handler()` removes it. `take_notice_exception()` retrieves and clears the saved exception.
+The connection owns the installed function. `notice_handler()` returns a shared snapshot of it, or an empty pointer if none is installed.
+Pass that snapshot directly to `set_notice_handler()` to restore the same callable and its mutable state without copying the function or allocating.
+The snapshot overload accepts exactly the type returned by `notice_handler()`. The private alias `notice_callback` denotes the function type shown in the getter.
+
+To remove the registration, call `reset_notice_handler()` or `set_notice_handler( {} )`. Passing an empty snapshot or one pointing to an empty function has the same effect.
+`take_notice_exception()` retrieves and clears the saved exception.
 
 ```c++
 struct notice
@@ -51,10 +59,10 @@ struct notice
 };
 ```
 
-Use a connection with no existing notice handler or pending notice exception. This helper runs trusted SQL synchronously.
+This helper temporarily replaces any existing handler while running trusted SQL synchronously. Start with no pending notice exception.
 
 > [!WARNING]
-> The handler borrows `messages`. Remove the registration on **both** exit paths before the vector dies.
+> The temporary handler borrows `messages`. Restore the previous registration on **both** exit paths before the vector dies.
 
 If execution fails, rethrow that exception first. A simultaneous notice failure remains available via `take_notice_exception()`.
 
@@ -65,6 +73,7 @@ auto collect_notices( tao::pq::connection& c,
    -> std::vector< tao::pq::notice >
 {
    std::vector< tao::pq::notice > messages;
+   const auto previous = c.notice_handler();
    c.set_notice_handler(
       [ &messages ]( const tao::pq::notice& n ) {
          messages.push_back( n );
@@ -74,10 +83,10 @@ auto collect_notices( tao::pq::connection& c,
       c.execute( sql );
    }
    catch( ... ) {
-      c.reset_notice_handler();
+      c.set_notice_handler( previous );
       throw;
    }
-   c.reset_notice_handler();
+   c.set_notice_handler( previous );
 
    if( auto failure = c.take_notice_exception() ) {
       std::rethrow_exception( failure );
@@ -94,9 +103,8 @@ The callback borrows the notice for the duration of the call. A copy owns all it
 * `sqlstate` contains the SQLSTATE when supplied.
 * `diagnostics` uses the same [diagnostic fields](Error-Handling.md) as `sql_error`. Use `severity` for the nonlocalized level, `message_primary` for the main text and `detail` and `hint` for additional information. Individual fields can be absent.
 
-The connection takes the handler by value. If registration fails, the previous handler remains installed.
-`notice_handler()` returns a shared snapshot of the callable, or an empty pointer. A snapshot shares mutable captures and survives replacement.
-`reset_notice_handler()` and `set_notice_handler( {} )` remove the registration. Keep referenced captures alive through the last invocation.
+Installing a new function by value can allocate. If registration fails, the previous handler remains installed.
+A snapshot survives replacement. Keep referenced captures alive through the last invocation.
 Avoid ownership cycles through callbacks or saved exceptions that hold the connection.
 
 With no handler or notice logger, [libpq processes notices normally](https://www.postgresql.org/docs/current/libpq-notice-processing.html), writing to standard error by default.
@@ -270,14 +278,18 @@ Use `reset_notification_handler(channel)` to release the registration when you n
 A connection owns one optional global handler and one optional handler per channel.
 Both receive the same `const tao::pq::notification&`. Use `n.channel()` to identify the channel and `n.payload()` to read the message.
 See the declarations for the [global handler](#global-handler) and [per-channel handlers](#per-channel-handlers).
-Both setters take the handler by value.
-Passing an empty function removes the registration, just like calling the corresponding reset method.
-Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
+Both setters accept a function by value or a snapshot of exactly the type returned by either notification getter.
+The private alias `notification_callback` denotes the function type shown in the getters.
+Passing an empty function, an empty snapshot or a snapshot pointing to an empty function removes the registration.
 
 Both getters return an owning snapshot of the current registration, or an empty `std::shared_ptr` if no handler is registered.
 They are `noexcept` and share the callable without copying it. Calling a snapshot and receiving a notification therefore update the same mutable state.
 A snapshot keeps the callable alive after replacement, reset, return to a pool or connection destruction.
 It does not itself keep the connection alive or extend the lifetime of objects captured by reference.
+
+Pass a snapshot directly to either setter to reinstall the same callable.
+Restoring the global handler or replacing an existing channel handler requires no allocation. Adding a channel can allocate.
+The channel setter still [validates the name](#channel-names), even for an empty snapshot. If validation, allocation or copying a function fails, the previous registration remains unchanged.
 
 This example wraps the current handler to forward only notifications with a nonempty payload.
 
@@ -307,6 +319,9 @@ Direct invocation propagates exceptions to the caller.
       const std::function< void( const notification& ) > >;
 void set_notification_handler(
    std::function< void( const notification& ) > handler );
+void set_notification_handler(
+   std::same_as< std::shared_ptr< const notification_callback > >
+      auto snapshot ) noexcept;
 void reset_notification_handler() noexcept;
 ```
 
@@ -329,6 +344,11 @@ template< text_type C >
 void set_notification_handler(
    C&& channel,
    std::function< void( const notification& ) > handler );
+template< text_type C >
+void set_notification_handler(
+   C&& channel,
+   std::same_as< std::shared_ptr< const notification_callback > >
+      auto snapshot );
 template< text_type C >
 void reset_notification_handler( C&& channel ) noexcept;
 ```
@@ -368,17 +388,18 @@ A handler can remove or replace itself or another handler. The getters reflect t
 The current notification keeps its original selection. The next notification uses the updated registrations, even during the same commit.
 This rule also applies to changes made by the notification logger.
 
-For example, a one-shot handler can unregister itself before scheduling a refresh.
-It uses the notification as a signal and ignores the payload. Keep payloads out of logs unless you have checked what they contain.
+This one-shot handler restores the previous channel handler before scheduling a refresh. The next notification goes to the restored handler, if any.
+The example uses the notification as a signal and ignores the payload. Keep payloads out of logs unless you have checked what they contain.
 
 ```c++
 const std::weak_ptr weak{ connection };
+const auto previous = connection->notification_handler( "events" );
 
 connection->set_notification_handler(
    "events",
-   [ weak ]( const tao::pq::notification& n ) {
+   [ weak, previous ]( const tao::pq::notification& n ) {
       if( const auto c = weak.lock() ) {
-         c->reset_notification_handler( n.channel() );
+         c->set_notification_handler( n.channel(), previous );
          // Schedule a refresh on the event loop.
       }
    } );

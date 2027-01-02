@@ -552,6 +552,8 @@ namespace
          check_invalid( [ & ] { conn.notify( name, "payload" ); } );
          check_invalid( [ & ] { conn.set_notification_handler( name, handler ); } );
          check_invalid( [ & ] { conn.set_notification_handler( name, {} ); } );
+         check_invalid( [ & ] { conn.set_notification_handler( name, original ); } );
+         check_invalid( [ & ] { conn.set_notification_handler( name, conn.notification_handler() ); } );
          TEST_ASSERT( !conn.notification_handler( name ) );
          conn.reset_notification_handler( name );
          TEST_ASSERT( conn.notification_handler( channel ) == original );

@@ -6,6 +6,7 @@
 #define TAO_PQ_CONNECTION_HPP
 
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -330,6 +331,7 @@ namespace tao::pq
 
       [[nodiscard]] auto notification_handler_impl( std::string_view channel ) const noexcept -> std::shared_ptr< const notification_callback >;
       void set_notification_handler_impl( std::string_view channel, notification_callback handler );
+      void set_notification_handler_impl( std::string_view channel, std::shared_ptr< const notification_callback > snapshot );
       void reset_notification_handler_impl( std::string_view channel ) noexcept;
 
       void listen_impl( std::string_view channel );
@@ -511,6 +513,12 @@ namespace tao::pq
 
       void set_notice_handler( std::function< void( const pq::notice& ) > handler );
 
+      // Deduce the snapshot type so that {} still selects the callable overload.
+      void set_notice_handler( std::same_as< std::shared_ptr< const notice_callback > > auto snapshot ) noexcept
+      {
+         m_notice_handler = ( snapshot && *snapshot ) ? std::move( snapshot ) : nullptr;
+      }
+
       void reset_notice_handler() noexcept
       {
          m_notice_handler.reset();
@@ -527,6 +535,11 @@ namespace tao::pq
       }
 
       void set_notification_handler( std::function< void( const notification& ) > handler );
+
+      void set_notification_handler( std::same_as< std::shared_ptr< const notification_callback > > auto snapshot ) noexcept
+      {
+         m_notification_handler = ( snapshot && *snapshot ) ? std::move( snapshot ) : nullptr;
+      }
 
       void reset_notification_handler() noexcept
       {
@@ -546,6 +559,12 @@ namespace tao::pq
       void set_notification_handler( C&& channel, std::function< void( const notification& ) > handler )
       {
          set_notification_handler_impl( internal::checked_channel_name( channel ), std::move( handler ) );
+      }
+
+      template< text_type C >
+      void set_notification_handler( C&& channel, std::same_as< std::shared_ptr< const notification_callback > > auto snapshot )
+      {
+         set_notification_handler_impl( internal::checked_channel_name( channel ), std::move( snapshot ) );
       }
 
       template< text_type C >

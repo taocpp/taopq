@@ -389,13 +389,27 @@ namespace
       const auto* target = global->target< counting_handler >();
       TEST_ASSERT( target && ( target->count == 1 ) );
       const auto other = tao::pq::connection::create( info );
-      other->set_notification_handler( [ channel, replacement ]( const auto& n ) {
-         ( *channel )( n );
-         ( *replacement )( n );
-      } );
+      static_assert( noexcept( other->set_notification_handler( global ) ) );
+      other->set_notification_handler( global );
+      other->set_notification_handler( name, channel );
+      TEST_ASSERT( other->notification_handler() == global );
+      TEST_ASSERT( other->notification_handler( name ) == channel );
       other->listen( name );
       other->notify( name );
-      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 1 } );
+      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 2 } );
+
+      const auto missing = other->notification_handler( "missing" );
+      other->set_notification_handler( missing );
+      other->set_notification_handler( name, replacement );
+      other->notify( name );
+      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 2, 1 } );
+      other->set_notification_handler( name, missing );
+      TEST_ASSERT( !other->notification_handler( name ) );
+
+      const auto empty = std::make_shared< const callback >();
+      other->set_notification_handler( empty );
+      other->set_notification_handler( name, empty );
+      TEST_ASSERT( !other->notification_handler() && !other->notification_handler( name ) );
    }
 
    void check_registration( tao::pq::connection& c )

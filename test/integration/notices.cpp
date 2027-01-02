@@ -40,6 +40,7 @@ namespace
       -> std::vector< tao::pq::notice >
    {
       std::vector< tao::pq::notice > messages;
+      const auto previous = c.notice_handler();
       c.set_notice_handler(
          [ &messages ]( const tao::pq::notice& n ) {
             messages.push_back( n );
@@ -49,10 +50,10 @@ namespace
          c.execute( sql );
       }
       catch( ... ) {
-         c.reset_notice_handler();
+         c.set_notice_handler( previous );
          throw;
       }
-      c.reset_notice_handler();
+      c.set_notice_handler( previous );
 
       if( auto failure = c.take_notice_exception() ) {
          std::rethrow_exception( failure );
@@ -62,16 +63,22 @@ namespace
 
    void check_collection( connection& c )
    {
+      c.set_notice_handler( []( const notice& ) { TEST_FAILED; } );
+      const auto original = c.notice_handler();
       try {
          (void)collect_notices( c, "SELECT 1 / 0" );
          TEST_FAILED;
       }
       catch( const division_by_zero& ) {
       }
-      TEST_ASSERT( !c.notice_handler() );
+      TEST_ASSERT( c.notice_handler() == original );
       const auto messages = collect_notices( c, emit );
-      TEST_ASSERT( !c.notice_handler() && ( messages.size() == 1 ) );
+      TEST_ASSERT( c.notice_handler() == original );
+      TEST_ASSERT( messages.size() == 1 );
       TEST_ASSERT( messages.front().diagnostics.message_primary == "first" );
+      c.reset_notice_handler();
+      (void)collect_notices( c, emit );
+      TEST_ASSERT( !c.notice_handler() );
    }
 
    void check_diagnostics( const std::string& info )
@@ -151,6 +158,12 @@ namespace
       c.set_notice_handler( {} );
       ( *snapshot )( notice{} );
       TEST_ASSERT( calls == 3 );
+      static_assert( noexcept( c.set_notice_handler( snapshot ) ) );
+      c.set_notice_handler( snapshot );
+      c.execute( emit );
+      TEST_ASSERT( calls == 4 );
+      c.set_notice_handler( std::make_shared< const handler >() );
+      TEST_ASSERT( !c.notice_handler() );
       c.execute( emit );
       TEST_ASSERT( defaults == 2 );
 

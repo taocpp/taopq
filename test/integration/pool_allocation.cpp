@@ -78,6 +78,33 @@ namespace
       c.reset_notice_handler();
    }
 
+   void check_handler_restoration( tao::pq::connection& c )
+   {
+      const std::string channel( 63, 'x' );
+      c.set_notice_handler( []( const auto& ) {} );
+      c.set_notification_handler( []( const auto& ) {} );
+      const auto notice = c.notice_handler();
+      const auto notification = c.notification_handler();
+      c.reset_notice_handler();
+      c.reset_notification_handler();
+      c.set_notification_handler( channel, []( const auto& ) {} );
+
+      allocations_before_failure = 0;
+      c.set_notice_handler( notice );
+      c.set_notification_handler( notification );
+      c.set_notification_handler( channel, notification );
+      allocations_before_failure = -1;
+      TEST_ASSERT( c.notice_handler() == notice );
+      TEST_ASSERT( c.notification_handler() == notification );
+      TEST_ASSERT( c.notification_handler( channel ) == notification );
+
+      c.reset_notification_handler( channel );
+      allocations_before_failure = 0;
+      tao::pq::internal::expect< std::bad_alloc >( [ & ] { c.set_notification_handler( channel, notification ); } );
+      TEST_ASSERT( !c.notification_handler( channel ) );
+      TEST_ASSERT( c.notification_handler() == notification );
+   }
+
    void check_connection_parameters( const std::string& info )
    {
       auto params = tao::pq::internal::test_parameters( info );
@@ -700,6 +727,7 @@ try {
    TEST_ASSERT( pool->statistics().idle == 1 );
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
+   check_handler_restoration( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
    check_submission_allocation( *pool->connection() );
    check_execute_allocation( *pool );

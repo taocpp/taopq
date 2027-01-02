@@ -132,14 +132,22 @@ namespace tao::pq
 
    void connection::set_notification_handler_impl( const std::string_view channel, notification_callback handler )
    {
-      if( !handler ) {
+      set_notification_handler_impl( channel, handler ? std::make_shared< const notification_callback >( std::move( handler ) ) : nullptr );
+   }
+
+   void connection::set_notification_handler_impl( const std::string_view channel, std::shared_ptr< const notification_callback > snapshot )
+   {
+      if( !snapshot || !*snapshot ) {
          reset_notification_handler_impl( channel );
          return;
       }
-      std::string key( channel );
-      auto replacement = std::make_shared< const notification_callback >( std::move( handler ) );
-      // Release the old callable only after the map update has completed.
-      m_notification_handlers[ std::move( key ) ].swap( replacement );
+      if( const auto it = m_notification_handlers.find( channel ); it != m_notification_handlers.end() ) {
+         // Release the old callable only after the map update has completed.
+         it->second.swap( snapshot );
+      }
+      else {
+         m_notification_handlers.emplace( channel, std::move( snapshot ) );
+      }
    }
 
    void connection::reset_notification_handler_impl( const std::string_view channel ) noexcept
