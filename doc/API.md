@@ -148,14 +148,15 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Reading results
 
-`result.hpp` · `result_status.hpp`
+`result.hpp` · `result_status.hpp` · `exact_name.hpp`
 
 | Purpose | Public names |
 |---|---|
 | Inspect a command | [`result`, `result_status`, `status`](Result.md#result-status) · [`command_tag`](Result.md#non-query-results) |
 | Count changes | [`has_rows_affected`, `rows_affected`](Result.md#non-query-results) |
 | Check row and column counts | [`expect_rows`, `expect_columns`, `expect_rows_affected`](Result.md#explicit-result-assertions) |
-| Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`, `find_column`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
+| Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`get`, `is_null`](Result.md#null-and-text-access) |
+| Look up a column | [`name`, `index`, `find_column`, `exact_name`](Result.md#column-names) |
 | Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
 | Collect rows | [`as_container`](Result.md#collecting-into-a-container) |
 | Stream rows in chunks | [Select chunk mode after `send()`](Transaction.md#streaming-query-results) |
@@ -170,7 +171,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | Select a row | [`result::at`, `result::operator[]`](Result.md#row-access) |
-| Look up a column | [`row::name`, `row::index`, `row::find_column`](Result.md#column-names) |
+| Look up a column | [`row::name`, `row::index`, `row::find_column`, `exact_name`](Result.md#column-names) |
 | Select columns | [`row::at`, `row::operator[]`](Result.md#selecting-a-field) · [`row::slice`](Result.md#slicing-a-row) |
 | Inspect a field | [`field`, `name`, `index`, `size`](Result.md#fields) |
 | Read a field | [`view`, `get`](Result.md#fields) |

@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -91,9 +92,39 @@ namespace
       TEST_ASSERT( it == nested.end() );
    }
 
+   void check_exact_names( tao::pq::connection& connection )
+   {
+      using tao::pq::exact_name;
+      using tao::pq::internal::expect;
+
+      const auto result = connection.execute( R"(SELECT 1 AS a, 2 AS "A", 3 AS "a""b", 4 AS "A")" );
+      const auto row = result.at( 0 );
+      const exact_name upper( result.name( 1 ) );
+      TEST_ASSERT( result.index( "A" ) == 0 );
+      TEST_ASSERT( result.index( upper ) == 1 );
+      TEST_ASSERT( row[ upper ].as< int >() == 2 );
+      TEST_ASSERT( !row.find_column( exact_name( "\"A\"" ) ) );
+
+      std::string source = "a\"b!";
+      const exact_name quoted( std::string_view( source ).substr( 0, 3 ) );
+      source[ 0 ] = 'x';
+      TEST_ASSERT( row.at( quoted ).as< int >() == 3 );
+
+      const auto slice = row.slice( 2, 2 );
+      TEST_ASSERT( slice.find_column( upper ) == 1 );
+      TEST_ASSERT( slice[ upper ].as< int >() == 4 );
+      TEST_ASSERT( slice.index( "\"A\"" ) == 1 );
+      const exact_name lower( "a" );
+      TEST_ASSERT( !slice.find_column( lower ) );
+      expect< std::out_of_range >( [ & ] { return slice.index( lower ); } );
+      expect< std::out_of_range >( [ & ] { return slice.at( lower ); } );
+      expect< std::out_of_range >( [ & ] { return slice[ lower ]; } );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
+      check_exact_names( *connection );
 
       {
          const auto result = connection->execute( "SELECT i AS a, i + 1 AS b, NULL AS c, 4 AS d FROM generate_series(1, 2) i ORDER BY i" );

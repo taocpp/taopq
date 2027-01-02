@@ -12,6 +12,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/exact_name.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/result_data.hpp>
@@ -82,14 +83,15 @@ namespace tao::pq
       else {
          // The first match precedes the slice. Search for duplicates using the name
          // libpq resolved so that quoting and case folding still apply.
-         const std::string adapted_name = m_result->name( *n );
-         for( std::size_t pos = 0; pos < m_columns; ++pos ) {
-            if( name( pos ) == adapted_name ) {
-               return pos;
-            }
-         }
+         return m_result->find_column_exact( m_result->name( *n ), m_offset, m_columns );
       }
       return std::nullopt;
+   }
+
+   auto row::find_column( const exact_name& name ) const -> std::optional< std::size_t >
+   {
+      assert( m_result );
+      return m_result->find_column_exact( name.m_name, m_offset, m_columns );
    }
 
    auto row::is_null( const std::size_t column ) const -> bool

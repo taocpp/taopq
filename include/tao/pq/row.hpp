@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 
+#include <tao/pq/exact_name.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/null.hpp>
@@ -78,11 +79,18 @@ namespace tao::pq
          return find_column_impl( internal::checked_text( in_name ).c_str() );
       }
 
+      [[nodiscard]] auto find_column( const exact_name& name ) const -> std::optional< std::size_t >;
+
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
          const auto name = internal::checked_text( in_name );
          return internal::require_column( find_column_impl( name.c_str() ), name.c_str() );
+      }
+
+      [[nodiscard]] auto index( const exact_name& name ) const -> std::size_t
+      {
+         return internal::require_column( find_column( name ), name.m_name.c_str() );
       }
 
       using value_type = field;
@@ -181,8 +189,12 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto at( T&& in_name ) const -> field;
 
+      [[nodiscard]] auto at( const exact_name& name ) const -> field;
+
       template< text_type T >
       [[nodiscard]] auto operator[]( T&& in_name ) const -> field;
+
+      [[nodiscard]] auto operator[]( const exact_name& name ) const -> field;
    };
 
    class field final
@@ -246,6 +258,16 @@ namespace tao::pq
    auto row::operator[]( T&& in_name ) const -> field
    {
       return ( *this )[ row::index( in_name ) ];
+   }
+
+   inline auto row::at( const exact_name& name ) const -> field
+   {
+      return ( *this )[ index( name ) ];
+   }
+
+   inline auto row::operator[]( const exact_name& name ) const -> field
+   {
+      return ( *this )[ index( name ) ];
    }
 
 }  // namespace tao::pq

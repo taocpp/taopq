@@ -33,6 +33,7 @@ namespace
    consteval void check_text_type()
    {
       static_assert( text_type< T > == Expected );
+      static_assert( std::constructible_from< exact_name, T > == Expected );
       static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ) ); } == Expected );
       static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ), std::chrono::steady_clock::now() ); } == Expected );
       static_assert( requires( T&& t ) { connection::connect_start( std::forward< T >( t ) ); } == Expected );
@@ -84,6 +85,8 @@ namespace
 
    static_assert( !text_type< int > );
    static_assert( !text_type< std::size_t > );
+   static_assert( !text_type< exact_name > );
+   static_assert( !std::convertible_to< std::string, exact_name > );
    static_assert( requires( const row& r ) {
       { r.at( 0 ) } -> std::same_as< field >;
       { r[ 0 ] } noexcept -> std::same_as< field >;

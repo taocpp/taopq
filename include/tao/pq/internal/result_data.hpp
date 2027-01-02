@@ -7,7 +7,7 @@
 
 #include <cstddef>
 #include <optional>
-#include <string>
+#include <string_view>
 
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/oid.hpp>
@@ -25,12 +25,13 @@ namespace tao::pq::internal
       const std::size_t m_columns;
       const std::size_t m_rows;
 
-      [[nodiscard]] auto name( std::size_t column ) const -> std::string;
+      [[nodiscard]] auto name( std::size_t column ) const -> const char*;
       [[nodiscard]] auto type( std::size_t column ) const -> oid;
       [[nodiscard]] auto type_modifier( std::size_t column ) const -> int;
       [[nodiscard]] auto table( std::size_t column ) const -> oid;
       [[nodiscard]] auto table_column( std::size_t column ) const -> int;
       [[nodiscard]] auto find_column_impl( const char* in_name ) const -> std::optional< std::size_t >;
+      [[nodiscard]] auto find_column_exact( std::string_view in_name, std::size_t offset, std::size_t count ) const -> std::optional< std::size_t >;
 
    public:
       explicit result_data( native_result pgresult );

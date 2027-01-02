@@ -44,7 +44,8 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 
 Both `iter<T>()` and `as_container<C>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows in chunks](Transaction.md#streaming-query-results).
 
-For named fields, check [case and quoting](Result.md#column-names). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
+For a literal column name, use [`row[ tao::pq::exact_name( name ) ]`](Result.md#column-names) to preserve case and embedded quotes.
+For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
 
 ## Reuse a connection safely
 

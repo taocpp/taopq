@@ -708,6 +708,10 @@ namespace
 
       const auto empty = connection->execute( "SELECT 42 AS answer WHERE FALSE" );
       TEST_ASSERT( empty.find_column( "ANSWER" ) == 0 );
+      TEST_ASSERT( empty.find_column( tao::pq::exact_name( "answer" ) ) == 0 );
+      const tao::pq::exact_name upper( "ANSWER" );
+      TEST_ASSERT( !empty.find_column( upper ) );
+      check_exception< std::out_of_range >( [ & ] { return empty.index( upper ); } );
       const auto multiple = connection->execute( "SELECT 1 UNION ALL SELECT 2" );
       check_exception< tao::pq::result_error >( [ & ] { return empty.as< int >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return multiple.as< int >(); } );

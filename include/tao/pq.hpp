@@ -45,6 +45,7 @@
 #include <tao/pq/parameter_traits_tuple.hpp>
 
 #include <tao/pq/conversion_diagnostics.hpp>
+#include <tao/pq/exact_name.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/result.hpp>

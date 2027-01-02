@@ -35,7 +35,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | Purpose | Methods |
 |---|---|
 | Count rows and columns | [`size()`, `empty()`, `columns()`](#basics) |
-| Look up a column | [`name(i)`, `index(name)`, `find_column(name)`](#column-names) |
+| Look up a column | [`name(i)`, `index(name)`, `find_column(name)`, `exact_name`](#column-names) |
 | Borrow rows | [`at(i)`, `operator[](i)`](#row-access) or [`begin()`, `end()`](#row-and-field-iterators) |
 | Test for NULL or borrow text | [`is_null(i, j)`, `get(i, j)`](#null-and-text-access) |
 | Check completion | [`status()`](#result-status) · [`command_tag()`, `has_rows_affected()`, `rows_affected()`](#non-query-results) |
@@ -442,7 +442,10 @@ All rows share the same column metadata. See [column names](#column-names) and [
 
 #### Column names
 
-Both `result` and `row` provide these lookups.
+Both `result` and `row` accept two forms of column names.
+
+* Pass plain text for libpq identifier lookup. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
+* Pass `tao::pq::exact_name` to match a returned name byte for byte. Case matters and double quotes are ordinary characters. Use this form for names from result metadata.
 
 ```c++
 [[nodiscard]] auto name( const std::size_t column ) const
@@ -452,8 +455,14 @@ template< text_type T >
 [[nodiscard]] auto find_column( T&& in_name ) const
    -> std::optional< std::size_t >;
 
+[[nodiscard]] auto find_column( const exact_name& name ) const
+   -> std::optional< std::size_t >;
+
 template< text_type T >
 [[nodiscard]] auto index( T&& in_name ) const -> std::size_t;
+
+[[nodiscard]] auto index( const exact_name& name ) const
+   -> std::size_t;
 ```
 
 `name(i)` returns an owning `std::string` and throws `std::out_of_range` for an invalid index.
@@ -461,8 +470,8 @@ template< text_type T >
 For a missing name, `find_column()` returns `std::nullopt` and `index()` throws `std::out_of_range`.
 On a slice, all three functions use only the columns in that slice and positions relative to its start.
 
-Name lookups, including named `row::at` and `row::operator[]`, use libpq identifier rules. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
-The lookup borrows its [text argument](Statement.md#text-arguments) only for the call. Invalid text throws `std::invalid_argument`, including in `find_column()`.
+Lookups borrow their arguments only for the call and work without an open connection.
+Invalid [text](Statement.md#text-arguments) throws `std::invalid_argument` when passed to a lookup or to the `exact_name` constructor.
 
 If a query optionally selects `city`, look it up once before iterating. A selected column still has an index when its value is SQL NULL.
 
@@ -475,19 +484,32 @@ if( const auto city = rows.find_column( "city" ) ) {
 }
 ```
 
-**A returned name might need quoting for lookup.** These lookups select different columns.
+**Exact names.** The wrapper owns one column name. It copies the supplied text or moves from an rvalue `std::string`. You can reuse it after the original text or result is gone.
 
 ```c++
-const auto rows = connection->execute(
-   R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")",
-   1, 2, 3, 4 );
-const auto row = rows.at( 0 );
-const auto first = row.index( "A" );     // 0
-const auto last = row.index( "\"A\"" );  // 3
-// row.index( row.name( 3 ) ) also returns 0.
+class exact_name final
+{
+public:
+   template< text_type T >
+   explicit exact_name( T&& name );
+};
 ```
 
-Use distinct, lower-case aliases or keep numeric indices when selecting columns programmatically.
+In the [column names example](../example/column_names/main.cpp), plain `"Name"` selects `name`. Wrapping the returned name selects `Name`. The program prints `ada - Ada Lovelace`.
+
+<!-- source: example/column_names/main.cpp -->
+```c++
+const auto rows = connection->execute(
+   R"(SELECT 'ada' AS name, 'Ada Lovelace' AS "Name")" );
+const auto row = rows.at( 0 );
+const tao::pq::exact_name display_name( rows.name( 1 ) );
+
+const auto login = row[ "Name" ].view();
+const auto display = row[ display_name ].view();
+```
+
+For repeated access, resolve the index once with `rows.index( display_name )`. If multiple columns have identical names, keep their numeric indices to distinguish them.
+Use [`quote_identifier()`](Connection.md#quoting-identifiers) when building SQL. `exact_name` does no SQL quoting and imposes no identifier length limit.
 
 #### NULL and text access
 
@@ -570,8 +592,13 @@ Use [`name()`, `find_column()` and `index()`](#column-names) to look up columns 
 template< text_type T >
 [[nodiscard]] auto at( T&& in_name ) const -> field;
 
+[[nodiscard]] auto at( const exact_name& name ) const -> field;
+
 template< text_type T >
 [[nodiscard]] auto operator[]( T&& in_name ) const -> field;
+
+[[nodiscard]] auto operator[]( const exact_name& name ) const
+   -> field;
 ```
 
 </details>
@@ -579,7 +606,7 @@ template< text_type T >
 **By position.** `row.at(column)` throws `std::out_of_range` if `column >= row.columns()`.
 For a numeric column, `row[column]` is `noexcept` and requires `column < row.columns()`. It skips the bounds check.
 
-**By name.** `row.at(name)` and `row[name]` accept `text_type` arguments and use [`index()`](#column-names), including its quoting and validation rules.
+**By name.** `row.at(name)` and `row[name]` accept plain text or `exact_name` and follow the same [lookup rules as `index()`](#column-names).
 Invalid text throws `std::invalid_argument`. A missing name throws `std::out_of_range`.
 
 #### Reading a column directly

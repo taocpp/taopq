@@ -15,6 +15,7 @@
 
 | Task | Source | Manual |
 |---|---|---|
+| Distinguish `name` from `Name` in a query result | [column_names](../example/column_names/main.cpp) | [Column names](../doc/Result.md#column-names) |
 | Bind a range of structs with `bind_rows()` and collect the returned rows | [aggregate_readers](../example/aggregate_readers/main.cpp) | [Aggregates](../doc/Aggregate-Support.md) |
 | Bind a struct to a prepared statement and iterate over typed rows | [aggregate_users](../example/aggregate_users/main.cpp) | [Typed rows](../doc/Aggregate-Support.md#example) |
 | Write and read typed rows with COPY | [bulk_transfer](../example/bulk_transfer/main.cpp) | [Bulk transfer](../doc/Bulk-Transfer.md#writing-rows) |

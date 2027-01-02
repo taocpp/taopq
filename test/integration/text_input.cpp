@@ -665,6 +665,9 @@ namespace
       const auto row = result.at( 0 );
       const auto name = "answer\0ignored"s;
       char* missing = nullptr;
+      check_invalid( [ & ] { std::ignore = exact_name( name ); } );
+      check_invalid( [ & ] { std::ignore = exact_name( missing ); } );
+      check_invalid( [] { std::ignore = exact_name( "answer\0ignored" ); } );
       check_invalid( [ & ] { std::ignore = result.find_column( name ); } );
       check_invalid( [ & ] { std::ignore = row.find_column( missing ); } );
       check_invalid( [ & ] { std::ignore = result.index( name ); } );

@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -131,7 +132,7 @@ namespace tao::pq
       return static_cast< oid >( PQparamtype( m_data->m_pgresult.get(), static_cast< int >( parameter ) ) );
    }
 
-   auto internal::result_data::name( const std::size_t column ) const -> std::string
+   auto internal::result_data::name( const std::size_t column ) const -> const char*
    {
       internal::check_column( m_columns, column );
       return PQfname( m_pgresult.get(), static_cast< int >( column ) );
@@ -169,6 +170,16 @@ namespace tao::pq
          return std::nullopt;
       }
       return column;
+   }
+
+   auto internal::result_data::find_column_exact( const std::string_view in_name, const std::size_t offset, const std::size_t count ) const -> std::optional< std::size_t >
+   {
+      for( std::size_t i = 0; i < count; ++i ) {
+         if( in_name == name( offset + i ) ) {
+            return i;
+         }
+      }
+      return std::nullopt;
    }
 
    auto result::is_null( const std::size_t row, const std::size_t column ) const -> bool

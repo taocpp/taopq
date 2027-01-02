@@ -15,6 +15,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/exact_name.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/native_result.hpp>
@@ -121,11 +122,21 @@ namespace tao::pq
          return m_data->find_column_impl( internal::checked_text( in_name ).c_str() );
       }
 
+      [[nodiscard]] auto find_column( const exact_name& name ) const -> std::optional< std::size_t >
+      {
+         return m_data->find_column_exact( name.m_name, 0, columns() );
+      }
+
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
          const auto name = internal::checked_text( in_name );
          return internal::require_column( m_data->find_column_impl( name.c_str() ), name.c_str() );
+      }
+
+      [[nodiscard]] auto index( const exact_name& name ) const -> std::size_t
+      {
+         return internal::require_column( find_column( name ), name.m_name.c_str() );
       }
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
